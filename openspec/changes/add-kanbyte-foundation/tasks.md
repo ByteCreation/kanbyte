@@ -33,7 +33,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [x] 4.2 Pipeline engine: chain generation/closure, rework cycles (review→tasks, test→tasks/done), green-light gate, ungated auto-advance, gated stops never auto-recovered, idempotent transitions
 - [x] 4.3 Artifact versioning service (append-only)
 - [x] 4.4 Dependency gating resolver
-- [ ] 4.5 Agent integration service: OpenCode session adapter, roster spawn/naming/fallback, session rename, heartbeat writer, scheduled supervisor sweep (stall detection), automatic stall recovery (nudge → retry/regenerate carrying history), pause/resume, message injection
+- [x] 4.5 Agent integration service: OpenCode session adapter, roster spawn/naming/fallback, session rename, heartbeat writer, scheduled supervisor sweep (stall detection), automatic stall recovery (nudge → retry/regenerate carrying history), pause/resume, message injection
 - [x] 4.6 Stage prompt store (DB, versioned; seeded from Flow.drawio)
 
 ## 5. API + parity

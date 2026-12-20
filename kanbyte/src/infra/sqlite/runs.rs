@@ -22,6 +22,9 @@ pub struct AgentRunView {
     pub ticket_reference: String,
     pub role: Option<domain::SubAgentRole>,
     pub session_name: String,
+    /// The OpenCode session id this run drives (agent-integration R7/R8:
+    /// nudges and injection target it). `None` for pre-D-part-3b runs.
+    pub opencode_session_id: Option<String>,
     pub status: domain::RunStatus,
     pub error: Option<String>,
     pub thinking: domain::ThinkingLevel,
@@ -32,6 +35,9 @@ pub struct AgentRunView {
     /// Wall-clock liveness for the Phase D5 supervisor sweep (not on the
     /// domain trait).
     pub last_heartbeat_at: Option<Timestamp>,
+    /// Row creation time: the liveness reference for runs that never
+    /// heartbeated (the sweep measures their silence from creation).
+    pub created_at: Timestamp,
 }
 
 impl domain::AgentRun for AgentRunView {
@@ -121,6 +127,7 @@ fn from_model(row: &AgentRunModel) -> AgentRunView {
         ticket_reference: row.ticket_reference.clone(),
         role: row.role.map(mapping::role_from_db),
         session_name: row.session_name.clone(),
+        opencode_session_id: row.opencode_session_id.clone(),
         status: mapping::run_status_from_db(row.status),
         error: row.error.clone(),
         thinking: mapping::thinking_from_db(row.thinking),
@@ -129,6 +136,7 @@ fn from_model(row: &AgentRunModel) -> AgentRunView {
         heartbeat_count: row.heartbeat_count as u32,
         herdr_tab: row.herdr_tab_id.map(|id| HerdrTabId::new(id as u64)),
         last_heartbeat_at: row.last_heartbeat_at,
+        created_at: row.created_at,
     }
 }
 
@@ -138,6 +146,9 @@ pub struct NewAgentRun {
     pub ticket_reference: String,
     pub role: Option<domain::SubAgentRole>,
     pub session_name: String,
+    /// The OpenCode session id this run drives, when known at creation
+    /// (acceptance / roster spawn wire it; agent-integration R7/R8).
+    pub opencode_session_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -149,6 +160,7 @@ impl AgentRunRepository {
             ticket_reference: input.ticket_reference.clone(),
             role: input.role.map(mapping::role_to_db),
             session_name: input.session_name.clone(),
+            opencode_session_id: input.opencode_session_id.clone(),
         })
         .await?;
         Ok(from_model(&row))
@@ -249,6 +261,50 @@ impl AgentRunRepository {
     pub async fn clear_herdr_tab(&self, db_id: i64) -> laravel::Result<AgentRunView> {
         let mut row = AgentRunModel::find_or_fail(db_id).await?;
         update!(row { herdr_tab_id: None }).await?;
+        Ok(from_model(&row))
+    }
+
+    /// All runs in the given status, in spawn order. The supervisor sweep's
+    /// stall state is queryable through it (the card stall badge and the
+    /// recovery pass both read `Stalled` runs here). FLAG B-3b: additive.
+    pub async fn by_status(&self, status: domain::RunStatus) -> laravel::Result<Vec<AgentRunView>> {
+        let rows = AgentRunModel::query()
+            .filter(AgentRunModel::status.eq(mapping::run_status_to_db(status)))
+            .order_by(AgentRunModel::id)
+            .get()
+            .await?;
+        Ok(rows.iter().map(from_model).collect())
+    }
+
+    /// The supervisor sweep's silence scan (agent-integration R6): ACTIVE runs
+    /// whose liveness reference — `last_heartbeat_at`, falling back to
+    /// `created_at` for runs that never heartbeated — is strictly older than
+    /// `before`. Policy-free: the service computes the cutoff from its
+    /// configured heartbeat timeout and injects `now`, so tests simulate
+    /// silence without sleeping. Paused runs are excluded by the status
+    /// filter (a paused run is not silent-by-failure). FLAG B-3b: additive.
+    pub async fn silent_active_runs(&self, before: Timestamp) -> laravel::Result<Vec<AgentRunView>> {
+        let rows = AgentRunModel::query()
+            .filter(AgentRunModel::status.eq(mapping::run_status_to_db(domain::RunStatus::Active)))
+            .get()
+            .await?;
+        Ok(rows
+            .iter()
+            .filter(|row| row.last_heartbeat_at.unwrap_or(row.created_at) < before)
+            .map(from_model)
+            .collect())
+    }
+
+    /// Stamps wall-clock liveness WITHOUT counting a heartbeat. The resume path
+    /// uses it to open a fresh silence window, so a resumed run is not instantly
+    /// re-stalled by a stale heartbeat; the counter stays the count of agent
+    /// heartbeats. FLAG B-3b: additive.
+    pub async fn stamp_liveness(&self, db_id: i64) -> laravel::Result<AgentRunView> {
+        let mut row = AgentRunModel::find_or_fail(db_id).await?;
+        update!(row {
+            last_heartbeat_at: Some(Timestamp::from(laravel::now())),
+        })
+        .await?;
         Ok(from_model(&row))
     }
 }

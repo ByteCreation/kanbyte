@@ -11,7 +11,7 @@
 //! events here), with the caller's actor channel recorded on each.
 //!
 //! R6–R8 (heartbeat/sweep/stall-recovery/pause-resume/injection) are
-//! D-part-3b and deliberately NOT implemented here.
+//! D-part-3b and live in [`agent_supervisor`](crate::application::agent_supervisor).
 //!
 //! Decisions taken in this part (each documented at its method):
 //!
@@ -24,11 +24,13 @@
 //! - `Stage` → [`RosterKey`] mapping lives with the caller (Phase E): the
 //!   domain's `RosterKey` distinguishes the Tasks ticket's two roster contexts
 //!   (building vs executing the task list), which the stage enum alone cannot.
-//! - OpenCode session ids are NOT persisted (no column exists and migrations
-//!   are out of this part's boundary), so R4 archival is KanByte-side only
+//! - OpenCode session ids were not persisted in D-part-3a; D-part-3b adds the
+//!   `agent_runs.opencode_session_id` column (migration 2026_12_20_120012),
+//!   and acceptance/roster spawn now store the run's session id so R7 nudges
+//!   and R8 injection can target it. R4 archival remains KanByte-side
 //!   (`sub_agents.archived_at` + herdr close + events); the OpenCode-side soft
 //!   archive ([`SessionDriver::archive_session`]) stays available to the owning
-//!   agent's own session work and to D-part-3b.
+//!   agent's own session work.
 
 use crate::application::event_log::EventLogService;
 use crate::domain::{
@@ -108,6 +110,9 @@ impl AgentIntegrationService {
                 ticket_reference: ticket_reference.to_string(),
                 role: None,
                 session_name: session_name.clone(),
+                // The owning agent's session id, persisted so R7 nudges and R8
+                // injection can target it (D-part-3b migration 120012).
+                opencode_session_id: Some(session.as_str().to_string()),
             })
             .await?;
         let run = self
@@ -137,8 +142,9 @@ impl AgentIntegrationService {
     /// available level with the fallback recorded on the run AND logged as a
     /// [`EventKind::ThinkingFallbackRecorded`] event. Each spawn logs a
     /// [`EventKind::SubAgentSpawned`] event; sub-agents are persisted in both
-    /// `agent_runs` (role + session + herdr tab) and `sub_agents` (the archival
-    /// record R4 consumes). Returns the roster's runs in roster order.
+    /// `agent_runs` (role + session + session id + herdr tab) and `sub_agents`
+    /// (the archival record R4 consumes). Returns the roster's runs in roster
+    /// order.
     pub async fn spawn_roster<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -168,7 +174,9 @@ impl AgentIntegrationService {
             let session_name = StandardRoster::session_name(ticket_reference, *role, name);
             let decision = StandardRoster::thinking_for(*role, high_available);
 
-            driver
+            // Capture the sub-agent's session id: it is persisted on the run so
+            // R7 nudges and R8 injection can target it (D-part-3b).
+            let sub_session = driver
                 .spawn_sub_agent(owning_session, &session_name, decision.level)
                 .await
                 .map_err(|error| {
@@ -181,6 +189,7 @@ impl AgentIntegrationService {
                     ticket_reference: ticket_reference.to_string(),
                     role: Some(*role),
                     session_name: session_name.clone(),
+                    opencode_session_id: Some(sub_session.as_str().to_string()),
                 })
                 .await?;
             if decision.level == ThinkingLevel::High {

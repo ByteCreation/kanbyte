@@ -24,8 +24,16 @@
 //!   owning-agent acceptance rename, roster spawn with the thinking policy and
 //!   recorded fallback, per-stage roster naming, sign-off iteration logging,
 //!   and previous-stage sub-agent archival with herdr tab closure — every event
-//!   through the hub. R6–R8 (heartbeat/sweep/stall-recovery/pause/injection)
-//!   are D-part-3b.
+//!   through the hub. R6–R8 are the agent supervision service below.
+//!
+//! Phase D-part-3b service:
+//!
+//! - [`agent_supervisor`] — the agent supervision service (task 4.5, R6–R8):
+//!   the heartbeat writer, the minute-granularity supervisor sweep (silent
+//!   runs → stalled, surfaced on the card; NO backfill of missed minutes),
+//!   automatic stall recovery (nudge → regenerate carrying ticket history;
+//!   never on gated stops), pause/resume, and message injection — every event
+//!   through the hub.
 //!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
@@ -37,6 +45,7 @@
 //! possible should one ever be needed.
 
 pub mod agent_integration;
+pub mod agent_supervisor;
 pub mod artifacts;
 pub mod dependencies;
 pub mod event_log;

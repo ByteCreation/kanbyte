@@ -215,11 +215,17 @@ async fn agent_run_lifecycle_round_trips(_app: Application) {
             ticket_reference: "KB-7".to_string(),
             role: None,
             session_name: owning_session_name("KB-7", "auth refactor"),
+            opencode_session_id: Some("ses_owner_7".to_string()),
         })
         .await
         .unwrap();
     assert_eq!(owner.role(), None);
     assert_eq!(owner.session_name(), "KB-7 auth refactor");
+    assert_eq!(
+        owner.opencode_session_id.as_deref(),
+        Some("ses_owner_7"),
+        "the OpenCode session id round-trips (D-part-3b migration 120012)"
+    );
     assert_eq!(owner.status(), RunStatus::Active);
     assert_eq!(owner.heartbeat_count(), 0);
     assert_eq!(owner.signoff_iterations(), 0);
@@ -229,11 +235,13 @@ async fn agent_run_lifecycle_round_trips(_app: Application) {
             ticket_reference: "KB-7".to_string(),
             role: Some(SubAgentRole::TaskExecutor),
             session_name: StandardRoster::session_name("KB-7", SubAgentRole::TaskExecutor, "ada"),
+            opencode_session_id: None,
         })
         .await
         .unwrap();
     assert_eq!(executor.role(), Some(SubAgentRole::TaskExecutor));
     assert_eq!(executor.session_name(), "KB-7 TASK-EXECUTOR ada");
+    assert_eq!(executor.opencode_session_id, None);
 
     // Owning-agent pairing is discoverable through the ticket reference.
     let ticket_runs = runs.for_ticket("KB-7").await.unwrap();

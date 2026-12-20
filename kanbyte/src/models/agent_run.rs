@@ -48,6 +48,10 @@ pub struct AgentRun {
     /// sub-agent run.
     pub role: Option<SubAgentRole>,
     pub session_name: String,
+    /// The OpenCode session id this run drives (opaque `ses_…` string).
+    /// Stall-recovery nudges and message injection target it (agent-integration
+    /// R7/R8). `None` for runs accepted before the D-part-3b column existed.
+    pub opencode_session_id: Option<String>,
     #[default]
     pub status: RunStatus,
     pub error: Option<String>,
