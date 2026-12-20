@@ -1,0 +1,54 @@
+# Design
+
+## Context
+
+Greenfield project. The wireframes (`openspec/diagrams/overall.drawio`, `Flow.drawio`) and the owner's answers (stack: Laravel Rust + Inertia React + SQLite, Docker-per-project, single user; controls: Go/Update/Brief/Create Spec/Create Tasks/delete-with-confirmation/todo pause-message; history must be complete) define behavior; the reviewer's R1–R7 corrected the model (cyclic ticket chain, sub-agent/herdr roster, no diagram-backed failure states). See `proposal.md` for motivation.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A persistence + API foundation where every observable UI behavior has an API and a logged event.
+- A domain model that survives rework cycles and accidental deletion without data loss.
+- Trait-first modularity so the framework (0.x, churning) and external tools (OpenCode, herdr) sit behind stable contracts.
+
+**Non-Goals:**
+
+- Multi-user auth, roles, or internet exposure (network-level security only).
+- Failure/retry UX (owner decision, open question).
+- Project-specific UI rules (kanbyte is project-agnostic; one container per project).
+- Implementing the agents themselves — kanbyte orchestrates OpenCode sessions; it does not contain the LLM.
+
+## Decisions
+
+1. **Backend: Laravel Rust, pinned exact 0.x versions.** Owner's choice; official framework giving Laravel-shaped DX (routes, typed ORM, migrations, queues, scheduled tasks) in one binary. Alternatives: Laravel PHP (safer ecosystem), Laravel Go. 0.x churn mitigated by `Cargo.lock` pinning and by isolating framework usage behind domain traits.
+2. **Database: SQLite with WAL.** Owner's choice. Single user + single container per project makes SQLite's concurrency model adequate; WAL allows concurrent readers with a single writer queue. Alternative: Postgres (framework default) — rejected for zero-config packaging; the schema stays portable if ever needed.
+3. **Frontend: Inertia React.** Owner's choice; native templates rejected (no component ecosystem for the board's interactive controls).
+4. **Live updates: SSE from the API.** Single-user, single-container app: server-sent events over the same API are the simplest reliable push; the framework's broadcasting/WebSockets can replace it later behind the same event interface. Polling rejected (latency + load).
+5. **State + history: current-state tables + append-only event log.** Tickets/artifacts/todos/runs are current state; `event_log` is append-only and is the source for History and for audits. Lineage as explicit edge tables: ticket edges (origin / generated / closed_by) and dependency edges (todo→todo, todo→ticket). Pure event sourcing rejected for v1 (query complexity); snapshot-only rejected (loses the audit trail the owner requires).
+6. **Identity: stable human-readable ticket reference + globally unique todo ids.** References are stable across the chain (used in session names, card display, DB lookup on Done); todo ids are unique, never reused, preserved across versions so rework lineage is traceable.
+7. **Orchestration: owning agent + roster behind traits.** Per stage ticket an owning KanByte agent (paired through history, renames its session) spawns builder (DEFAULT thinking) + reviewer (HIGH "if available", fallback recorded) named `<REF> <ROLE-IN-CAPS> <name>`, in a herdr session; previous-stage sub-agents archived and tabs closed on advance. `herdr` isolated behind a trait with a stub so the app runs without it (open question: in-scope or external).
+8. **Supervision: heartbeat + scheduled sweep + idempotent transitions.** Runs heartbeat via API; an in-app scheduled task marks silent runs stalled and surfaces them on the card; all transitions idempotent so retries never duplicate artifacts. External pollers rejected; agent-callback-only rejected (crashes lose the callback).
+9. **Parity as engineering practice, not aspiration.** A parity matrix (control → endpoint → pre-state → delta → events) lives in the repo; dual-path contract tests assert UI and API produce identical state + event shape (actor differs). UI is a thin client over the API.
+10. **DDD discipline: trait-first + maintained glossary.** Domain traits and their tests are written before business logic; `GLOSSARY.md` at repo root is updated in the same change that renames terms. Module boundaries: domain (traits) → application (services) → api → ui; infra adapters (sqlite, opencode, herdr, sse) only implement domain traits.
+
+## Risks / Trade-offs
+
+- **Laravel Rust 0.x breaking changes** → pin exact versions in `Cargo.lock`; trait isolation limits blast radius; budget for minor-version upgrades.
+- **herdr is an external tool** → trait + stub keeps core testable; sign-off iteration still works without tabs.
+- **Agent non-determinism / crashes** → supervisor sweep, idempotent transitions, reviewer sign-off iterations; stalls are surfaced, not silent.
+- **SQLite write contention** → WAL + single-writer queue; acceptable at single-user scale.
+- **Diagram/source drift** → diagrams committed to git as the pinned version; XML is the source of truth over PNG renders.
+
+## Migration Plan
+
+Greenfield — no migration. Deployment: Docker container per project with a SQLite volume; backup = volume snapshot; rollback = redeploy pinned image.
+
+## Open Questions
+
+- Failure/retry UX after a stalled or failed run (owner decision; reviewer R1 — not diagram-backed).
+- Does a test-fail rework skip Review (Flow's "Either: Tasks Ticket Generated, Test Ticket Closed" suggests yes)? Confirm.
+- Meaning of the per-card "Review" link under the summary (review findings view?).
+- herdr: in-scope dependency or external integration?
+- Thinking-level fallback: confirm DEFAULT/best-available behavior for the reviewer.
+- Pause/message control has no diagram-backed API equivalent; parity rule demands one — confirm API surface for pause/message.

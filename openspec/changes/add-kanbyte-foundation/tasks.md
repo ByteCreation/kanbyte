@@ -1,0 +1,59 @@
+# Tasks
+
+Trait-first order per owner directive: glossary → domain traits → trait tests → persistence → services → API → UI → integration tests.
+
+## 1. Housekeeping & scaffold
+
+- [ ] 1.1 Commit `openspec/diagrams/` (pinned source of truth) and gitignore `.$*.drawio.bkp` backups
+- [ ] 1.2 Scaffold Laravel Rust app (`laravel new app --rust`); pin exact crate versions in `Cargo.lock`; configure SQLite (WAL)
+- [ ] 1.3 Dockerfile + per-project compose with SQLite volume; network-only exposure, no login
+- [ ] 1.4 Seed `GLOSSARY.md` with domain terms: Ticket, Stage, Brief/Spec/Tasks/Review/Test/Done, Artifact, Todo, Finding, AgentRun, Roster, Herdr Session, Event, Reference, Dependency, Green Light, Sign-off, Stall
+
+## 2. Domain traits + trait tests (before any business logic)
+
+- [ ] 2.1 Trait `Ticket` (ref, status incl. inactive, tags, stage, db-id surfacing) + tests
+- [ ] 2.2 Trait `TicketChain` (generated/closed_by/origin edges, cycle-safe traversal) + tests
+- [ ] 2.3 Trait `Artifact` (versioned, immutable versions) + tests
+- [ ] 2.4 Trait `Todo` (unique id, status enum future/in-progress/complete/paused/record-only, assigned agent) + tests
+- [ ] 2.5 Trait `Dependency` (todo→todo, todo→ticket gating) + tests
+- [ ] 2.6 Trait `AgentRun` + `Roster` (owner, builder/reviewer naming, thinking fallback, herdr tab lifecycle) + tests
+- [ ] 2.7 Trait `EventLog` (append-only; actor channel; all capture categories) + tests
+- [ ] 2.8 Trait `Herdr` with stub adapter (archive/close tabs; no-op fallback) + tests
+
+## 3. Persistence
+
+- [ ] 3.1 Migrations + models implementing traits: tickets, ticket_edges, artifacts, artifact_versions, todos, dependencies, agent_runs, sub_agents, events
+- [ ] 3.2 Unique-id scheme (stable refs, never-reused todo ids) with DB constraints
+- [ ] 3.3 Soft-delete/restore repository methods (no hard delete)
+
+## 4. Services
+
+- [ ] 4.1 EventLog service (append from every state mutation; actor channel)
+- [ ] 4.2 Pipeline engine: chain generation/closure, rework cycles (review→tasks, test→tasks/done), green-light gate, idempotent transitions
+- [ ] 4.3 Artifact versioning service (append-only)
+- [ ] 4.4 Dependency gating resolver
+- [ ] 4.5 Agent integration service: OpenCode session adapter, roster spawn/naming/fallback, session rename, heartbeat writer, scheduled supervisor sweep (stall detection), pause/resume, message injection
+- [ ] 4.6 Stage prompt store (DB, versioned; seeded from Flow.drawio)
+
+## 5. API + parity
+
+- [ ] 5.1 REST/JSON endpoints covering every capability (tickets CRUD+restore, chain triggers, artifacts, todos, pause/message, history, prompts, board)
+- [ ] 5.2 Publish parity matrix (control → endpoint → pre-state → delta → events)
+- [ ] 5.3 Scoped agent tokens
+- [ ] 5.4 Dual-path contract tests (UI path vs API path → identical state + event shape, actor differs)
+
+## 6. UI (Inertia React)
+
+- [ ] 6.1 Board view grouped by stage + tag filter
+- [ ] 6.2 Card anatomy (title, tags, reference/dependencies, Review link, summary, History dropdown, avatar, artifact rows with agent icons)
+- [ ] 6.3 Controls: Create Spec, Create Tasks, Go, Update, Brief, delete-with-confirmation popup
+- [ ] 6.4 Todo popup: pause (icon swap + resume) / send-message
+- [ ] 6.5 Done card: no controls, database id shown
+- [ ] 6.6 History dropdown: event timeline + database reference
+- [ ] 6.7 SSE live updates wired to event stream
+
+## 7. Tests & docs
+
+- [ ] 7.1 Unit tests for all services (trait tests from §2 kept green)
+- [ ] 7.2 Integration tests: full chain happy path, rework cycles, soft-delete/restore, stall sweep, pause/message
+- [ ] 7.3 GLOSSARY.md review + README architecture section

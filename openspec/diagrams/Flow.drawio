@@ -1,0 +1,328 @@
+<mxfile host="Electron">
+  <diagram name="Page-1" id="0BOQm4Dggx4PcaQjrrIR">
+    <mxGraphModel dx="1692" dy="1018" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2100" pageHeight="3000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-1" parent="1" style="html=1;whiteSpace=wrap;" value="Start a&amp;nbsp;&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&lt;/span&gt;&amp;nbsp;agent in OpenCode. This agent will be paired with this task through its history. Human writes a prompt&amp;nbsp;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;to create a new brief ticket in KanByte. When ready, the human green lights the ticket ready for the next step.&lt;/span&gt;" vertex="1">
+          <mxGeometry height="171.25" width="220" x="200" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-2" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;" value="Human" vertex="1">
+          <mxGeometry height="60" width="30" x="100" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-6" parent="1" style="ellipse;html=1;shape=startState;fillColor=#000000;strokeColor=#ff0000;" value="" vertex="1">
+          <mxGeometry height="30" width="30" x="100" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-7" edge="1" parent="1" source="-jCeZzd2rDmpLb9alaSR-6" style="edgeStyle=orthogonalEdgeStyle;html=1;verticalAlign=bottom;endArrow=open;endSize=8;strokeColor=#ff0000;rounded=0;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="200" y="195" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-9" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&amp;nbsp;&lt;/span&gt;Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Take the brief that was green lit by the human and populate the UI required fields such as title, unique reference, description, etc. Change the agent session name to have the reference and very short title. Interact with the KanByte API to generate the brief ticket.&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Unique reference created here will persist across the entire life of the ticket.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="190" width="290" x="620" y="105" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-11" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" target="-jCeZzd2rDmpLb9alaSR-9" value="Once green light given by human, it&#39;s&lt;div&gt;over&amp;nbsp;&lt;span style=&quot;background-color: light-dark(#ffffff, var(--ge-dark-color, #121212)); color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;to the agent to generate KanByte&lt;/span&gt;&lt;div&gt;actions&lt;/div&gt;&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="420" y="200" as="sourcePoint" />
+            <mxPoint x="580" y="200" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-12" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-11" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-14" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="This KanByte Agent owns&lt;div&gt;delivery for this ticket&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="910" y="199.66" as="sourcePoint" />
+            <mxPoint x="1070" y="199.66" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-15" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-14" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="2" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-16" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="KanByte Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once a brief ticket is generated, it is automatically reviewed.&amp;nbsp;&lt;/span&gt;Spin up a review agent on high thinking (if available). Add this review agent to herdr session just after this KanByte Agent. Give the review agent the same session name as the KanByte agent but with the word BRIEF-REVIEWER in caps after the reference and before the name. Review the brief, iterate between the review and KanByte agents until reviewer agent signs off the brief, then the KanByte agent changes the brief if needed.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="205" width="290" x="1060" y="105" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-17" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Generate Brief Ticket&lt;/h1&gt;" vertex="1">
+          <mxGeometry height="35" width="270" x="200" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-18" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="This KanByte Agent owns&lt;div&gt;delivery for this ticket&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1350" y="199.66" as="sourcePoint" />
+            <mxPoint x="1510" y="199.66" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-19" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-18" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="3" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-20" parent="1" style="html=1;whiteSpace=wrap;" value="Brief Ticket&lt;div&gt;Generated&lt;/div&gt;" vertex="1">
+          <mxGeometry height="50" width="110" x="1510" y="175" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-21" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Generate Spec Ticket&lt;/h1&gt;" vertex="1">
+          <mxGeometry height="35" width="250" x="200" y="370" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-22" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;WebUI&amp;nbsp;&lt;/span&gt;/ Overseer Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Either a) the brief ticket &quot;Create Spec&quot; button is clicked which generates a prompt in the KanByte agent that owns delivery for that ticket to start the spec actions, or b) the overseer uses the APIs to trigger the same action but via the API instead of the web button.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="152.5" width="290" x="200" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-23" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" value="Once spec actions have been triggered&lt;div&gt;the brief ticket is marked as in progress&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="490" y="495.90999999999997" as="sourcePoint" />
+            <mxPoint x="700" y="495.90999999999997" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-24" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-23" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-25" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&amp;nbsp;&lt;/span&gt;Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Archive the&amp;nbsp;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;BRIEF-REVIEWER agent spawned at the brief stage and close its tab in herdr.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new spec writer agent on default thinking (if available).&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Add this spec writer agent to herdr session just after this KanByte Agent. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the spec writer agent the same session name as the KanByte agent but with the word SPEC-WRITER in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new review agent on high thinking (if available). Add this review agent to herdr session just after the spec writer Agent.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the review agent the same session name as the KanByte agent but with the word SPEC-REVIEWER in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;KanByte agent then takes the brief and briefs the spec writer agent to generate an openspec entry for this task. The spec writer explains their spec to the review agent and the review agent will feedback and is responsible for green lighting the spec. I&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;terate between the spec writer and reviewer agents until reviewer agent signs off the spec, then the spec writer write the spec. The unique reference must be present so the spec can be identified when needed.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="288.75" width="410" x="690" y="401.25" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-28" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Once spec is ready">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1100" y="495.91" as="sourcePoint" />
+            <mxPoint x="1200" y="495.62" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-29" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-28" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="2" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-30" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="KanByte Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once the spec is ready the KanByte agent needs to manage tickets. The spec ticket is created and the KanByte agent&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference, description, etc. Once the spec ticket is created the brief ticket can be closed.&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket.&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="205" width="290" x="1190" y="420" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-31" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Ticket actions&amp;nbsp;&lt;div&gt;complete&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1480" y="496.19999999999993" as="sourcePoint" />
+            <mxPoint x="1580" y="495.90999999999997" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-32" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-31" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="3" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-33" parent="1" style="html=1;whiteSpace=wrap;" value="Spec Ticket Generated, Brief Ticket Closed" vertex="1">
+          <mxGeometry height="60" width="132" x="1580" y="466.25" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-34" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Generate Tasks Ticket&lt;/h1&gt;" vertex="1">
+          <mxGeometry height="35" width="290" x="200" y="810" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-35" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;div style=&quot;&quot;&gt;&lt;span style=&quot;color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255)); font-size: 11px; text-wrap-mode: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;Web UI&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;/ Overseer Agent&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Either a) the spec ticket &quot;Create Tasks&quot; button is clicked which generates a prompt in the KanByte agent that owns delivery for that ticket to start the Tasks action, or b) the overseer uses the APIs to trigger the same action but via the API instead of the web button.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="152.5" width="290" x="200" y="860" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-36" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" value="Once task actions have been triggered&lt;div&gt;the Spec ticket is marked as in progress&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="490" y="930" as="sourcePoint" />
+            <mxPoint x="700" y="930" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-37" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-36" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-38" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&amp;nbsp;&lt;/span&gt;Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Archive the SPEC-WRITER&amp;nbsp;and&amp;nbsp;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;SPEC-REVIEWER&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;agents spawned at the spec stage and close their tabs in herdr.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new builder agent on default thinking (if available).&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Add this builder agent to herdr session just after this KanByte Agent. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the builder agent the same session name as the KanByte agent but with the word TASK-BUILDER in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new review agent on high thinking (if available). Add this review agent to herdr session just after the builder Agent.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the review agent the same session name as the KanByte agent but with the word TASK-REVIEWER in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;KanByte agent then takes the brief and briefs the builder agent to task out the spec ready for execution. Each task is required for the UI of the task card and to keep track of progress. The builder explains their execution plan and tasks to the review agent and the review agent will feedback and is responsible for green lighting the tasks. I&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;terate between the builder and reviewer agents until reviewer agent signs off the tasks. The overall task must have the original unique reference so the tasks can be identified and paired with tickets and spec when needed. Each item on the todo list must&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;also have a unique reference so each task to complete for this ticket can be tracked individually.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="320" width="480" x="690" y="780" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-39" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Once tasks are ready">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1170" y="936.12" as="sourcePoint" />
+            <mxPoint x="1290" y="935.83" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-40" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-39" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="2" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-41" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="KanByte Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once the task and all todo items are ready, the KanByte agent needs to manage tickets. The Tasks ticket is created and the KanByte agent&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference, todo items and their unique references, descriptions, etc. Once the Tasks ticket is created, the Spec ticket can be closed.&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket.&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="205" width="290" x="1280" y="837.5" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-42" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Ticket actions&amp;nbsp;&lt;div&gt;complete&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1570" y="936.1999999999999" as="sourcePoint" />
+            <mxPoint x="1670" y="935.91" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-43" connectable="0" parent="-jCeZzd2rDmpLb9alaSR-42" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="3" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-44" parent="1" style="html=1;whiteSpace=wrap;" value="Tasks Ticket Generated" vertex="1">
+          <mxGeometry height="50" width="110" x="1670" y="911.25" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-45" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Execute Tasks Ticket &amp;amp; Generate Review Ticket&lt;/h1&gt;" vertex="1">
+          <mxGeometry height="60" width="290" x="200" y="1141" as="geometry" />
+        </mxCell>
+        <mxCell id="-jCeZzd2rDmpLb9alaSR-46" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;div style=&quot;&quot;&gt;&lt;span style=&quot;color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255)); font-size: 11px; text-wrap-mode: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;Web UI&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;/ Overseer Agent&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Either a) the tasks ticket &quot;Go&quot; button is clicked which generates a prompt in the KanByte agent that owns delivery for that ticket to execute the Tasks ticket, or b) the overseer uses the APIs to trigger the same action but via the API instead of the web button.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="152.5" width="290" x="200" y="1220" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-1" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" value="Once task execution has been triggered&lt;div&gt;the Task ticket is marked as in progress&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="490" y="1295.91" as="sourcePoint" />
+            <mxPoint x="700" y="1295.91" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-2" connectable="0" parent="v9UwgNrBJtcIJX8d3rZe-1" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-3" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&amp;nbsp;&lt;/span&gt;Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Archive the TASK-BUILDER&amp;nbsp;and TASK-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;agents spawned at the spec stage and close their tabs in herdr.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new builder agent on default thinking (if available).&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Add this builder agent to herdr session just after this KanByte Agent. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the builder agent the same session name as the KanByte agent but with the word&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;TASK-EXECUTOR&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new review agent on high thinking (if available). Add this review agent to herdr session just after the builder Agent.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the review agent the same session name as the KanByte agent but with the word&amp;nbsp;&lt;/span&gt;TASK-EXECUTOR-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;KanByte agent then takes the Tasks ticket todo items with all their unique IDs, and briefs the builder agent to execute. Each todo on the Tasks ticket is required for the UI of the task card to keep track of progress. As each item is done it must be ticked on the UI, when an item is in progress it must have the edit button UI. The builder explains their execution plan to the review agent and the review agent will feedback and is responsible for green lighting each todo item. I&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;terate between the builder and reviewer agents until reviewer agent signs off the tasks and executes them. This loop continues until all items on the todo list are complete. All UI elements such as descriptions need to be generated by the builder agent to make it clear a) what they are doing b) what step they are on c) what is happening. If any blockers are encountered it must be updated on the todo item on the UI (truncated to stop verbose text breaking the UI) and ask for a human to engage with the agent via OpenCode/Herdr to unblock.&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="373.75" width="480" x="690" y="1136.25" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-4" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Once tasks are executed">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1170" y="1310.29" as="sourcePoint" />
+            <mxPoint x="1310" y="1310" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-5" connectable="0" parent="v9UwgNrBJtcIJX8d3rZe-4" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="2" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-6" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="KanByte Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once all todo items and everything on the Tasks ticket is executed, the KanByte agent needs to manage tickets. The Review ticket is created and the KanByte agent&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference, todo items and their unique references (the same ref as on the Tasks ticket), descriptions, etc. Once the Tasks ticket is created, the Tasks ticket can be closed.&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket.&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="225" width="318.29" x="1300" y="1205" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-7" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Ticket actions&amp;nbsp;&lt;div&gt;complete&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1618.29" y="1314.9499999999998" as="sourcePoint" />
+            <mxPoint x="1718.29" y="1314.6599999999999" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-8" connectable="0" parent="v9UwgNrBJtcIJX8d3rZe-7" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="3" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-9" parent="1" style="html=1;whiteSpace=wrap;" value="Review Ticket Generated, Tasks Ticket Closed" vertex="1">
+          <mxGeometry height="70" width="154" x="1718.29" y="1270" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-10" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Execute Review Ticket &amp;amp; Generate Test Ticket&lt;/h1&gt;" vertex="1">
+          <mxGeometry height="60" width="290" x="200" y="1620" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-11" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;div style=&quot;&quot;&gt;&lt;span style=&quot;color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255)); font-size: 11px; text-wrap-mode: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;Web UI&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;/ Overseer Agent&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Either a) the Review ticket &quot;Go&quot; button is clicked which generates a prompt in the KanByte agent that owns delivery for that ticket to execute the Review ticket, or b) the overseer uses the APIs to trigger the same action but via the API instead of the web button.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="152.5" width="290" x="200" y="1699" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-12" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;entryX=0.013;entryY=0.415;entryDx=0;entryDy=0;entryPerimeter=0;" target="v9UwgNrBJtcIJX8d3rZe-14" value="Once Review execution has been triggered&lt;div&gt;the Review ticket is marked as in progress&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="490" y="1770" as="sourcePoint" />
+            <mxPoint x="700" y="1770" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-13" connectable="0" parent="v9UwgNrBJtcIJX8d3rZe-12" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="v9UwgNrBJtcIJX8d3rZe-14" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&amp;nbsp;&lt;/span&gt;Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Archive the TASK-EXECUTOR&amp;nbsp;and TASK-EXECUTOR-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;agents spawned at the execute Tasks stage and close their tabs in herdr.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new builder agent on default thinking (if available).&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Add this builder agent to herdr session just after this KanByte Agent. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the builder agent the same session name as the KanByte agent but with the word&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;REVIEWER-BUILDER&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new review agent on high thinking (if available). Add this review agent to herdr session just after the builder Agent.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the review agent the same session name as the KanByte agent but with the word&amp;nbsp;&lt;/span&gt;REVIEWER-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;KanByte agent then takes the original brief and summary of the actual task execution, and asks the&amp;nbsp;&lt;/span&gt;REVIEWER-BUILDER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;to evaluate if the original brief has been completed&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;by first explaining its plan to the reviewer and the reviewer feedback and gives the green light.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;If no:&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;the KanByte agent needs to manage tickets. A Tasks ticket is created and the KanByte agent &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference, todo items and their unique references, descriptions, etc. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket, as well as any todo item. There HAS to be new todo items recorded on the new Tasks ticket to address any issues or gaps discovered by the review. Done = a Tasks ticket with new actions is ready for execution.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once the Tasks ticket is created, the Review ticket can be closed. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Archive the&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;REVIEWER-BUILDER&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;and&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;REVIEWER-REVIEWER&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;agents spawned at this stage and close their tabs in herdr.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;If yes: move onto next step.&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="410" width="530" x="700" y="1600" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-1" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Once reviewed">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1230" y="1770.29" as="sourcePoint" />
+            <mxPoint x="1370" y="1770" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-2" connectable="0" parent="Huh8F9fuOs3UkMMUmZ56-1" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="2" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-3" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="KanByte Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once the review has passed, the KanByte agent needs to manage tickets. The Test ticket is created and the KanByte agent&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference, new test todo items&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;created&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;(these will be unit/integration tests PLUS a UI test) and their unique references, descriptions, etc. Once the Test ticket is created, the Review ticket can be closed.&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket.&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="225" width="330" x="1360" y="1662.75" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-4" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Ticket actions&amp;nbsp;&lt;div&gt;complete&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1690" y="1764.9499999999998" as="sourcePoint" />
+            <mxPoint x="1790" y="1764.6599999999999" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-5" connectable="0" parent="Huh8F9fuOs3UkMMUmZ56-4" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="3" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-6" parent="1" style="html=1;whiteSpace=wrap;" value="Either: Test Ticket Generated, Review Ticket Closed&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Or: Tasks Ticket Generated, Review Ticket Closed&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="210" x="1790" y="1690" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-7" edge="1" parent="1" source="-jCeZzd2rDmpLb9alaSR-20" style="curved=1;endArrow=classic;html=1;rounded=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" target="-jCeZzd2rDmpLb9alaSR-22" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="1870" y="370" />
+              <mxPoint x="680" y="360" />
+              <mxPoint x="10" y="350" />
+            </Array>
+            <mxPoint x="1240" y="640" as="sourcePoint" />
+            <mxPoint x="1290" y="590" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-8" edge="1" parent="1" source="-jCeZzd2rDmpLb9alaSR-33" style="curved=1;endArrow=classic;html=1;rounded=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" target="-jCeZzd2rDmpLb9alaSR-35" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="1970" y="670" />
+              <mxPoint x="830" y="740" />
+              <mxPoint x="-60" y="750" />
+            </Array>
+            <mxPoint x="1720" y="500" as="sourcePoint" />
+            <mxPoint x="310" y="796" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-9" edge="1" parent="1" source="-jCeZzd2rDmpLb9alaSR-44" style="curved=1;endArrow=classic;html=1;rounded=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" target="-jCeZzd2rDmpLb9alaSR-46" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="2040" y="1110" />
+              <mxPoint x="840" y="1120" />
+              <mxPoint x="-40" y="1110" />
+            </Array>
+            <mxPoint x="1790" y="940" as="sourcePoint" />
+            <mxPoint x="380" y="1236" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-10" edge="1" parent="1" source="v9UwgNrBJtcIJX8d3rZe-9" style="curved=1;endArrow=classic;html=1;rounded=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" target="v9UwgNrBJtcIJX8d3rZe-11" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="2130" y="1480" />
+              <mxPoint x="920" y="1540" />
+              <mxPoint x="-100" y="1560" />
+            </Array>
+            <mxPoint x="1880" y="1310" as="sourcePoint" />
+            <mxPoint x="470" y="1606" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-11" parent="1" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Execute Test Ticket &amp;amp; Generate Done Ticket&lt;/h1&gt;" vertex="1">
+          <mxGeometry height="60" width="290" x="200" y="2180" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-12" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;div style=&quot;&quot;&gt;&lt;span style=&quot;color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255)); font-size: 11px; text-wrap-mode: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;Web UI&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;/ Overseer Agent&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Either a) the Test ticket &quot;Go&quot; button is clicked which generates a prompt in the KanByte agent that owns delivery for that ticket to execute the Test ticket, or b) the overseer uses the APIs to trigger the same action but via the API instead of the web button.&lt;/div&gt;" vertex="1">
+          <mxGeometry height="152.5" width="290" x="200" y="2259" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-13" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;entryX=0.013;entryY=0.415;entryDx=0;entryDy=0;entryPerimeter=0;" value="Once Test execution has been triggered&lt;div&gt;the Review ticket is marked as in progress&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="490" y="2330" as="sourcePoint" />
+            <mxPoint x="707" y="2330" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-14" connectable="0" parent="Huh8F9fuOs3UkMMUmZ56-13" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="1" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-15" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-size: 11px; text-align: left; white-space: nowrap; background-color: rgb(18, 18, 18);&quot;&gt;KanByte&amp;nbsp;&lt;/span&gt;Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;Archive the REVIEWER-BUILDER&amp;nbsp;and REVIEWER-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;agents spawned at the execute Tasks stage and close their tabs in herdr.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new builder agent on default thinking (if available).&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Add this builder agent to herdr session just after this KanByte Agent. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the builder agent the same session name as the KanByte agent but with the word&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;TEST-BUILDER&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Spin up a new review agent on high thinking (if available). Add this review agent to herdr session just after the builder Agent.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Give the review agent the same session name as the KanByte agent but with the word&amp;nbsp;&lt;/span&gt;TEST-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;in caps after the reference and before the name.&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;KanByte agent then takes the test plan, and asks the&amp;nbsp;&lt;/span&gt;TEST-BUILDER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;to execute by first explaining its test plan to the reviewer and the reviewer feedback and green lights. The&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;TEST-BUILDER then updates the test ticket to have each test represented in the UI with todo ids, goes through all tests, and tick / cross off the UI if they pass /fail.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;If any test fails:&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;the KanByte agent needs to manage tickets. A Tasks ticket is created and the KanByte agent &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference, todo items and their unique references, descriptions, etc. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket, as well as any todo item that was added previously. There HAS to be new todo items recorded on the new Tasks ticket to address any issues or gaps discovered by the failed tests. Done = a Tasks ticket with new actions is ready for execution.&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once the Tasks ticket is created, the Test ticket can be closed. &lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Archive the&amp;nbsp;&lt;/span&gt;TEST-BUILDER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;and&amp;nbsp;&lt;/span&gt;TEST-REVIEWER&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;agents spawned in this stage and close their tabs in herdr.&amp;nbsp;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;If all tests pass: move onto next step.&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="410" width="530" x="700" y="2110" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-16" edge="1" parent="1" source="Huh8F9fuOs3UkMMUmZ56-6" style="curved=1;endArrow=classic;html=1;rounded=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=10;entryDy=0;entryPerimeter=0;" target="Huh8F9fuOs3UkMMUmZ56-12" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="2260" y="1935" />
+              <mxPoint x="770" y="2090" />
+              <mxPoint x="-100" y="2100" />
+            </Array>
+            <mxPoint x="2002" y="1760" as="sourcePoint" />
+            <mxPoint x="340" y="2230" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-17" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Once all tests pass">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1230" y="2320.29" as="sourcePoint" />
+            <mxPoint x="1370" y="2320" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-18" connectable="0" parent="Huh8F9fuOs3UkMMUmZ56-17" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="2" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-19" parent="1" style="shape=module;align=left;spacingLeft=20;align=center;verticalAlign=top;whiteSpace=wrap;html=1;" value="KanByte Agent&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;Once all tests have passed, the KanByte agent needs to manage tickets. The Done ticket is created and the KanByte agent&amp;nbsp;&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;populates the UI required fields such as title, unique reference,&lt;/span&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp;and their unique references, descriptions, etc. Once the Done ticket is created, the Test ticket can be closed.&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;br&gt;&lt;/span&gt;&lt;/div&gt;&lt;div style=&quot;text-align: left;&quot;&gt;The original unique reference created at the brief stage will persist across the entire life of the ticket.&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="225" width="330" x="1360" y="2210" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-20" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;edgeStyle=orthogonalEdgeStyle;align=left;verticalAlign=top;rounded=0;" value="Ticket actions&amp;nbsp;&lt;div&gt;complete&lt;/div&gt;">
+          <mxGeometry relative="1" x="-1" as="geometry">
+            <mxPoint x="1690" y="2322.37" as="sourcePoint" />
+            <mxPoint x="1790" y="2322.08" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-21" connectable="0" parent="Huh8F9fuOs3UkMMUmZ56-20" style="edgeLabel;resizable=0;html=1;align=left;verticalAlign=bottom;" value="3" vertex="1">
+          <mxGeometry relative="1" x="-1" as="geometry" />
+        </mxCell>
+        <mxCell id="Huh8F9fuOs3UkMMUmZ56-22" parent="1" style="html=1;whiteSpace=wrap;" value="Either: Tasks Ticket Generated,&amp;nbsp;&lt;div&gt;Test Ticket Closed&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;Or: Done Ticket Generated,&lt;/div&gt;&lt;div&gt;Test Ticket Closed&lt;/div&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="140" width="210" x="1790" y="2252.5" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
