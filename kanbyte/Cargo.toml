@@ -11,6 +11,10 @@ name = "app"
 
 [dependencies]
 laravel-rust = { version = "=0.4.0", features = ["database-sqlite", "redis", "sqs"] }
+# OpenCode session adapter (Phase D-part-3a). Version matches the existing lock
+# entry (transitive via laravel-rust-http); `json` only, so no new lock packages:
+# OpenCode is served over plain HTTP on loopback, TLS is not needed.
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

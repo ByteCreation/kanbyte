@@ -1,2 +1,250 @@
-//! OpenCode session adapter: drives OpenCode sessions (create, rename,
-//! prompt, archive, sub-agent spawn) for agent runs.
+//! OpenCode session adapter (Phase D-part-3a): implements the domain
+//! [`SessionDriver`](crate::domain::SessionDriver) port over the OpenCode HTTP
+//! API with reqwest. The real adapter is for production use; tests use fake
+//! drivers (the B8 swap pattern).
+//!
+//! Wire surface verified against `opencode serve` v2.6.6 (D-part-3a spike,
+//! isolated scratch instance):
+//!
+//! - **Auth**: HTTP Basic, username `opencode`, password = the server's printed
+//!   "server password" (`www-authenticate: Basic realm="Secure Area"`). The
+//!   config section carries no credential field (src/config is out of this
+//!   part's boundary), so the password is read from the `OPENCODE_PASSWORD`
+//!   env var (fallback `OPENCODE_SERVER_PASSWORD`) — env-only per reviewer N2,
+//!   never committed. Missing password: requests fail closed with a clear 401
+//!   error instead of guessing.
+//! - **Base path**: the JSON API lives under `/api` (root paths serve the web
+//!   UI).
+//! - **Create session**: `POST /api/session` `{title}` → 200 `data.id`
+//!   (opaque `ses_…` string).
+//! - **Rename**: `PATCH /api/session/{id}` `{title}` → **204, empty body**.
+//! - **Prompt**: `POST /api/session/{id}/prompt` `{text}` → 200 (message
+//!   submission is async; succeeds without a configured LLM provider).
+//! - **Sub-agent spawn**: NO dedicated endpoint — a child session via
+//!   `POST /api/session` `{parentID, title}` (verified: the child echoes
+//!   `parentID`). The domain [`ThinkingLevel`](crate::domain::ThinkingLevel)
+//!   is not a first-class spawn parameter in OpenCode (per-model reasoning
+//!   config only), so the adapter records it in the child session's `metadata`
+//!   — a real `POST /api/session` field — while KanByte's AgentRun stays the
+//!   authoritative record of the level run.
+//! - **Archive**: `PATCH /api/session/{id}` `{archived: true}` → 204, a SOFT
+//!   archive (`time.archived` stamped, session stays queryable). `DELETE` is a
+//!   hard delete and is NOT used: KanByte archives, never destroys.
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::config::services::OpenCode;
+use crate::domain::{SessionDriver, SessionDriverError, SessionId, ThinkingLevel};
+
+/// Basic-auth username the OpenCode server expects (spike-verified).
+const BASIC_AUTH_USER: &str = "opencode";
+
+/// Env vars carrying the server password, in precedence order (spike-verified
+/// names; env-only per reviewer N2).
+const PASSWORD_ENV_VARS: [&str; 2] = ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"];
+
+/// The reqwest-backed [`SessionDriver`]: drives an OpenCode server's sessions.
+#[derive(Clone)]
+pub struct OpenCodeAdapter {
+    client: reqwest::Client,
+    api_url: String,
+    password: Option<String>,
+}
+
+impl std::fmt::Debug for OpenCodeAdapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never log the credential (reviewer N2).
+        f.debug_struct("OpenCodeAdapter")
+            .field("api_url", &self.api_url)
+            .field("password", &self.password.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
+}
+
+impl OpenCodeAdapter {
+    /// Explicit construction (tests, custom wiring).
+    pub fn new(api_url: impl Into<String>, timeout: Duration, password: Option<String>) -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .expect("OpenCode HTTP client configuration is invalid");
+        Self {
+            client,
+            api_url: api_url.into(),
+            password,
+        }
+    }
+
+    /// Production construction: api_url + timeout from the `OpenCode` config
+    /// section (OPENCODE_API_URL / OPENCODE_TIMEOUT_SECONDS), password from the
+    /// env vars above.
+    pub fn from_config() -> Self {
+        let config = laravel::config();
+        let section = config.section::<OpenCode>();
+        Self::new(section.api_url.clone(), *section.timeout, password_from_env())
+    }
+
+    /// Sends one API request, mapping the spike-verified response shapes onto
+    /// the domain error. 2xx without a body (204 renames/archives) succeeds;
+    /// 4xx rejects (with a credential hint on 401); 5xx and transport failures
+    /// are unreachable.
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, SessionDriverError> {
+        let url = format!("{}{}", self.api_url.trim_end_matches('/'), path_with_api_prefix(path));
+        let mut request = self.client.request(method, &url);
+        if let Some(password) = &self.password {
+            request = request.basic_auth(BASIC_AUTH_USER, Some(password));
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+
+        let response = request
+            .send()
+            .await
+            .map_err(|error| SessionDriverError::Unreachable(format!("{} — {error}", self.api_url)))?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+
+        if status.is_success() {
+            return if text.trim().is_empty() {
+                Ok(Value::Null)
+            } else {
+                serde_json::from_str(&text)
+                    .map_err(|error| SessionDriverError::Rejected(format!("malformed response: {error}")))
+            };
+        }
+        let message = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|body| body.get("message").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(SessionDriverError::Rejected(format!(
+                "{message} — set OPENCODE_PASSWORD to the OpenCode server password"
+            )));
+        }
+        if status.is_client_error() {
+            return Err(SessionDriverError::Rejected(message));
+        }
+        Err(SessionDriverError::Unreachable(message))
+    }
+
+    /// The opaque session id from a `data.id` response (create/spawn).
+    fn session_id_from(response: &Value, action: &str) -> Result<SessionId, SessionDriverError> {
+        response
+            .get("data")
+            .and_then(|data| data.get("id"))
+            .and_then(Value::as_str)
+            .map(SessionId::new)
+            .ok_or_else(|| SessionDriverError::Rejected(format!("{action} returned no session id in data.id")))
+    }
+}
+
+fn path_with_api_prefix(path: &str) -> String {
+    format!("/api/{}", path.trim_start_matches('/'))
+}
+
+fn password_from_env() -> Option<String> {
+    PASSWORD_ENV_VARS
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+}
+
+fn thinking_tag(level: ThinkingLevel) -> &'static str {
+    match level {
+        ThinkingLevel::Default => "default",
+        ThinkingLevel::High => "high",
+    }
+}
+
+impl SessionDriver for OpenCodeAdapter {
+    async fn create_session(&mut self, title: &str) -> Result<SessionId, SessionDriverError> {
+        let response = self
+            .request(reqwest::Method::POST, "/session", Some(json!({ "title": title })))
+            .await?;
+        Self::session_id_from(&response, "create_session")
+    }
+
+    async fn rename_session(&mut self, session: &SessionId, title: &str) -> Result<(), SessionDriverError> {
+        self.request(
+            reqwest::Method::PATCH,
+            &format!("/session/{}", session.as_str()),
+            Some(json!({ "title": title })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn send_prompt(&mut self, session: &SessionId, prompt: &str) -> Result<(), SessionDriverError> {
+        self.request(
+            reqwest::Method::POST,
+            &format!("/session/{}/prompt", session.as_str()),
+            Some(json!({ "text": prompt })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
+        // Soft archive (spike-verified): the session stays queryable; DELETE
+        // would hard-delete and KanByte never destroys sessions.
+        self.request(
+            reqwest::Method::PATCH,
+            &format!("/session/{}", session.as_str()),
+            Some(json!({ "archived": true })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn spawn_sub_agent(
+        &mut self,
+        parent: &SessionId,
+        title: &str,
+        thinking: ThinkingLevel,
+    ) -> Result<SessionId, SessionDriverError> {
+        // No dedicated spawn endpoint exists (spike): a sub-agent is a child
+        // session. The thinking level rides in the session metadata because
+        // OpenCode has no first-class spawn-time thinking parameter; the
+        // AgentRun record stays authoritative.
+        let response = self
+            .request(
+                reqwest::Method::POST,
+                "/session",
+                Some(json!({
+                    "parentID": parent.as_str(),
+                    "title": title,
+                    "metadata": { "kanbyte.thinking": thinking_tag(thinking) },
+                })),
+            )
+            .await?;
+        Self::session_id_from(&response, "spawn_sub_agent")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_api_prefix_helper_handles_both_path_shapes() {
+        assert_eq!(path_with_api_prefix("/session"), "/api/session");
+        assert_eq!(path_with_api_prefix("session"), "/api/session");
+        assert_eq!(
+            path_with_api_prefix("/session/ses_1/prompt"),
+            "/api/session/ses_1/prompt"
+        );
+    }
+
+    #[test]
+    fn thinking_tags_match_the_spike_metadata_shape() {
+        assert_eq!(thinking_tag(ThinkingLevel::Default), "default");
+        assert_eq!(thinking_tag(ThinkingLevel::High), "high");
+    }
+}

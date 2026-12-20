@@ -1,0 +1,330 @@
+//! Agent integration service (task 4.5; D-part-3a): the R1–R4 slice of
+//! agent-integration — owning-agent acceptance (R1), roster spawn with the
+//! thinking policy and recorded fallback (R2), per-stage roster naming (R3),
+//! and previous-stage sub-agent archival with herdr tab closure (R4).
+//!
+//! The service composes the Phase C repositories ([`AgentRunRepository`],
+//! [`SubAgentRepository`], [`ChainRepository`]) and drives OpenCode sessions
+//! through the domain [`SessionDriver`] port (the real reqwest adapter lives in
+//! `src/infra/opencode`; tests pass fakes — the B8 swap pattern). Every event
+//! goes through [`EventLogService::record`] (the hub — nothing else writes
+//! events here), with the caller's actor channel recorded on each.
+//!
+//! R6–R8 (heartbeat/sweep/stall-recovery/pause-resume/injection) are
+//! D-part-3b and deliberately NOT implemented here.
+//!
+//! Decisions taken in this part (each documented at its method):
+//!
+//! - The owning agent's acceptance rename is logged as [`EventKind::SubAgentRenamed`]:
+//!   it is the only rename event in the log, and the detail distinguishes the
+//!   owning session from roster sub-agents.
+//! - Acceptance mints the owning [`AgentRun`] (role `None`) — the pairing record
+//!   the repository docs expect first for every ticket — and opens the owning
+//!   agent's herdr tab, so roster tabs are added "just after" it (R2).
+//! - `Stage` → [`RosterKey`] mapping lives with the caller (Phase E): the
+//!   domain's `RosterKey` distinguishes the Tasks ticket's two roster contexts
+//!   (building vs executing the task list), which the stage enum alone cannot.
+//! - OpenCode session ids are NOT persisted (no column exists and migrations
+//!   are out of this part's boundary), so R4 archival is KanByte-side only
+//!   (`sub_agents.archived_at` + herdr close + events); the OpenCode-side soft
+//!   archive ([`SessionDriver::archive_session`]) stays available to the owning
+//!   agent's own session work and to D-part-3b.
+
+use crate::application::event_log::EventLogService;
+use crate::domain::{
+    Actor, AgentRun, EventKind, Herdr, Roster, RosterKey, SessionDriver, SessionId, StandardRoster, ThinkingLevel,
+    TicketChain, owning_session_name,
+};
+use crate::infra::sqlite::chain::ChainRepository;
+use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
+use crate::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository};
+
+/// Input for [`AgentIntegrationService::spawn_roster`] (the codebase's `New*`
+/// input-struct convention): the stage's roster key, the owning agent's
+/// session, the agent-chosen name per role (roster order), and whether high
+/// thinking is available on this node.
+pub struct RosterSpawn<'a> {
+    pub ticket_reference: &'a str,
+    pub roster_key: RosterKey,
+    pub owning_session: &'a SessionId,
+    pub names: &'a [&'a str],
+    pub high_available: bool,
+}
+
+/// The agent integration service: owning-agent acceptance, roster spawn,
+/// sign-off iteration logging, and previous-stage archival. State changes go
+/// through the Phase C repositories; events go exclusively through
+/// [`EventLogService`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AgentIntegrationService {
+    runs: AgentRunRepository,
+    sub_agents: SubAgentRepository,
+    chains: ChainRepository,
+    events: EventLogService,
+}
+
+impl AgentIntegrationService {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// R1 — owning-agent acceptance: the owning KanByte agent renames its
+    /// OpenCode session to `<REF> <very short title>` (the domain naming
+    /// helper), the owning [`AgentRun`] (role `None`) is minted as the pairing
+    /// record, the agent's herdr tab is opened and attached (roster tabs follow
+    /// "just after" it — R2), and the rename is logged as
+    /// [`EventKind::SubAgentRenamed`] (the log's only rename kind; the detail
+    /// marks it as the owning session) with the caller's actor channel.
+    ///
+    /// Idempotent: a ticket that already has an owning run returns it unchanged
+    /// — a retried acceptance never duplicates the run, the rename, or the
+    /// event (the pipeline engine's idempotency doctrine). Ticket existence is
+    /// the pipeline's precondition to check; this service pairs runs to
+    /// tickets by reference.
+    pub async fn accept_ticket<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut dyn Herdr,
+        session: SessionId,
+        ticket_reference: &str,
+        short_title: &str,
+        actor: Actor,
+    ) -> laravel::Result<AgentRunView> {
+        if let Some(existing) = self.owning_run(ticket_reference).await? {
+            return Ok(existing);
+        }
+
+        let session_name = owning_session_name(ticket_reference, short_title);
+        driver.rename_session(&session, &session_name).await.map_err(|error| {
+            laravel::abort_with(
+                502,
+                format!("owning session rename failed on {ticket_reference}: {error}"),
+            )
+        })?;
+
+        let run = self
+            .runs
+            .create(NewAgentRun {
+                ticket_reference: ticket_reference.to_string(),
+                role: None,
+                session_name: session_name.clone(),
+            })
+            .await?;
+        let run = self
+            .runs
+            .attach_herdr_tab(run.db_id, herdr.open_tab(&session_name))
+            .await?;
+
+        self.events
+            .record(
+                ticket_reference,
+                EventKind::SubAgentRenamed,
+                actor,
+                format!("owning session renamed to \"{session_name}\""),
+            )
+            .await?;
+        Ok(run)
+    }
+
+    /// R2/R3 — roster spawn for a stage: spawns one sub-agent per role of
+    /// `roster_key` from the standard roster table (R3), each on its own herdr
+    /// tab opened just after the owning agent's, named
+    /// `<REF> <ROLE-IN-CAPS> <name>` with the agent-chosen `name` component
+    /// (one name per role, in roster order).
+    ///
+    /// Thinking policy (R2): builders always run on default thinking; reviewers
+    /// run on high thinking when `high_available`, otherwise on the best
+    /// available level with the fallback recorded on the run AND logged as a
+    /// [`EventKind::ThinkingFallbackRecorded`] event. Each spawn logs a
+    /// [`EventKind::SubAgentSpawned`] event; sub-agents are persisted in both
+    /// `agent_runs` (role + session + herdr tab) and `sub_agents` (the archival
+    /// record R4 consumes). Returns the roster's runs in roster order.
+    pub async fn spawn_roster<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut dyn Herdr,
+        spawn: RosterSpawn<'_>,
+        actor: Actor,
+    ) -> laravel::Result<Vec<AgentRunView>> {
+        let ticket_reference = spawn.ticket_reference;
+        let roster_key = spawn.roster_key;
+        let owning_session = spawn.owning_session;
+        let names = spawn.names;
+        let high_available = spawn.high_available;
+        let roles = StandardRoster::roles_for(roster_key);
+        if names.len() != roles.len() {
+            return Err(laravel::abort_with(
+                422,
+                format!(
+                    "roster {roster_key:?} needs {} agent-chosen name(s); got {}",
+                    roles.len(),
+                    names.len()
+                ),
+            ));
+        }
+
+        let mut runs = Vec::with_capacity(roles.len());
+        for (role, name) in roles.iter().zip(names) {
+            let session_name = StandardRoster::session_name(ticket_reference, *role, name);
+            let decision = StandardRoster::thinking_for(*role, high_available);
+
+            driver
+                .spawn_sub_agent(owning_session, &session_name, decision.level)
+                .await
+                .map_err(|error| {
+                    laravel::abort_with(502, format!("sub-agent spawn failed for {session_name}: {error}"))
+                })?;
+
+            let mut run = self
+                .runs
+                .create(NewAgentRun {
+                    ticket_reference: ticket_reference.to_string(),
+                    role: Some(*role),
+                    session_name: session_name.clone(),
+                })
+                .await?;
+            if decision.level == ThinkingLevel::High {
+                // No fallback: the reviewer simply runs on high (R2 "if available").
+                run = self.runs.set_thinking(run.db_id, ThinkingLevel::High).await?;
+            }
+            if let Some(fallback) = decision.fallback {
+                run = self.runs.record_thinking_fallback(run.db_id, fallback).await?;
+            }
+
+            self.sub_agents
+                .create(NewSubAgent {
+                    ticket_reference: ticket_reference.to_string(),
+                    role: *role,
+                    name: (*name).to_string(),
+                    session_name: session_name.clone(),
+                })
+                .await?;
+
+            // Just after the owning agent's tab: roster order preserves the
+            // builder-then-reviewer sequence (agent-integration R2).
+            let tab = herdr.open_tab(&session_name);
+            run = self.runs.attach_herdr_tab(run.db_id, tab).await?;
+
+            self.events
+                .record(
+                    ticket_reference,
+                    EventKind::SubAgentSpawned,
+                    actor,
+                    format!("{session_name} spawned on {:?} thinking", decision.level),
+                )
+                .await?;
+            if let Some(fallback) = decision.fallback {
+                self.events
+                    .record(
+                        ticket_reference,
+                        EventKind::ThinkingFallbackRecorded,
+                        actor,
+                        format!(
+                            "{session_name}: {:?} thinking unavailable, fell back to {:?}",
+                            fallback.requested, fallback.actual
+                        ),
+                    )
+                    .await?;
+            }
+            runs.push(run);
+        }
+        Ok(runs)
+    }
+
+    /// R2 — records one reviewer sign-off iteration on the reviewer run and
+    /// logs a [`EventKind::ReviewerSignoffIteration`] event: stages iterate
+    /// between builder and reviewer until the reviewer signs off, and every
+    /// iteration is logged. Refused on a non-reviewer run (422): sign-off is
+    /// the reviewer's act.
+    pub async fn record_signoff_iteration(&self, run_db_id: i64, actor: Actor) -> laravel::Result<AgentRunView> {
+        let run = self
+            .runs
+            .find(run_db_id)
+            .await?
+            .ok_or_else(|| laravel::abort_with(404, format!("agent run {run_db_id} does not exist")))?;
+        if !run.role().is_some_and(|role| role.is_reviewer()) {
+            return Err(laravel::abort_with(
+                422,
+                format!(
+                    "{} is not a reviewer run — sign-off iterations belong to the reviewer",
+                    run.session_name()
+                ),
+            ));
+        }
+
+        let run = self.runs.record_signoff_iteration(run_db_id).await?;
+        self.events
+            .record(
+                &run.ticket_reference,
+                EventKind::ReviewerSignoffIteration,
+                actor,
+                format!("{} sign-off iteration {}", run.session_name(), run.signoff_iterations()),
+            )
+            .await?;
+        Ok(run)
+    }
+
+    /// R4 — starting `ticket_reference` archives the PREVIOUS stage's
+    /// sub-agents: the predecessor is resolved through the chain graph (the
+    /// ticket whose generation produced `ticket_reference`), and each of its
+    /// live sub-agents is archived — herdr session archived + tab closed, run
+    /// herdr tab cleared, `sub_agents.archived_at` stamped — with one
+    /// [`EventKind::SubAgentArchived`] event per sub-agent on the predecessor's
+    /// History. The owning agent's tab and runs survive (only sub-agents are
+    /// archived). A chain root has no predecessor: the call is a no-op.
+    ///
+    /// Idempotent: already-archived sub-agents are skipped, so a retried stage
+    /// start never duplicates archival or events.
+    pub async fn archive_previous_stage(
+        &self,
+        herdr: &mut dyn Herdr,
+        ticket_reference: &str,
+        actor: Actor,
+    ) -> laravel::Result<usize> {
+        let graph = self.chains.graph().await?;
+        let mut archived = 0;
+        for predecessor in graph.predecessors(ticket_reference) {
+            for sub_agent in self.sub_agents.live_for_ticket(&predecessor).await? {
+                herdr.archive_session(&sub_agent.session_name);
+
+                // Clear the sub-agent run's herdr tab with it (R4); the run's
+                // session name pairs it to the sub-agent row.
+                let run = self
+                    .runs
+                    .for_ticket(&predecessor)
+                    .await?
+                    .into_iter()
+                    .find(|run| run.session_name() == sub_agent.session_name);
+                if let Some(run) = run {
+                    if let Some(tab) = run.herdr_tab() {
+                        herdr.close_tab(tab);
+                    }
+                    self.runs.clear_herdr_tab(run.db_id).await?;
+                }
+
+                self.sub_agents.mark_archived(sub_agent.db_id).await?;
+                self.events
+                    .record(
+                        &sub_agent.ticket_reference,
+                        EventKind::SubAgentArchived,
+                        actor,
+                        format!("{} archived on stage advance", sub_agent.session_name),
+                    )
+                    .await?;
+                archived += 1;
+            }
+        }
+        Ok(archived)
+    }
+
+    /// The ticket's owning agent run (role `None`) — the acceptance pairing
+    /// record; `None` before the owning agent accepts.
+    async fn owning_run(&self, ticket_reference: &str) -> laravel::Result<Option<AgentRunView>> {
+        Ok(self
+            .runs
+            .for_ticket(ticket_reference)
+            .await?
+            .into_iter()
+            .find(|run| run.role().is_none()))
+    }
+}

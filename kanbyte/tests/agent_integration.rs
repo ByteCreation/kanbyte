@@ -1,0 +1,618 @@
+//! Phase D gate — D-part-3a agent integration (task 4.5) tests for R1–R4.
+//!
+//! The service composes the Phase C repositories and drives OpenCode sessions
+//! through the domain [`SessionDriver`] port; these tests pass FAKE adapters
+//! (the B8 swap pattern, generic instead of `dyn` because the port is async)
+//! and a recording herdr, on the isolated test database. R6–R8 (D-part-3b) are
+//! deliberately absent.
+
+use laravel::Application;
+
+use app::application::agent_integration::{AgentIntegrationService, RosterSpawn};
+use app::application::event_log::EventLogService;
+use app::domain::{
+    Actor, EdgeKind, EventKind, Herdr, HerdrTabId, RosterKey, SessionDriver, SessionDriverError, SessionId,
+    SubAgentRole, ThinkingFallback, ThinkingLevel,
+};
+use app::infra::sqlite::chain::ChainRepository;
+use app::infra::sqlite::runs::AgentRunRepository;
+use app::infra::sqlite::sub_agents::SubAgentRepository;
+
+/// Recording [`SessionDriver`] fake: stands in for the real reqwest adapter
+/// and proves what the service drove (the B8 pattern).
+#[derive(Default)]
+struct RecordingDriver {
+    renamed: Vec<(String, String)>,
+    prompted: Vec<(String, String)>,
+    archived: Vec<String>,
+    spawned: Vec<(String, String, ThinkingLevel)>,
+    next_id: u32,
+}
+
+impl SessionDriver for RecordingDriver {
+    async fn create_session(&mut self, _title: &str) -> Result<SessionId, SessionDriverError> {
+        Ok(self.next_id())
+    }
+
+    async fn rename_session(&mut self, session: &SessionId, title: &str) -> Result<(), SessionDriverError> {
+        self.renamed.push((session.as_str().to_string(), title.to_string()));
+        Ok(())
+    }
+
+    async fn send_prompt(&mut self, session: &SessionId, prompt: &str) -> Result<(), SessionDriverError> {
+        self.prompted.push((session.as_str().to_string(), prompt.to_string()));
+        Ok(())
+    }
+
+    async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
+        self.archived.push(session.as_str().to_string());
+        Ok(())
+    }
+
+    async fn spawn_sub_agent(
+        &mut self,
+        parent: &SessionId,
+        title: &str,
+        thinking: ThinkingLevel,
+    ) -> Result<SessionId, SessionDriverError> {
+        self.spawned
+            .push((parent.as_str().to_string(), title.to_string(), thinking));
+        Ok(self.next_id())
+    }
+}
+
+impl RecordingDriver {
+    fn next_id(&mut self) -> SessionId {
+        self.next_id += 1;
+        SessionId::new(format!("ses_{}", self.next_id))
+    }
+}
+
+/// Minimal second adapter: same port, no recording — proves the service code
+/// is substitutable across adapters, not tied to one fake.
+#[derive(Default)]
+struct MinimalDriver;
+
+impl SessionDriver for MinimalDriver {
+    async fn create_session(&mut self, _title: &str) -> Result<SessionId, SessionDriverError> {
+        Ok(SessionId::new("ses_min"))
+    }
+
+    async fn rename_session(&mut self, _session: &SessionId, _title: &str) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn send_prompt(&mut self, _session: &SessionId, _prompt: &str) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn archive_session(&mut self, _session: &SessionId) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn spawn_sub_agent(
+        &mut self,
+        _parent: &SessionId,
+        _title: &str,
+        _thinking: ThinkingLevel,
+    ) -> Result<SessionId, SessionDriverError> {
+        Ok(SessionId::new("ses_min_sub"))
+    }
+}
+
+/// Recording [`Herdr`] fake (mirrors tests/herdr_adapter_swap.rs).
+#[derive(Default)]
+struct RecordingHerdr {
+    opened: Vec<String>,
+    closed: Vec<HerdrTabId>,
+    archived: Vec<String>,
+    next_tab_id: u64,
+}
+
+impl Herdr for RecordingHerdr {
+    fn open_tab(&mut self, session_name: &str) -> HerdrTabId {
+        self.opened.push(session_name.to_string());
+        let tab = HerdrTabId::new(self.next_tab_id);
+        self.next_tab_id += 1;
+        tab
+    }
+
+    fn close_tab(&mut self, tab: HerdrTabId) {
+        self.closed.push(tab);
+    }
+
+    fn archive_session(&mut self, session_name: &str) {
+        self.archived.push(session_name.to_string());
+    }
+}
+
+/// R1 — acceptance: the owning agent's session is renamed to
+/// `<REF> <very short title>`, the owning run (role `None`) is minted as the
+/// pairing record, the herdr tab opens and attaches, and the rename is logged
+/// as a `SubAgentRenamed` event with the caller's actor.
+#[laravel::test]
+async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let runs = AgentRunRepository;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let run = service
+        .accept_ticket(
+            &mut driver,
+            &mut herdr,
+            session.clone(),
+            "KB-9",
+            "auth refactor",
+            Actor::OverseerAgent,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        driver.renamed,
+        [("ses_owner".to_string(), "KB-9 auth refactor".to_string())]
+    );
+    assert_eq!(run.role, None, "the owning run is the pairing record");
+    assert_eq!(run.session_name, "KB-9 auth refactor");
+    assert_eq!(herdr.opened, ["KB-9 auth refactor"], "roster tabs follow the owner's");
+    assert!(run.herdr_tab.is_some(), "the owner's tab attaches to the run");
+
+    let recorded = events.events_for("KB-9").await.unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].event_kind(), Some(EventKind::SubAgentRenamed));
+    assert_eq!(recorded[0].actor_channel(), Some(Actor::OverseerAgent));
+    assert!(recorded[0].detail.contains("KB-9 auth refactor"));
+
+    // The run is discoverable as the ticket's owning run.
+    let ticket_runs = runs.for_ticket("KB-9").await.unwrap();
+    assert_eq!(ticket_runs.len(), 1);
+    assert_eq!(ticket_runs[0].role, None);
+}
+
+/// R1 — acceptance is idempotent: a retried acceptance never duplicates the
+/// run, the rename, or the event.
+#[laravel::test]
+async fn acceptance_is_idempotent(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let first = service
+        .accept_ticket(
+            &mut driver,
+            &mut herdr,
+            session.clone(),
+            "KB-9",
+            "auth refactor",
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    let second = service
+        .accept_ticket(&mut driver, &mut herdr, session, "KB-9", "auth refactor", Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(first.db_id, second.db_id);
+    assert_eq!(driver.renamed.len(), 1, "a retry must not rename again");
+    assert_eq!(herdr.opened.len(), 1, "a retry must not reopen the tab");
+    assert_eq!(events.events_for("KB-9").await.unwrap().len(), 1);
+}
+
+/// R2/R3 — roster spawn: one sub-agent per roster role, named
+/// `<REF> <ROLE-IN-CAPS> <name>` with the agent-chosen name component, each on
+/// its own herdr tab in roster order just after the owner's; every spawn logs
+/// a `SubAgentSpawned` event and persists run + sub-agent rows.
+#[laravel::test]
+async fn roster_spawn_names_each_role_on_its_own_tab(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let sub_agents = SubAgentRepository;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let runs = service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::OverseerAgent,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        driver.spawned,
+        [
+            (
+                "ses_owner".to_string(),
+                "KB-9 SPEC-WRITER ada".to_string(),
+                ThinkingLevel::Default
+            ),
+            (
+                "ses_owner".to_string(),
+                "KB-9 SPEC-REVIEWER bo".to_string(),
+                ThinkingLevel::High
+            ),
+        ],
+        "roster order and agent-chosen names drive the spawn"
+    );
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].role, Some(SubAgentRole::SpecWriter));
+    assert_eq!(runs[1].role, Some(SubAgentRole::SpecReviewer));
+    assert_eq!(
+        herdr.opened,
+        ["KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
+        "tabs open in roster order"
+    );
+    assert!(runs.iter().all(|run| run.herdr_tab.is_some()));
+
+    let stored = sub_agents.for_ticket("KB-9").await.unwrap();
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[0].name, "ada");
+    assert_eq!(stored[1].session_name, "KB-9 SPEC-REVIEWER bo");
+    assert!(stored.iter().all(|sub| sub.archived_at.is_none()));
+
+    let recorded = events.events_for("KB-9").await.unwrap();
+    assert_eq!(
+        recorded
+            .iter()
+            .filter(|e| e.event_kind() == Some(EventKind::SubAgentSpawned))
+            .count(),
+        2
+    );
+    assert!(
+        !recorded
+            .iter()
+            .any(|e| e.event_kind() == Some(EventKind::ThinkingFallbackRecorded)),
+        "high thinking available means no fallback"
+    );
+}
+
+/// R2 — the thinking policy: with high thinking unavailable the reviewer falls
+/// back to default, the fallback is recorded on the run AND logged as a
+/// `ThinkingFallbackRecorded` event; builders never fall back.
+#[laravel::test]
+async fn reviewer_falls_back_when_high_thinking_is_unavailable(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let runs = service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: false,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(runs[0].thinking, ThinkingLevel::Default, "builders run on default");
+    assert_eq!(runs[1].thinking, ThinkingLevel::Default, "the reviewer falls back");
+    assert_eq!(
+        runs[1].fallback,
+        Some(ThinkingFallback {
+            requested: ThinkingLevel::High,
+            actual: ThinkingLevel::Default,
+        }),
+        "the fallback is recorded on the reviewer run"
+    );
+    assert_eq!(runs[0].fallback, None, "builders do not fall back");
+
+    let recorded = events.events_for("KB-9").await.unwrap();
+    let fallbacks: Vec<_> = recorded
+        .iter()
+        .filter(|e| e.event_kind() == Some(EventKind::ThinkingFallbackRecorded))
+        .collect();
+    assert_eq!(fallbacks.len(), 1, "exactly one fallback is logged");
+    assert!(fallbacks[0].detail.contains("SPEC-REVIEWER"));
+}
+
+/// R3 — the roster key distinguishes the Tasks ticket's two roster contexts:
+/// building the task list vs executing it.
+#[laravel::test]
+async fn roster_key_distinguishes_building_from_executing_tasks(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-10",
+                roster_key: RosterKey::Tasks,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-11",
+                roster_key: RosterKey::ExecuteTasks,
+                owning_session: &session,
+                names: &["cy", "di"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+
+    let spawned_titles: Vec<&str> = driver.spawned.iter().map(|(_, title, _)| title.as_str()).collect();
+    assert_eq!(
+        spawned_titles,
+        [
+            "KB-10 TASK-BUILDER ada",
+            "KB-10 TASK-REVIEWER bo",
+            "KB-11 TASK-EXECUTOR cy",
+            "KB-11 TASK-EXECUTOR-REVIEWER di",
+        ]
+    );
+}
+
+/// A roster needs exactly one agent-chosen name per role — a mismatch is
+/// refused, never guessed.
+#[laravel::test]
+async fn roster_spawn_refuses_a_wrong_name_count(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let error = service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.status().as_u16(), 422);
+    assert!(driver.spawned.is_empty(), "nothing spawns on a refused roster");
+}
+
+/// R2 — every reviewer sign-off iteration is logged; the act belongs to the
+/// reviewer, so a non-reviewer run is refused.
+#[laravel::test]
+async fn signoff_iterations_log_on_the_reviewer_only(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let runs = service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    let (builder, reviewer) = (runs[0].db_id, runs[1].db_id);
+
+    let run = service
+        .record_signoff_iteration(reviewer, Actor::OverseerAgent)
+        .await
+        .unwrap();
+    assert_eq!(run.signoff_iterations, 1);
+    let run = service
+        .record_signoff_iteration(reviewer, Actor::OverseerAgent)
+        .await
+        .unwrap();
+    assert_eq!(run.signoff_iterations, 2, "stages iterate until sign-off");
+
+    let recorded = events.events_for("KB-9").await.unwrap();
+    assert_eq!(
+        recorded
+            .iter()
+            .filter(|e| e.event_kind() == Some(EventKind::ReviewerSignoffIteration))
+            .count(),
+        2
+    );
+
+    let error = service
+        .record_signoff_iteration(builder, Actor::Auto)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status().as_u16(), 422, "sign-off is the reviewer's act");
+}
+
+/// R4 — starting a stage ticket archives the PREVIOUS stage's sub-agents:
+/// herdr session archived + tab closed, run tab cleared, `archived_at` stamped,
+/// one `SubAgentArchived` event per sub-agent on the predecessor's history.
+/// The owning agent's tab and runs survive; a chain root is a no-op; retries
+/// never duplicate archival.
+#[laravel::test]
+async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let sub_agents = SubAgentRepository;
+    let runs = AgentRunRepository;
+    let chains = ChainRepository;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let owner_session = SessionId::new("ses_owner9");
+
+    // KB-9 (Spec stage) generates KB-10 (Tasks stage).
+    chains.link(EdgeKind::Generated, "KB-9", "KB-10").await.unwrap();
+    let owner_run = service
+        .accept_ticket(
+            &mut driver,
+            &mut herdr,
+            owner_session.clone(),
+            "KB-9",
+            "spec stage",
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    let owner_tab = owner_run.herdr_tab.unwrap();
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &owner_session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+
+    let archived = service
+        .archive_previous_stage(&mut herdr, "KB-10", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(archived, 2, "both KB-9 sub-agents archive");
+
+    assert_eq!(
+        herdr.archived,
+        ["KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
+        "only sub-agent sessions archive"
+    );
+    assert_eq!(herdr.closed.len(), 2, "each sub-agent's herdr tab closes with it");
+    assert!(
+        !herdr.closed.contains(&owner_tab),
+        "the owning agent's tab survives stage advance"
+    );
+
+    let stored = sub_agents.for_ticket("KB-9").await.unwrap();
+    assert!(
+        stored.iter().all(|sub| sub.archived_at.is_some()),
+        "archival is stamped"
+    );
+    assert_eq!(sub_agents.live_for_ticket("KB-9").await.unwrap().len(), 0);
+
+    let kb9_runs = runs.for_ticket("KB-9").await.unwrap();
+    let owner_run = kb9_runs.iter().find(|run| run.role.is_none()).unwrap();
+    assert_eq!(owner_run.herdr_tab, Some(owner_tab), "the owning run keeps its tab");
+    for run in kb9_runs.iter().filter(|run| run.role.is_some()) {
+        assert_eq!(run.herdr_tab, None, "sub-agent runs lose their tab");
+    }
+
+    let recorded = events.events_for("KB-9").await.unwrap();
+    assert_eq!(
+        recorded
+            .iter()
+            .filter(|e| e.event_kind() == Some(EventKind::SubAgentArchived))
+            .count(),
+        2,
+        "one archival event per sub-agent, on the predecessor's history"
+    );
+
+    // Idempotent: a retried stage start archives nothing new.
+    let again = service
+        .archive_previous_stage(&mut herdr, "KB-10", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(again, 0);
+    assert_eq!(
+        events
+            .events_for("KB-9")
+            .await
+            .unwrap()
+            .iter()
+            .filter(|e| e.event_kind() == Some(EventKind::SubAgentArchived))
+            .count(),
+        2
+    );
+
+    // A chain root has no predecessor: the call is a no-op.
+    let root = service
+        .archive_previous_stage(&mut herdr, "KB-9", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(root, 0);
+}
+
+/// B8 swap pattern at the service level: the same generic service code drives
+/// two different session adapters with identical roster outcomes.
+#[laravel::test]
+async fn the_service_drives_any_session_driver_adapter(_app: Application) {
+    let service = AgentIntegrationService::new();
+
+    async fn spawn_spec_roster<D: SessionDriver>(service: AgentIntegrationService, driver: &mut D) -> Vec<String> {
+        let mut herdr = RecordingHerdr::default();
+        let session = SessionId::new("ses_owner");
+        service
+            .spawn_roster(
+                driver,
+                &mut herdr,
+                RosterSpawn {
+                    ticket_reference: "KB-9",
+                    roster_key: RosterKey::Spec,
+                    owning_session: &session,
+                    names: &["ada", "bo"],
+                    high_available: true,
+                },
+                Actor::Auto,
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|run| run.session_name)
+            .collect()
+    }
+
+    let mut recording = RecordingDriver::default();
+    let mut minimal = MinimalDriver;
+
+    let via_recording = spawn_spec_roster(service, &mut recording).await;
+    let via_minimal = spawn_spec_roster(service, &mut minimal).await;
+
+    assert_eq!(
+        via_recording,
+        ["KB-9 SPEC-WRITER ada".to_string(), "KB-9 SPEC-REVIEWER bo".to_string()]
+    );
+    assert_eq!(via_minimal, via_recording, "roster outcomes are adapter-independent");
+}

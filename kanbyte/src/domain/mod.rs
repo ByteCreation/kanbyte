@@ -14,18 +14,20 @@ pub mod artifact;
 pub mod dependency;
 pub mod event_log;
 pub mod herdr;
+pub mod opencode;
 pub mod ticket;
 pub mod ticket_chain;
 pub mod todo;
 
 pub use agent::{
-    AgentRun, Roster, RosterKey, RunStatus, SubAgentRole, ThinkingDecision, ThinkingFallback, ThinkingLevel,
-    owning_session_name,
+    AgentRun, Roster, RosterKey, RunStatus, StandardRoster, SubAgentRole, ThinkingDecision, ThinkingFallback,
+    ThinkingLevel, owning_session_name,
 };
 pub use artifact::{Artifact, ArtifactVersion};
 pub use dependency::{Dependency, DependencyStatuses, DependencyTarget};
 pub use event_log::{Actor, Event, EventKind, EventLog, NewEvent};
 pub use herdr::{Herdr, HerdrTabId};
+pub use opencode::{SessionDriver, SessionDriverError, SessionId};
 pub use ticket::{Stage, Ticket, TicketStatus};
 pub use ticket_chain::{ChainEdge, EdgeKind, TicketChain};
 pub use todo::{Todo, TodoId, TodoStatus};

@@ -18,6 +18,15 @@
 //!   auto-advance, the in-progress marking rule, the Done terminal, and
 //!   restart via Brief — every entry point taking an actor channel.
 //!
+//! Phase D-part-3a service:
+//!
+//! - [`agent_integration`] — the agent integration service (task 4.5, R1–R4):
+//!   owning-agent acceptance rename, roster spawn with the thinking policy and
+//!   recorded fallback, per-stage roster naming, sign-off iteration logging,
+//!   and previous-stage sub-agent archival with herdr tab closure — every event
+//!   through the hub. R6–R8 (heartbeat/sweep/stall-recovery/pause/injection)
+//!   are D-part-3b.
+//!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
 //! and blocking on async DB work inside a sync trait method is unsound on an
@@ -27,6 +36,7 @@
 //! `Event::record` constructor (FLAG B) keeps a future DB-backed trait impl
 //! possible should one ever be needed.
 
+pub mod agent_integration;
 pub mod artifacts;
 pub mod dependencies;
 pub mod event_log;

@@ -203,6 +203,19 @@ impl AgentRunRepository {
         Ok(from_model(&row))
     }
 
+    /// Sets the thinking level the run executes (agent-integration R2). Needed
+    /// when a reviewer spawns on high thinking WITHOUT a fallback — the
+    /// fallback recorder above only covers the unavailable-high path. FLAG
+    /// B-3a: additive extension of the Phase C repository.
+    pub async fn set_thinking(&self, db_id: i64, level: domain::ThinkingLevel) -> laravel::Result<AgentRunView> {
+        let mut row = AgentRunModel::find_or_fail(db_id).await?;
+        update!(row {
+            thinking: mapping::thinking_to_db(level)
+        })
+        .await?;
+        Ok(from_model(&row))
+    }
+
     pub async fn record_signoff_iteration(&self, db_id: i64) -> laravel::Result<AgentRunView> {
         let mut row = AgentRunModel::find_or_fail(db_id).await?;
         update!(row {
