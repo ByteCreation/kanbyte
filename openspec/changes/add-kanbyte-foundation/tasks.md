@@ -48,7 +48,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 
 - [ ] 6.1 Board view grouped by stage + tag filter
 - [ ] 6.2 Card anatomy (title, tags, reference/dependencies, Review link, summary, History dropdown, avatar, artifact rows with agent icons)
-- [ ] 6.3 Controls: Create Spec, Create Tasks, Go, Update, Brief, delete-with-confirmation popup
+- [ ] 6.3 Controls: Create Spec, Create Tasks, Go, Update, Brief, Green Light (pending Brief cards), delete-with-confirmation popup
 - [ ] 6.4 Todo popup: pause (icon swap + resume) / send-message
 - [ ] 6.5 Done card: no controls, database id shown
 - [ ] 6.6 History dropdown: event timeline + database reference
@@ -60,4 +60,4 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [ ] 7.1 Unit tests for all services (trait tests from §2 kept green)
 - [ ] 7.2 Integration tests: full chain happy path, rework cycles, soft-delete/restore, stall sweep, pause/message
 - [ ] 7.3 GLOSSARY.md review + README architecture section
-- [ ] 7.4 Playwright suite: UI E2E click-throughs + UI-path driver for dual-path contract tests
+- [ ] 7.4 Playwright suite: UI E2E click-throughs (incl. Green Light control) + UI-path driver for dual-path contract tests

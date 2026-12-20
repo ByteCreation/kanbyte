@@ -47,6 +47,15 @@ The Review link on every card SHALL open a central prompt to the owning KanByte 
 - **WHEN** the user submits text through the Review link
 - **THEN** the owning agent receives the prompt and the message is logged as an event
 
+### Requirement: Green Light control
+
+Pending Brief cards SHALL provide a Green Light control that emits the human green-light event (parity endpoint `POST /api/tickets/{ref}/green-light`); once green-lit the control SHALL disappear.
+
+#### Scenario: Green light via the card
+
+- **WHEN** the human presses Green Light on a pending Brief card
+- **THEN** the green-light event is logged with actor human-UI and the card becomes eligible for Create Spec
+
 ### Requirement: Todo pause/message popup
 
 The edit control on an in-progress todo SHALL open a popup offering pause or send-message; pause SHALL swap the row icon to a pause icon and pressing it again SHALL resume; send-message SHALL accept a typed prompt delivered to the agent executing the ticket.

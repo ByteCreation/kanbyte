@@ -56,3 +56,7 @@ Greenfield — no migration. Deployment: Docker container per project with a SQL
 - **herdr:** in-scope dependency, isolated behind the `Herdr` trait so adapters can be swapped/added later.
 - **Thinking fallback:** best-available level, confirmed.
 - **Pause/message + agent API:** parity rule stands; the API agents use is a first-class surface, accompanied by in-repo MD documentation for agents.
+
+## Known deviations
+
+- Flow.drawio lane-6 label "Once Test execution has been triggered the Review ticket is marked as in progress" is a diagram typo: Review is already closed when Test is generated, and per ticket-lifecycle R2 the TEST ticket is marked in-progress. Implementation follows the spec; the diagram stays pinned as-is (standing condition).
