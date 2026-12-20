@@ -16,30 +16,33 @@ this document is the F-1 **display-layer** slice plus what is verified how.
   the real SQLite test database through the HTTP surface.
 - **build** — `vp build` / `npm run types:check` / `vp check` (frontend
   compiles, types, lints clean).
-- **G4** — deferred to the Phase G4 Playwright suite (click-throughs against
-  the app AS SERVED — nginx front, no mocked backend). Docker is blocked on
-  this host, Playwright browsers are not installed (`.npmrc`
-  `ignore-scripts=true`), and `playwright.config.ts` carries no `webServer`
-  wiring until E4/G4 — so no browser-level click-through runs in F-1. The
-  scaffold's `e2e/app.spec.ts` remains the skipped placeholder.
+- **G4** — the Phase G4 Playwright suite (click-throughs against the app AS
+  SERVED — no mocked backend). The suite is WIRED: `playwright.config.ts`
+  boots `e2e/webserver.sh`, which serves the pre-built `./target/debug/kanbyte`
+  binary on a dedicated test port (8899) against a throwaway SQLite database
+  (deleted + migrated on every boot; `serve` does not auto-migrate). Browsers
+  are installed (chromium-1260). The nginx-front leg is DEFERRED to H1
+  (docker is blocked on this host — adjudicated G4 scope note): every G4
+  click-through runs against the binary-served app. Run with
+  `npx playwright test` (one-time: `cargo build` + `npm run build`).
 
 ## Display elements → parity endpoints → verification
 
 | # | Display element (board-ui spec) | Parity endpoint(s) | Verification |
 | --- | --- | --- | --- |
-| 1 | Board view: six stage columns in pipeline order (Brief, Spec, Tasks, Review, Test, Done — `overall.drawio`), empty columns rendered (R1 / F1) | `GET /api/board` (same assembly — the web handler renders the shared `board_json`) | **cargo**: `board_page::the_board_page_renders_the_six_stage_columns`, `api_board::the_board_groups_tickets_by_stage_in_pipeline_order`; **build**: `Board-B*.js` chunk |
-| 2 | Tag filter: agent-generated tags, exact-tag filtering (R1 / F1) | `GET /api/board?tag=` (the page's `/?tag=` runs the same `TicketService::board(tag)` filter; chips list the FULL unfiltered vocabulary) | **cargo**: `board_page::the_tag_filter_narrows_the_board_but_keeps_the_full_vocabulary`, `api_board::the_tag_filter_is_exact_and_agent_generated` |
-| 3 | Card anatomy — 2-line truncated agent-generated title (R2 / F2) | `GET /api/tickets/{reference}` (board resource carries `title`) | **build** (line-clamp-2 on the title); **G4** (visual truncation click-through) |
-| 4 | Card anatomy — tag meta line (R2 / F2; ticket-lifecycle R3) | board/ticket resource `tags` | **cargo**: `board_page::the_board_page_groups_tickets_and_carries_the_card_data`; **build** |
-| 5 | Card anatomy — reference/dependencies element (R2 / F2) | ticket resource `reference` (`KB-{n}`) + the application `DependencyResolver` (todo-level edges — the schema carries dependencies at the todo level; ticket-level reference/dependency columns do not exist) | **cargo**: `board_page::the_board_page_carries_the_todo_rows_keyed_by_ticket` (dependencies prop shape); **G4** (edge rendering with live data) |
-| 6 | Card anatomy — Review link under summary (R2 element; R4 channel is F-2) | `POST /api/tickets/{reference}/review-prompt` (F-2) | **build**: marked `data-slot="review-link"` placeholder region present; **G4/F-2**: channel click-through |
-| 7 | Card anatomy — truncated stage summary (R2 / F2) | ticket resource `description` (the agent-generated summary) | **build** (line-clamp); **G4** |
-| 8 | History dropdown: event timeline + database reference at the bottom (F6; history-and-event-log R2) | `GET /api/tickets/{reference}/history` (fetched on open — read-only, no token ⇒ HumanUi ⇒ tickets:read) | **cargo**: `api_board::history_returns_the_timeline_and_the_database_reference`; **build**: `HistoryDropdown` compiles + lazy-fetch wiring; **G4**: open/close/outside-click click-through |
-| 9 | Artifact rows with assigned-agent icons (R2 / F2; artifacts-and-todos R3/R4) | `GET /api/todos` (the page groups the same resource by ticket reference); record-only rows greyed (R3) | **cargo**: `board_page::the_board_page_carries_the_todo_rows_keyed_by_ticket`, `api_todos::the_todo_list_carries_its_ticket_context`; **build** (status icons + greyed record-only rows) |
-| 10 | Assigned avatar (R2 / F2) — **gap G4 fallback** | no avatar/identity read surface exists in the data model (documented below) | **build**: `AgentAvatar` initials fallback (deterministic from the agent name) + neutral placeholder glyph for the card-level avatar; **G4**: real avatar source click-through |
-| 11 | Done card: database id shown, NO footer controls (R7 display half / F5; ticket-lifecycle R6) | ticket resource `db_id` (present on every ticket; the Done card shows it) | **cargo**: `board_page::the_done_column_carries_the_database_id_for_the_display`, `api_board::done_tickets_stay_fully_queryable`; **build**: Done cards render the `#db_id` row and no `card-footer-controls` slot; **F-2**: interaction-side control suppression |
-| 12 | SSE live updates (F7; decision 4) | `GET /api/events/stream` (`update`-named frames, id = global seq, `Last-Event-ID` resume) | **cargo**: `api_events::the_event_stream_opens_as_a_long_lived_response`, `api_events::the_stream_builder_delivers_logged_events_as_sse_frames`; **build**: `useEventStream` hook (native reconnect + `</stream>` backoff reconnect); **G4**: live-update click-through against the nginx-served app (SSE needs `proxy_buffering off` — H1) |
-| 13 | New Brief creation affordance (ticket-lifecycle R1: Web UI SHALL create the opening Brief) | `POST /api/tickets` (parity endpoint; no bearer token ⇒ HumanUi ⇒ tickets:write; API group is CSRF-exempt) | **cargo**: `api_tickets::the_ui_path_creates_lists_and_shows_tickets`; **build**: `NewBriefDialog` (title + description → fetch → reload); **G4**: create-a-Brief click-through |
+| 1 | Board view: six stage columns in pipeline order (Brief, Spec, Tasks, Review, Test, Done — `overall.drawio`), empty columns rendered (R1 / F1) | `GET /api/board` (same assembly — the web handler renders the shared `board_json`) | **cargo**: `board_page::the_board_page_renders_the_six_stage_columns`, `api_board::the_board_groups_tickets_by_stage_in_pipeline_order`; **build**: `Board-B*.js` chunk; **G4**: `e2e/board.spec.ts::the board renders the six stage columns in pipeline order (row 1)` |
+| 2 | Tag filter: agent-generated tags, exact-tag filtering (R1 / F1) | `GET /api/board?tag=` (the page's `/?tag=` runs the same `TicketService::board(tag)` filter; chips list the FULL unfiltered vocabulary) | **cargo**: `board_page::the_tag_filter_narrows_the_board_but_keeps_the_full_vocabulary`, `api_board::the_tag_filter_is_exact_and_agent_generated`; **G4**: `e2e/board.spec.ts::the tag filter narrows the board and keeps the full vocabulary (row 2)` |
+| 3 | Card anatomy — 2-line truncated agent-generated title (R2 / F2) | `GET /api/tickets/{reference}` (board resource carries `title`) | **build** (line-clamp-2 on the title); **G4**: `e2e/board.spec.ts::card anatomy: title, tags, reference, summary, avatar (rows 3, 4, 7, 10)` |
+| 4 | Card anatomy — tag meta line (R2 / F2; ticket-lifecycle R3) | board/ticket resource `tags` | **cargo**: `board_page::the_board_page_groups_tickets_and_carries_the_card_data`; **build**; **G4**: `e2e/board.spec.ts::card anatomy: title, tags, reference, summary, avatar (rows 3, 4, 7, 10)` |
+| 5 | Card anatomy — reference/dependencies element (R2 / F2) | ticket resource `reference` (`KB-{n}`) + the application `DependencyResolver` (todo-level edges — the schema carries dependencies at the todo level; ticket-level reference/dependency columns do not exist) | **cargo**: `board_page::the_board_page_carries_the_todo_rows_keyed_by_ticket` (dependencies prop shape); **G4**: `e2e/board.spec.ts::card anatomy: dependency edges render on the card (row 5)` (seeded edges via `e2e/seed.mjs`) |
+| 6 | Card anatomy — Review link under summary (R2 element; R4 channel is F-2) | `POST /api/tickets/{reference}/review-prompt` (F-2) | **build**: marked `data-slot="review-link"` placeholder region present; **G4/F-2**: `e2e/controls.spec.ts::the Review link prompts the owning KanByte agent (row 21)` |
+| 7 | Card anatomy — truncated stage summary (R2 / F2) | ticket resource `description` (the agent-generated summary) | **build** (line-clamp); **G4**: `e2e/board.spec.ts::card anatomy: title, tags, reference, summary, avatar (rows 3, 4, 7, 10)` |
+| 8 | History dropdown: event timeline + database reference at the bottom (F6; history-and-event-log R2) | `GET /api/tickets/{reference}/history` (fetched on open — read-only, no token ⇒ HumanUi ⇒ tickets:read) | **cargo**: `api_board::history_returns_the_timeline_and_the_database_reference`; **build**: `HistoryDropdown` compiles + lazy-fetch wiring; **G4**: `e2e/history-sse.spec.ts::the History dropdown shows the event timeline and the database reference (row 8)` |
+| 9 | Artifact rows with assigned-agent icons (R2 / F2; artifacts-and-todos R3/R4) | `GET /api/todos` (the page groups the same resource by ticket reference); record-only rows greyed (R3) | **cargo**: `board_page::the_board_page_carries_the_todo_rows_keyed_by_ticket`, `api_todos::the_todo_list_carries_its_ticket_context`; **build** (status icons + greyed record-only rows); **G4**: `e2e/board.spec.ts::artifact rows render with assigned-agent icons; record-only rows greyed (rows 9, 25)` (todos seeded via `e2e/seed.mjs`) |
+| 10 | Assigned avatar (R2 / F2) — **gap G4 fallback** | no avatar/identity read surface exists in the data model (documented below) | **build**: `AgentAvatar` initials fallback (deterministic from the agent name) + neutral placeholder glyph for the card-level avatar; **G4**: `e2e/board.spec.ts::card anatomy: title, tags, reference, summary, avatar (rows 3, 4, 7, 10)` — the card-level avatar still renders the documented gap-G4 fallback (no real avatar source exists in the data model; the gap stays open) |
+| 11 | Done card: database id shown, NO footer controls (R7 display half / F5; ticket-lifecycle R6) | ticket resource `db_id` (present on every ticket; the Done card shows it) | **cargo**: `board_page::the_done_column_carries_the_database_id_for_the_display`, `api_board::done_tickets_stay_fully_queryable`; **build**: Done cards render the `#db_id` row and no `card-footer-controls` slot; **F-2**: `e2e/done-and-stall.spec.ts::the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)` |
+| 12 | SSE live updates (F7; decision 4) | `GET /api/events/stream` (`update`-named frames, id = global seq, `Last-Event-ID` resume) | **cargo**: `api_events::the_event_stream_opens_as_a_long_lived_response`, `api_events::the_stream_builder_delivers_logged_events_as_sse_frames`; **build**: `useEventStream` hook (native reconnect + `</stream>` backoff reconnect); **G4**: `e2e/history-sse.spec.ts::SSE live updates refresh the board without a manual reload (row 12)` — against the binary-served app; the nginx-front leg (`proxy_buffering off`) is deferred to H1 |
+| 13 | New Brief creation affordance (ticket-lifecycle R1: Web UI SHALL create the opening Brief) | `POST /api/tickets` (parity endpoint; no bearer token ⇒ HumanUi ⇒ tickets:write; API group is CSRF-exempt) | **cargo**: `api_tickets::the_ui_path_creates_lists_and_shows_tickets`; **build**: `NewBriefDialog` (title + description → fetch → reload); **G4**: `e2e/board.spec.ts::the New Brief dialog creates the opening Brief (row 13)` |
 
 ## Decisions recorded in F-1
 
@@ -113,21 +116,21 @@ API's message verbatim.
 
 | # | Control (board-ui) | Parity endpoint | Guard handling / display state | Verification |
 | --- | --- | --- | --- | --- |
-| 14 | Green Light (R5) — pending Brief cards; disappears once green-lit (then Create Spec appears) | `POST /api/tickets/{ref}/green-light` | renders only on `stage=brief && status=pending`; the swap to Create Spec comes from the server's status after reload (never a local toggle) | **cargo**: `api_pipeline::the_green_light_gate_records_the_event_and_is_idempotent`; **build**: `ActionButton` wiring; **G4**: click-through |
-| 15 | Create Spec (R3) — green-lit Brief cards | `POST /api/tickets/{ref}/create-spec` | renders only on `stage=brief && status=green-lit` (R5's eligibility rule — a pending Brief offers Green Light instead) | **cargo**: `api_pipeline::create_spec_is_gated_without_the_human_green_light`; **G4** |
-| 16 | Create Tasks (R3) — non-closed Spec cards | `POST /api/tickets/{ref}/create-tasks` | renders on `stage=spec` while not closed/terminal (the endpoint is ungated) | **cargo**: `api_pipeline::the_chain_flows_from_brief_through_tasks_execution`; **G4** |
-| 17 | Go (R3) — pending/in-progress Tasks/Review/Test cards (start/continue) | `POST /api/tickets/{ref}/go` | renders on executable stages while pending/in-progress; in-progress Go is the endpoint's idempotent no-op | **cargo**: `api_pipeline::the_chain_flows_from_brief_through_tasks_execution`; **G4** |
-| 18 | Update (R3) — Tasks/Review/Test cards, typed prompt | `POST /api/tickets/{ref}/update-prompt` body `{message}` | `PromptDialog`; not terminal (the endpoint refuses only Done/inactive) | **cargo**: `api_update_prompt::the_update_prompt_channel_logs_the_message_on_the_owning_ticket`; **G4** |
-| 19 | Brief action (R3; ticket-lifecycle R7) — Tasks/Review/Test cards, learnings prompt | `POST /api/tickets/{ref}/brief-restart` body `{learnings}` | `PromptDialog` (bodyKey `learnings`); not terminal | **cargo**: `api_pipeline::brief_restart_creates_a_new_brief_seeded_with_learnings`; **G4** |
-| 20 | Red X delete (R3; ticket-lifecycle R4) — every non-terminal card | `DELETE /api/tickets/{ref}` | `DeleteControl` confirmation popup: **dismiss (Cancel/outside/Esc) ⇒ NO call, NO event**; confirm ⇒ soft delete + `ticket_soft_deleted` event | **cargo**: `api_tickets::confirmed_soft_delete_is_idempotent_and_restore_returns_active`; **G4** |
-| 21 | Review link (R4) — EVERY card incl. Done (documented reading: R4 "every card"; R7 scopes to FOOTER controls; the link sits under the summary) | `POST /api/tickets/{ref}/review-prompt` body `{message}` | `PromptDialog` (link-styled trigger); a Done-card submission is refused by the API (409) — surfaced via the toast channel | **cargo**: `api_tickets::the_review_prompt_channel_logs_the_message`; **G4** |
-| 22 | Todo popup — pause (R6) — in-progress todo rows on non-terminal cards | `POST /api/todos/{todo_id}/pause` | pencil icon opens the popup; pause swaps the row icon via the reload (server status is the truth) | **cargo**: `api_todos::pause_requires_in_progress_and_resume_requires_paused`, `contract::the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor`; **G4** |
-| 23 | Todo popup — resume (R6) — the paused row's pause icon IS the resume control | `POST /api/todos/{todo_id}/resume` | "pressing it again SHALL resume" — one press posts resume; dependency-blocked resumes refuse (422, toasted) | **cargo**: `api_gating::pause_stays_available_while_blocked_but_resume_refuses`; **G4** |
-| 24 | Todo popup — send-message (R6) — typed prompt from the in-progress popup | `POST /api/todos/{todo_id}/message` body `{message}` | popup's second mode; delivered to the executing agent (fail-soft), logged `message_injected` | **cargo**: `api_todos::the_send_message_channel_logs_the_prompt`; **G4** |
-| 25 | Record-only rows NOT actioned (R3) | n/a | record-only/future/complete rows render WITHOUT triggers (display-only, greyed per R3) | **build**: `TodoRow` trigger conditions; **G4** |
-| 26 | Done card — no controls (R7) | n/a | Done cards render NO header controls, NO footer controls, NO todo triggers; db id shown; the Review link + read-only anatomy + History stay (Done stays fully queryable) | **cargo**: `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`; **build**: `TicketCard` suppression; **G4** |
-| 27 | Stall badge (F9; agent-integration R6) — derived display state, NOT a control | no endpoint — additive board-page prop `stalledTickets` (read via the application supervisor service; `stall_detected` events ride the SSE reloads) | amber pill on cards whose agent run the sweep marked stalled; heartbeat recovery clears it on the next reload | **cargo**: `board_page::the_board_page_flags_tickets_with_stalled_runs_for_the_badge`; **G4** |
-| 28 | Error surfacing (all controls) | n/a | one toast channel (`lib/boardActions` → `ActionToasts`): the API's `message`/first validation error verbatim; network fallback text; dialogs stay open on failure | **build**: shared `performAction`; **G4**: refusal click-throughs (409/422) |
+| 14 | Green Light (R5) — pending Brief cards; disappears once green-lit (then Create Spec appears) | `POST /api/tickets/{ref}/green-light` | renders only on `stage=brief && status=pending`; the swap to Create Spec comes from the server's status after reload (never a local toggle) | **cargo**: `api_pipeline::the_green_light_gate_records_the_event_and_is_idempotent`; **build**: `ActionButton` wiring; **G4**: `e2e/controls.spec.ts::green light appears on a pending Brief, disappears once green-lit, Create Spec is then offered (rows 14, 15)` |
+| 15 | Create Spec (R3) — green-lit Brief cards | `POST /api/tickets/{ref}/create-spec` | renders only on `stage=brief && status=green-lit` (R5's eligibility rule — a pending Brief offers Green Light instead) | **cargo**: `api_pipeline::create_spec_is_gated_without_the_human_green_light`; **G4**: `e2e/controls.spec.ts::create spec closes the Brief and mints the Spec ticket (row 15)` |
+| 16 | Create Tasks (R3) — non-closed Spec cards | `POST /api/tickets/{ref}/create-tasks` | renders on `stage=spec` while not closed/terminal (the endpoint is ungated) | **cargo**: `api_pipeline::the_chain_flows_from_brief_through_tasks_execution`; **G4**: `e2e/controls.spec.ts::create tasks and go drive the tasks stage from the board (rows 16, 17)` |
+| 17 | Go (R3) — pending/in-progress Tasks/Review/Test cards (start/continue) | `POST /api/tickets/{ref}/go` | renders on executable stages while pending/in-progress; in-progress Go is the endpoint's idempotent no-op | **cargo**: `api_pipeline::the_chain_flows_from_brief_through_tasks_execution`; **G4**: `e2e/controls.spec.ts::create tasks and go drive the tasks stage from the board (rows 16, 17)` |
+| 18 | Update (R3) — Tasks/Review/Test cards, typed prompt | `POST /api/tickets/{ref}/update-prompt` body `{message}` | `PromptDialog`; not terminal (the endpoint refuses only Done/inactive) | **cargo**: `api_update_prompt::the_update_prompt_channel_logs_the_message_on_the_owning_ticket`; **G4**: `e2e/controls.spec.ts::the Update control prompts the executing agent and logs the message (row 18)` |
+| 19 | Brief action (R3; ticket-lifecycle R7) — Tasks/Review/Test cards, learnings prompt | `POST /api/tickets/{ref}/brief-restart` body `{learnings}` | `PromptDialog` (bodyKey `learnings`); not terminal | **cargo**: `api_pipeline::brief_restart_creates_a_new_brief_seeded_with_learnings`; **G4**: `e2e/controls.spec.ts::the Brief action restarts the chain from learnings (row 19)` |
+| 20 | Red X delete (R3; ticket-lifecycle R4) — every non-terminal card | `DELETE /api/tickets/{ref}` | `DeleteControl` confirmation popup: **dismiss (Cancel/outside/Esc) ⇒ NO call, NO event**; confirm ⇒ soft delete + `ticket_soft_deleted` event | **cargo**: `api_tickets::confirmed_soft_delete_is_idempotent_and_restore_returns_active`; **G4**: `e2e/controls.spec.ts::delete confirmation DISMISSAL makes no call and emits no event (row 20)` + `e2e/controls.spec.ts::confirmed delete soft-deletes the ticket, logs the event, and leaves the board (row 20)` |
+| 21 | Review link (R4) — EVERY card incl. Done (documented reading: R4 "every card"; R7 scopes to FOOTER controls; the link sits under the summary) | `POST /api/tickets/{ref}/review-prompt` body `{message}` | `PromptDialog` (link-styled trigger); a Done-card submission is refused by the API (409) — surfaced via the toast channel | **cargo**: `api_tickets::the_review_prompt_channel_logs_the_message`; **G4**: `e2e/controls.spec.ts::the Review link prompts the owning KanByte agent (row 21)`; the Done-card refusal (409, toasted) is covered by `e2e/done-and-stall.spec.ts::the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)` |
+| 22 | Todo popup — pause (R6) — in-progress todo rows on non-terminal cards | `POST /api/todos/{todo_id}/pause` | pencil icon opens the popup; pause swaps the row icon via the reload (server status is the truth) | **cargo**: `api_todos::pause_requires_in_progress_and_resume_requires_paused`, `contract::the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor`; **G4**: `e2e/todos.spec.ts::the todo popup pauses an in-progress todo and the pause icon resumes it (rows 22, 23)` + the dual-path pilot `e2e/contract.spec.ts::contract: the todo pause via both paths differs only in actor (api-parity R2)` |
+| 23 | Todo popup — resume (R6) — the paused row's pause icon IS the resume control | `POST /api/todos/{todo_id}/resume` | "pressing it again SHALL resume" — one press posts resume; dependency-blocked resumes refuse (422, toasted) | **cargo**: `api_gating::pause_stays_available_while_blocked_but_resume_refuses`; **G4**: `e2e/todos.spec.ts::the todo popup pauses an in-progress todo and the pause icon resumes it (rows 22, 23)` + `e2e/todos.spec.ts::resuming a dependency-blocked todo is refused and the refusal toasts (rows 23, 28)` |
+| 24 | Todo popup — send-message (R6) — typed prompt from the in-progress popup | `POST /api/todos/{todo_id}/message` body `{message}` | popup's second mode; delivered to the executing agent (fail-soft), logged `message_injected` | **cargo**: `api_todos::the_send_message_channel_logs_the_prompt`; **G4**: `e2e/todos.spec.ts::the todo popup sends a message to the executing agent (row 24)` |
+| 25 | Record-only rows NOT actioned (R3) | n/a | record-only/future/complete rows render WITHOUT triggers (display-only, greyed per R3) | **build**: `TodoRow` trigger conditions; **G4**: `e2e/todos.spec.ts::record-only and future rows carry no triggers; complete rows stay display-only (row 25)` |
+| 26 | Done card — no controls (R7) | n/a | Done cards render NO header controls, NO footer controls, NO todo triggers; db id shown; the Review link + read-only anatomy + History stay (Done stays fully queryable) | **cargo**: `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`; **build**: `TicketCard` suppression; **G4**: `e2e/done-and-stall.spec.ts::the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)` |
+| 27 | Stall badge (F9; agent-integration R6) — derived display state, NOT a control | no endpoint — additive board-page prop `stalledTickets` (read via the application supervisor service; `stall_detected` events ride the SSE reloads) | amber pill on cards whose agent run the sweep marked stalled; heartbeat recovery clears it on the next reload | **cargo**: `board_page::the_board_page_flags_tickets_with_stalled_runs_for_the_badge`; **G4**: `e2e/done-and-stall.spec.ts::the stall badge rides a seeded stalled run and a heartbeat clears it (row 27)` (the stalled run is seeded via `e2e/seed.mjs`; the heartbeat clears it through the real endpoint) |
+| 28 | Error surfacing (all controls) | n/a | one toast channel (`lib/boardActions` → `ActionToasts`): the API's `message`/first validation error verbatim; network fallback text; dialogs stay open on failure | **build**: shared `performAction`; **G4**: `e2e/todos.spec.ts::resuming a dependency-blocked todo is refused and the refusal toasts (rows 23, 28)` (422 verbatim) + `e2e/done-and-stall.spec.ts::the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)` (409 verbatim, dialog stays open) |
 
 ## F-2 decisions recorded
 
@@ -179,3 +182,100 @@ DELETE (soft), plus a seeded stalled run → `GET /` carries it in
 error body the toast channel renders. Todo pause/resume/message are covered
 at the HTTP surface by `api_todos` (todos are agent-minted; no API create
 path — seeding for a live todo click-through belongs to G4's harness).
+
+---
+
+# Phase G4 — the Playwright suite (task 7.4 + task 5.4's UI-path leg)
+
+The click-throughs above marked **G4** now run as a real suite
+(`npx playwright test`) against the app AS SERVED — no mocked backend
+(platform-and-testing R4): the real binary, real SQLite, real services,
+real endpoints. Every row of both tables above is verified by at least one
+e2e spec (the verification column cites `e2e/<file>::<test>`).
+
+## How to run it
+
+```sh
+cargo build        # one-time: the app binary (e2e prefers it over cargo run)
+npm run build      # one-time: the frontend assets (public/build manifest)
+npx playwright test
+```
+
+- The binary/assets are built ONCE by hand: `e2e/webserver.sh` PREFERS the
+  pre-built `./target/debug/kanbyte` over `cargo run` (a parallel build may
+  hold the cargo target lock; the suite must never block on it) and fails
+  fast with the build instruction when the binary or the asset manifest is
+  missing.
+- `playwright.config.ts` wires `webServer: bash e2e/webserver.sh` on a
+  dedicated test port (`E2E_PORT`, default 8899 — away from the dev 8000 and
+  the container 8080), `URL /up` health gate, `reuseExistingServer` off in
+  CI. Port/base URL/DB file are all config/env — no hardcoded host paths.
+
+## webServer design (throwaway database)
+
+`e2e/webserver.sh` deletes the throwaway DB (`E2E_DB_FILE`, default
+`storage/app/e2e.sqlite`, WAL sidecars included), runs `migrate --force`
+(`serve` does NOT auto-migrate), then `exec serve --port $E2E_PORT` with
+`DATABASE_URL`/`APP_URL` from the process environment (env wins over `.env`;
+`APP_URL` must match the incoming `Host` header or the framework 400s).
+Every boot therefore starts from a clean, fully-migrated schema.
+
+**nginx-front leg: DEFERRED to H1.** Docker is down on this host (adjudicated
+G4 scope note), so the suite runs against the binary-served app. The
+binary-served leg exercises the same stream + controls; the nginx leg adds
+only the `proxy_buffering off` SSE tuning (row 12's note) and is re-run there
+in H1. "No mocked backend" holds on either leg.
+
+## Seeding approach (fixture tooling, not mocks)
+
+Todos are agent-minted — there is NO create-todo API path — so the todo-popup
+click-throughs, the dependency-edge fixture, the Done-card fixture, and the
+stall badge seed their rows through `e2e/seed.mjs` (Node's built-in
+`node:sqlite` — no new dependency), invoked synchronously from the spec
+helpers. The seeder mirrors the repository's own id-minting exactly
+(`todo-{max(id)+1}` — never collides with repository-minted ids) and its
+INSERTs match the migration schemas. This is the same repository-level
+seeding pattern `tests/contract.rs` uses for its pre-state fixtures; the app
+under test is untouched. Ticket fixtures go through the REAL parity
+endpoints (`POST /api/tickets`, green-light, create-spec, …) — never seeded.
+
+## Determinism + selector strategy
+
+- ONE worker, no fully-parallel (shared DB, global reference minting, SSE
+  reload debounce), `retries: 0` — assertion failures are never retried
+  away; infra flakes re-run the suite (plan §3).
+- Fixtures are unique per test (`randomUUID`-style suffixed titles/tags);
+  side-A fixtures are discovered by title via `GET /api/tickets`.
+- Selectors: `data-testid` where the plan allows test-only ids
+  (`card-{ref}`, `stall-badge-{ref}`, `todo-row-{id}`, `action-toasts`,
+  `history-panel`), otherwise roles + accessible names (buttons/links/
+  headings), `aria-label`s (columns, tag filter, todo controls), and
+  placeholders (dialogs). No CSS-structure selectors beyond the column
+  containers (`main > section`, which ARE the stable column contract).
+- Waits: Playwright auto-waiting + explicit `expect` polls; the SSE-triggered
+  debounced reloads are absorbed by locator re-resolution. No sleeps.
+
+## Specs → checklist rows
+
+| Spec | Covers |
+| --- | --- |
+| `e2e/board.spec.ts` | rows 1, 2, 3, 4, 5, 7, 9, 10, 13, 25 (display layer + New Brief) |
+| `e2e/controls.spec.ts` | rows 14–21 (stage controls, prompts, delete, review link) |
+| `e2e/todos.spec.ts` | rows 22–25, 28 (todo popup, display-only rows, blocked-resume toast) |
+| `e2e/history-sse.spec.ts` | rows 8, 12 (history timeline, SSE live update) |
+| `e2e/done-and-stall.spec.ts` | rows 11, 26, 27, 28 (Done card, stall badge + heartbeat) |
+| `e2e/contract.spec.ts` | the dual-path contract pilots (task 5.4's UI-path leg; api-parity R2 — see `parity-matrix.md` "Contract harness") |
+
+## Contract driver (task 5.4 completion)
+
+`e2e/helpers/parity.ts` reimplements the pinned normalization rules 1–4 of
+`docs/parity-matrix.md` ("Contract harness") — the Rust module
+`tests/contract/parity.rs` is the reference implementation and cannot be
+imported by the Playwright leg. `e2e/contract.spec.ts` runs the two api-parity
+R2 pilots (stage trigger; todo pause + resume) with side A driving the
+BROWSER and side B driving the same endpoints with a scoped token; identical
+frames + normalized snapshots are asserted with the per-side actor checked
+separately (`human-UI` vs `KanByte agent`). One documented widening: the
+ordinal guard is 9999 here (the suite accumulates references across the whole
+run on one shared database) vs the Rust module's 40 — the descending-
+replacement semantics are identical.

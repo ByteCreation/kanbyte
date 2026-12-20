@@ -93,7 +93,7 @@ export function HistoryDropdown({ reference }: Props) {
             </button>
 
             {open && (
-                <div className="absolute right-0 z-20 mt-1 w-80 rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+                <div data-testid="history-panel" className="absolute right-0 z-20 mt-1 w-80 rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
                     <div className="max-h-80 overflow-y-auto p-3">
                         {state.status === 'idle' || state.status === 'loading' ? (
                             <p className="text-xs text-zinc-500">Loading history…</p>

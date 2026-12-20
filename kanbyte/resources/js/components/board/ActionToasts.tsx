@@ -36,7 +36,7 @@ export function ActionToasts() {
     }
 
     return (
-        <div aria-live="polite" className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2">
+        <div aria-live="polite" data-testid="action-toasts" className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2">
             {toasts.map((toast) => (
                 <button
                     key={toast.id}

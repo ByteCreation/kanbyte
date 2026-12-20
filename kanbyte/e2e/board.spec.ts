@@ -1,0 +1,159 @@
+// Board display-layer click-throughs (Phase G4; checklist rows 1–5, 7, 9, 10,
+// 13, 25). Against the app AS SERVED (binary front — the nginx-front leg is
+// deferred to H1), no mocked backend: real SQLite, real services, real
+// endpoints. Fixtures are seeded per test (unique titles/tags); assertions
+// are scoped to the fixture under test.
+import { expect, test } from '@playwright/test';
+
+import { apiGet, apiPost, type TicketResource } from './helpers/api';
+import { driveToStartedTasks, seedDependency, seedTodos, uniqueSlug, uniqueTitle } from './helpers/fixtures';
+
+test('the board renders the six stage columns in pipeline order (row 1)', async ({ page }) => {
+    await page.goto('/');
+
+    const columns = page.locator('main > section');
+    await expect(columns).toHaveCount(6);
+    const headings = await columns.locator('h2').allTextContents();
+    expect(headings).toEqual(['Brief', 'Spec', 'Tasks', 'Review', 'Test', 'Done']);
+    // Empty columns still render (stable columns — the empty-column contract).
+    for (const stage of ['Brief', 'Spec', 'Tasks', 'Review', 'Test', 'Done']) {
+        await expect(page.locator(`section[aria-label="${stage} column"]`)).toBeVisible();
+    }
+});
+
+test('the tag filter narrows the board and keeps the full vocabulary (row 2)', async ({ page, request }) => {
+    const tag = uniqueSlug('e2e-filter');
+    const firstTitle = uniqueTitle('filtered a');
+    const secondTitle = uniqueTitle('filtered b');
+    for (const title of [firstTitle, secondTitle]) {
+        await apiPost(request, '/api/tickets', { title, description: 'tag fixture', tags: [tag] });
+    }
+    const controlTitle = uniqueTitle('unfiltered control');
+    await apiPost(request, '/api/tickets', { title: controlTitle, description: 'tag fixture control' });
+
+    await page.goto('/');
+
+    // The chips list the FULL vocabulary (unfiltered).
+    const filter = page.getByRole('navigation', { name: 'Tag filter' });
+    await expect(filter.getByRole('link', { name: tag, exact: true })).toBeVisible();
+
+    await filter.getByRole('link', { name: tag, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]tag=${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+
+    // Exact-tag filtering: the tagged cards show, the untagged control hides.
+    await expect(page.getByRole('heading', { name: firstTitle })).toBeVisible();
+    await expect(page.getByRole('heading', { name: secondTitle })).toBeVisible();
+    await expect(page.getByRole('heading', { name: controlTitle })).toHaveCount(0);
+
+    // The filter never hides a tag from the filter itself (full vocabulary).
+    await expect(filter.getByRole('link', { name: tag, exact: true })).toBeVisible();
+
+    // "All" clears the filter.
+    await filter.getByRole('link', { name: 'All', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: controlTitle })).toBeVisible();
+});
+
+test('card anatomy: title, tags, reference, summary, avatar (rows 3, 4, 7, 10)', async ({ page, request }) => {
+    const title = uniqueTitle('anatomy');
+    const description = 'The agent-generated stage summary rendered truncated under the title.';
+    const created = await apiPost<{ ticket: TicketResource }>(request, '/api/tickets', {
+        title,
+        description,
+        tags: ['alpha-tag', 'beta-tag'],
+    });
+    const reference = created.ticket.reference;
+
+    await page.goto('/');
+    const card = page.getByTestId(`card-${reference}`);
+    await expect(card).toBeVisible();
+
+    // Title: 2-line truncated (the line-clamp mechanism + full text tooltip).
+    const heading = card.locator('h3');
+    await expect(heading).toHaveText(title);
+    await expect(heading).toHaveClass(/line-clamp-2/);
+    await expect(heading).toHaveAttribute('title', title);
+
+    // Tag meta line (agent-generated tags).
+    await expect(card.getByText('alpha-tag, beta-tag')).toBeVisible();
+
+    // Reference element (KB-{n}, mono).
+    await expect(card.locator('span.font-mono', { hasText: reference })).toBeVisible();
+
+    // Truncated stage summary (the line-clamp mechanism).
+    const summary = card.getByText(description);
+    await expect(summary).toBeVisible();
+    await expect(summary).toHaveClass(/line-clamp-4/);
+
+    // Assigned avatar: the documented gap-G4 fallback placeholder (no avatar
+    // read surface exists in the data model — F-1 decision 7).
+    await expect(card.getByTitle('Assigned agent — avatar source pending (gap G4)')).toBeVisible();
+});
+
+test('card anatomy: dependency edges render on the card (row 5)', async ({ page, request }) => {
+    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('deps'));
+    const { todoIds } = seedTodos(tasksReference, { count: 2, statuses: ['future', 'future'] });
+    seedDependency(todoIds[1], 'todo', todoIds[0]);
+
+    await page.goto('/');
+    const card = page.getByTestId(`card-${tasksReference}`);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(`deps: ${todoIds[1]} → ${todoIds[0]}`);
+});
+
+test('artifact rows render with assigned-agent icons; record-only rows greyed (rows 9, 25)', async ({ page, request }) => {
+    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('artifact rows'));
+    const { todoIds } = seedTodos(tasksReference, {
+        count: 3,
+        statuses: ['in-progress', 'record-only', 'future'],
+        agent: 'Executor One',
+    });
+
+    await page.goto('/');
+    const card = page.getByTestId(`card-${tasksReference}`);
+    await expect(card).toBeVisible();
+
+    // One row per todo, keyed by its never-reused id.
+    for (const todoId of todoIds) {
+        await expect(card.getByTestId(`todo-row-${todoId}`)).toBeVisible();
+        await expect(card.getByTestId(`todo-row-${todoId}`)).toContainText(todoId);
+    }
+
+    // Assigned-agent identity: initials avatar (deterministic from the name)
+    // + the agent name (artifacts-and-todos R4). Exact matches — the name
+    // span and the avatar both carry the agent name as their title, and the
+    // row's concatenated text would break substring matching.
+    const row = card.getByTestId(`todo-row-${todoIds[0]}`);
+    await expect(row.getByText('Executor One', { exact: true })).toBeVisible();
+    await expect(row.getByText('EO', { exact: true })).toBeVisible();
+
+    // Record-only + future rows render GREYED (R3) and carry NO triggers
+    // (row 25 — the todo popup lives only on in-progress/paused rows).
+    await expect(card.getByTestId(`todo-row-${todoIds[1]}`)).toHaveClass(/text-zinc-400/);
+    await expect(card.getByTestId(`todo-row-${todoIds[2]}`)).toHaveClass(/text-zinc-400/);
+    await expect(card.getByTestId(`todo-row-${todoIds[1]}`).locator('button')).toHaveCount(0);
+    await expect(card.getByTestId(`todo-row-${todoIds[2]}`).locator('button')).toHaveCount(0);
+});
+
+test('the New Brief dialog creates the opening Brief (row 13)', async ({ page, request }) => {
+    const title = uniqueTitle('new brief');
+    const description = 'Created through the board creation affordance.';
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'New Brief', exact: true }).click();
+    await expect(page.getByPlaceholder('Title')).toBeVisible();
+    await page.getByPlaceholder('Title').fill(title);
+    await page.getByPlaceholder('Description').fill(description);
+    await page.getByRole('button', { name: 'Create Brief', exact: true }).click();
+
+    // The dialog closes and the board reloads with the new Brief card.
+    await expect(page.getByPlaceholder('Title')).toHaveCount(0);
+    await expect(page.locator('section[aria-label="Brief column"]').getByRole('heading', { name: title })).toBeVisible();
+
+    // The ticket really exists through the parity endpoint (HumanUi channel).
+    const body = await apiGet<{ tickets: TicketResource[] }>(request, '/api/tickets');
+    const ticket = body.tickets.find((item) => item.title === title);
+    expect(ticket, 'the New Brief dialog did not create the ticket').toBeDefined();
+    expect(ticket?.stage).toBe('brief');
+    expect(ticket?.status).toBe('pending');
+});

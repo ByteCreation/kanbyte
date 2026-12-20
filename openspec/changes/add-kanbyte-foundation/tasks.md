@@ -41,7 +41,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [x] 5.1 REST/JSON endpoints covering every capability (tickets CRUD+restore, chain triggers, artifacts, todos, pause/message, history, prompts, board)
 - [x] 5.2 Publish parity matrix (control → endpoint → pre-state → delta → events)
 - [x] 5.3 Scoped agent tokens
-- [ ] 5.4 Dual-path contract tests (UI path vs API path → identical state + event shape, actor differs)
+- [x] 5.4 Dual-path contract tests (UI path vs API path → identical state + event shape, actor differs)
 - [x] 5.5 Agent-facing MD docs: endpoints, conventions, scoped tokens, parity matrix (kept updated per change)
 
 ## 6. UI (Inertia React)
@@ -60,4 +60,4 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [x] 7.1 Unit tests for all services (trait tests from §2 kept green)
 - [x] 7.2 Integration tests: full chain happy path, rework cycles, soft-delete/restore, stall sweep, pause/message
 - [x] 7.3 GLOSSARY.md review + README architecture section
-- [ ] 7.4 Playwright suite: UI E2E click-throughs (incl. Green Light control) + UI-path driver for dual-path contract tests
+- [x] 7.4 Playwright suite: UI E2E click-throughs (incl. Green Light control) + UI-path driver for dual-path contract tests
