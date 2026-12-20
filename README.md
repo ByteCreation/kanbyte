@@ -74,11 +74,20 @@ Throughout: a **supervisor sweep** heartbeats every run, detects stalls, and *re
 ## How to use it
 
 - **As a human:** open the board in a browser, watch cards advance, press the controls above, use History to see everything that happened, and query the database by id when you need the raw truth.
-- **As an agent / Overseer:** authenticate with a scoped token and drive the same API (`POST /api/tickets`, stage triggers, todo status updates, heartbeats…). The agent-facing docs (`docs/AGENT_API.md`, built with the API) teach the conventions; the [parity matrix](docs/parity-matrix.md) maps every control to its endpoint.
+- **As an agent / Overseer:** authenticate with a scoped token and drive the same API (`POST /api/tickets`, stage triggers, todo status updates, heartbeats…). The agent-facing docs ([`kanbyte/docs/AGENT_API.md`](kanbyte/docs/AGENT_API.md), built with the API) teach the conventions; the [parity matrix](kanbyte/docs/parity-matrix.md) maps every control to its endpoint.
 
-## Architecture (summary)
+### Running it
 
-- **Backend:** Laravel Rust (pinned 0.x), single binary; **frontend:** Inertia React; **database:** SQLite (WAL).
+- **Development:** from `kanbyte/`, `cargo run` (or `laravel dev`) — the app serves on `http://127.0.0.1:8000` from the gitignored `.env` (copy `.env.example` if you don't have one; placeholders only — real secrets come from the environment or gitignored config, never committed). `GET /` renders the board: the board IS the application's view.
+- **Container:** `docker compose up -d --build` serves the nginx-fronted app on `http://127.0.0.1:8080`. Every host-specific value is env-driven; the full procedure — including the deploy-to-a-different-host steps and the arch-agnostic build — is in [`kanbyte/docs/DEPLOYMENT.md`](kanbyte/docs/DEPLOYMENT.md).
+- **Tests:** `cargo test --all` (unit + integration); the Playwright browser suite lives in `kanbyte/e2e/`.
+
+## Architecture
+
+Built per design decision 13 — trait-first, one state, two doors:
+
+- **Stack:** Laravel for Rust **0.4.0** (exact-pinned in `Cargo.lock`; Axum/Tokio, single binary) — **frontend:** Inertia React + TypeScript + Tailwind (Vite Plus); **database:** SQLite (WAL) on a portable volume.
+- **Module layout** (`kanbyte/src/`; the dependency direction never inverts): `domain/` (the traits + contract tests) → `application/` (the services: pipeline engine, event hub, artifact versioning, dependency gating, agent integration + supervision, stage prompts) → `http/` (API handlers + scoped-token middleware) → `resources/js/` (the Inertia React board — a thin client over the parity endpoints); `infra/` adapters (`sqlite`, `opencode`, `herdr`, `sse`) implement the domain traits only.
 - **Packaging:** one Docker container per project — nginx front (static assets + reverse proxy + SSE), app binary and scheduler under supervisord. Network-only exposure, single user, no login.
 - **State:** current-state tables + an append-only **event log** (every trigger, version, pause, recovery, close, with actor: `human-UI`, `Overseer-Agent`, `KanByte agent`, `auto`).
 - **Design discipline:** trait-first domain model with contract tests, unit/integration tests, dual-path contract tests (UI path vs API path must produce identical state), and a Playwright browser suite over the served app.
@@ -88,10 +97,11 @@ Throughout: a **supervisor sweep** heartbeats every run, detects stalls, and *re
 
 | Path | What |
 |---|---|
+| [`kanbyte/`](kanbyte/) | the application: Laravel-for-Rust backend (`src/`) + Inertia React frontend (`resources/js/`), tests (`tests/`, `e2e/`), container packaging (`Dockerfile`, `docker/`, `docker-compose.yml`) |
 | [`openspec/changes/add-kanbyte-foundation/`](openspec/changes/add-kanbyte-foundation/) | the approved spec: proposal, 8 capability specs, design, tasks |
 | [`openspec/diagrams/`](openspec/diagrams/) | pinned wireframes (XML source of truth + PNG renders) |
 | [`GLOSSARY.md`](GLOSSARY.md) | the domain glossary (kept current with every rename) |
-| `docs/` (with the build) | `AGENT_API.md`, `parity-matrix.md` |
+| [`kanbyte/docs/`](kanbyte/docs/) | `AGENT_API.md` (agent-facing API docs), `parity-matrix.md` (control ↔ endpoint matrix), `DEPLOYMENT.md` (container deployment + second-host procedure), `click-through-checklist.md` (board UI verification) |
 
 ---
 

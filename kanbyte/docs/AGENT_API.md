@@ -73,8 +73,9 @@ request and the channel travels with it into every service call:
 The parity invariant (api-parity R2): the SAME action via the UI path (no
 token) and via the agent API path (token) hits the same route, handler, and
 service — the recorded actor is the ONLY difference. The dual-path contract
-harness (`tests/contract/parity.rs`) proves it for the two mandated
-scenarios (stage trigger, todo pause); see
+harness (`tests/contract/parity.rs`) proves it for the mandated scenarios
+plus the adjudicated update-prompt channel (stage trigger, todo pause,
+update prompt); see
 [`parity-matrix.md` § Contract harness](parity-matrix.md#contract-harness-the-dual-path-comparison).
 
 ### 1.4 Timestamps and the event log
@@ -458,7 +459,7 @@ curl -s -X DELETE "$API/tokens/1" -H "$AUTH"
 ## 6. Parity and the contract harness
 
 The API path is proven equivalent to the UI path by the dual-path contract
-harness (`tests/contract/parity.rs` + the two pilots in `tests/contract.rs`):
+harness (`tests/contract/parity.rs` + the three pilots in `tests/contract.rs`):
 identical resulting state + identical event-log shape, **ONLY the actor
 field differing** (api-parity R2). The normalization rules (refs/todo-ids →
 placeholders; event kind + stage + normalized detail compared; actor checked

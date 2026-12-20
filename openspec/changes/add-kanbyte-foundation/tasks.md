@@ -57,7 +57,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 
 ## 7. Tests & docs
 
-- [ ] 7.1 Unit tests for all services (trait tests from §2 kept green)
-- [ ] 7.2 Integration tests: full chain happy path, rework cycles, soft-delete/restore, stall sweep, pause/message
-- [ ] 7.3 GLOSSARY.md review + README architecture section
+- [x] 7.1 Unit tests for all services (trait tests from §2 kept green)
+- [x] 7.2 Integration tests: full chain happy path, rework cycles, soft-delete/restore, stall sweep, pause/message
+- [x] 7.3 GLOSSARY.md review + README architecture section
 - [ ] 7.4 Playwright suite: UI E2E click-throughs (incl. Green Light control) + UI-path driver for dual-path contract tests
