@@ -5,7 +5,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 ## 1. Housekeeping & scaffold
 
 - [x] 1.1 Commit `openspec/diagrams/` (pinned source of truth) and gitignore `.$*.drawio.bkp` backups (done in 7d03137)
-- [ ] 1.2 Scaffold Laravel Rust app (`laravel new app --rust`); pin exact crate versions in `Cargo.lock`; configure SQLite (WAL)
+- [x] 1.2 Scaffold Laravel Rust app (`laravel new app --rust`); pin exact crate versions in `Cargo.lock`; configure SQLite (WAL) (done: ./kanbyte/ subdirectory via `laravel new kanbyte --rust`; repo root retains openspec/GLOSSARY/README; laravel-rust =0.4.0 exact pin in Cargo.lock; SQLite WAL via DATABASE_URL ?mode=rwc&journal_mode=wal&synchronous=normal)
 - [ ] 1.3 Dockerfile + per-project compose with SQLite volume; network-only exposure, no login; nginx config serving static Inertia assets + reverse proxy to the app binary (SSE proxied with buffering off) under supervisord
 - [x] 1.4 Seed `GLOSSARY.md` with domain terms (done: GLOSSARY.md at repo root, seeded from spec + corrected terminology; builder maintains it per change)
 - [ ] 1.5 Config layer: env-driven config (ports, OpenCode endpoint, herdr path, timeouts, volume paths) + `.env.example`; arch-agnostic multi-stage Dockerfile; zero hardcoded workstation paths
