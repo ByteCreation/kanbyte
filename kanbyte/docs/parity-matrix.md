@@ -46,7 +46,7 @@ matrix in the same change as every API change — together with
 | Create Spec (board-ui R3 / F3) | `POST /api/tickets/{reference}/create-spec` (pipeline:trigger) | green-lit Brief (without the gate: refused 422 + `stage_action_refused` event; 409 Done) | Brief `closed`; Spec ticket born `pending` | `stage_triggered` (spec) + `ticket_created` + `ticket_closed`; gated attempt: `stage_action_refused` | request channel | `api_pipeline::create_spec_is_gated_without_the_human_green_light`, `contract::the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor` |
 | Create Tasks (board-ui R3 / F3) | `POST /api/tickets/{reference}/create-tasks` (pipeline:trigger) | Spec ticket, active (ungated; 409 Done; 422 non-Spec) | Spec `closed`; Tasks ticket born `pending` | `stage_triggered` (tasks) + `ticket_created` + `ticket_closed` | request channel | `api_pipeline::the_chain_flows_from_brief_through_tasks_execution` |
 | Go (board-ui R3 / F3) | `POST /api/tickets/{reference}/go` (pipeline:trigger) | Pending Tasks/Review/Test ticket (422 non-executable stage; 409 non-Pending) | ticket `pending` → `in-progress` until its successor is generated | `stage_triggered` (the stage) — idempotent while `in-progress` | request channel | `api_pipeline::the_chain_flows_from_brief_through_tasks_execution` |
-| Update (board-ui R3 / F3) | **none yet — E2-FLAG-1** (awaiting adjudication; nearest existing channels: the review-prompt endpoint of board-ui R4 and the todo message endpoint of board-ui R6) | — | — | — | — | — (none; flagged, see "Flagged gaps") |
+| Update (board-ui R3 / F3) | `POST /api/tickets/{reference}/update-prompt` (tickets:write), body `{"message": …}` | actionable ticket (409 Done; 422 inactive / empty message) | none (event-only + best-effort live delivery to the owning agent — fail-soft) | `message_injected` ("update prompt to the executing agent: …" — the update-specific detail; a dedicated endpoint instead of a review-prompt reuse so the logged detail is not misleading) | request channel | `api_update_prompt::the_update_prompt_channel_logs_the_message_on_the_owning_ticket`, `contract::the_update_prompt_pilot_ui_and_agent_paths_differ_only_in_actor` |
 | Brief action (board-ui R3 / F3; ticket-lifecycle R7) | `POST /api/tickets/{reference}/brief-restart` (pipeline:trigger), body `{"learnings": …}` | any non-Done ticket (409 Done; 422 missing learnings) | a NEW Brief ticket `Restart from {reference}` seeded with the learnings + chain inventory; ALL existing tickets preserved | `stage_triggered` (brief, on the source) + `ticket_created` (the new Brief) | request channel | `api_pipeline::brief_restart_creates_a_new_brief_seeded_with_learnings` |
 | Red X delete with confirmation (board-ui R3 / F3; ticket-lifecycle R4) | `DELETE /api/tickets/{reference}` (tickets:write) — the endpoint takes the CONFIRMED action; dismissing the popup never calls it (no call, no event). Agent counterpart: `POST /api/tickets/{reference}/restore` | active, non-Done ticket (409 Done; idempotent on `inactive`) | status → `inactive` (soft delete, never hard); restore returns the ticket to active (409 unless `inactive`) | `ticket_soft_deleted` / `ticket_restored` | request channel | `api_tickets::confirmed_soft_delete_is_idempotent_and_restore_returns_active` |
 | Review link (board-ui R4 / F8) | `POST /api/tickets/{reference}/review-prompt` (tickets:write), body `{"message": …}` | actionable ticket (409 Done; 422 inactive) | none (event-only + best-effort live delivery to the owning KanByte agent's session — fail-soft) | `message_injected` ("review prompt to the owning KanByte agent: …") | request channel | `api_tickets::the_review_prompt_channel_logs_the_message` |
@@ -57,8 +57,9 @@ matrix in the same change as every API change — together with
 | Stall badge (F9 / G6) | derived display state — NO dedicated endpoint: `stall_detected` events surface through `GET /api/tickets/{reference}/history` and `GET /api/events/stream`; the run's liveness is kept by the agent-side `POST /api/agent-runs/{id}/heartbeat` (runs:write) | an active run silent beyond `HEARTBEAT_TIMEOUT_SECONDS` | the supervisor sweep marks the run `stalled` (surfaced on the card); a heartbeat from a stalled run resumes it | `stall_detected` (+ `stall_recovery_attempted` on recovery; heartbeat resolution logged by the supervisor) | sweep/recovery channel (agent heartbeat ⇒ its channel) | `api_agent_runs::a_stalled_run_resumes_and_logs_the_resolution`, `agent_supervisor` sweep/recovery tests |
 | Done card — no controls (board-ui R7 / F5) | no controls — the ticket resource (`GET /api/tickets/{reference}`, board) carries `db_id` for the database reference shown on the card | Done ticket (terminal) | none | none — every mutation on a Done ticket is refused 409 (see the guard rows above) | n/a | `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`, `api_pipeline_outcomes::done_tickets_refuse_the_outcome_endpoints` |
 
-17 rows: 16 controls mapped to ≥1 endpoint; 1 control (Update) flagged —
-E2-FLAG-1 below.
+17 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
+endpoint (`POST /api/tickets/{reference}/update-prompt`) landed in the
+adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record).
 
 ## Reverse coverage
 
@@ -79,6 +80,7 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `DELETE /api/tickets/{reference}` | tickets:write | Red X confirmed delete (board-ui R3 / F3) |
 | `POST /api/tickets/{reference}/restore` | tickets:write | agent-API-only — restore an accidental soft delete (ticket-lifecycle R4; GLOSSARY "Soft delete") |
 | `POST /api/tickets/{reference}/review-prompt` | tickets:write | Review link (board-ui R4 / F8) |
+| `POST /api/tickets/{reference}/update-prompt` | tickets:write | Update control (board-ui R3 / F3) |
 | `POST /api/tickets/{reference}/green-light` | tickets:write | Green Light control (board-ui R5 / F3) |
 | `POST /api/tickets/{reference}/create-spec` | pipeline:trigger | Create Spec (board-ui R3 / F3) |
 | `POST /api/tickets/{reference}/create-tasks` | pipeline:trigger | Create Tasks (board-ui R3 / F3) |
@@ -151,30 +153,31 @@ pinned contract both legs share.
 
 ## Flagged gaps
 
-- **E2-FLAG-1 — the board-ui R3 Update control has no dedicated parity
-  endpoint.** The control ("send a prompt to the agent executing this
-  ticket", board-ui R3 / F3; GLOSSARY "Update") has no endpoint in
-  `src/routes/api.rs`; the nearest existing channels are the review-prompt
-  endpoint (board-ui R4 — review/edit request to the OWNING agent) and the
-  todo message endpoint (board-ui R6 — prompt to the agent executing a
-  TODO). Per the Phase E-2 file boundary no source change was made; the gap
-  is flagged for adjudication (candidates: a new ticket-level prompt
-  endpoint, or an explicit decision that Update is served by an existing
-  channel). Until adjudicated, Phase F's Update button has no parity
-  endpoint to call.
+- **E2-FLAG-1 — the board-ui R3 Update control had no dedicated parity
+  endpoint. RESOLVED** (adjudicated follow-up): the control now maps to its
+  dedicated parity endpoint `POST /api/tickets/{reference}/update-prompt`
+  (tickets:write) — a prompt to the agent executing the ticket, logged as a
+  `message_injected` event with the update-specific detail
+  ("update prompt to the executing agent: …") and delivered best-effort to
+  the owning agent (fail-soft). The adjudication: a dedicated endpoint
+  rather than a review-prompt reuse — reusing the R4 channel would log a
+  misleading detail for an update instruction. The forward row and the
+  reverse-coverage table carry it; `tests/api_update_prompt.rs` carries the
+  guards and `tests/contract.rs` the dual-path parity pilot.
 
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 32 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 33 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 33
-- Forward matrix: 17 rows — 16 controls mapped to ≥1 endpoint; 1 flagged
-  (E2-FLAG-1). Control families mapped: board-ui R1 (board view), R2 (card
-  anatomy + History dropdown), R3 (Create Spec, Create Tasks, Go, Brief
-  action, Red X delete — Update flagged), R4 (Review link), R5 (Green
-  Light), R6 (todo pause/resume/send-message), R7 (Done card), F9 (stall
-  badge); plus F7 (SSE live updates).
-- Reverse coverage: all 33 endpoints mapped to a trigger (13 agent-API-only,
+- Verified route count: 34
+- Forward matrix: 17 rows — every control mapped to ≥1 endpoint (the Update
+  control's dedicated endpoint landed in the adjudicated E2-FLAG-1
+  follow-up). Control families mapped: board-ui R1 (board view), R2 (card
+  anatomy + History dropdown), R3 (Create Spec, Create Tasks, Go, Update,
+  Brief action, Red X delete), R4 (Review link), R5 (Green Light), R6 (todo
+  pause/resume/send-message), R7 (Done card), F9 (stall badge); plus F7 (SSE
+  live updates).
+- Reverse coverage: all 34 endpoints mapped to a trigger (13 agent-API-only,
   listed above; 1 framework route).
 - Automated check: `cargo test --test parity_matrix_coverage` (five tests:
   routes documented, no phantoms, controls mapped, reverse triggers, tally).

@@ -17,7 +17,7 @@ path (api-parity R4).
 
 - **Parity matrix** (control → endpoint → pre-state → delta → events →
   actor → contract-test): [`parity-matrix.md`](parity-matrix.md)
-- **Route surface**: `src/routes/api.rs` (33 routes: 32 scoped + the
+- **Route surface**: `src/routes/api.rs` (34 routes: 33 scoped + the
   framework demo `GET /api/version`)
 - **Base URL**: `http://<host>:<port>/api` (dev: `:8000`; container
   deployments: the `KANBYTE_PORT` published port — see
@@ -111,7 +111,7 @@ Resource scopes (the `require_scope` vocabulary,
 | Scope | Grants |
 | --- | --- |
 | `tickets:read` | ticket list/get, board, history timeline, artifact reads, the SSE event stream |
-| `tickets:write` | ticket create/update/soft-delete/restore, green light, the review-prompt channel |
+| `tickets:write` | ticket create/update/soft-delete/restore, green light, the review-prompt and update-prompt channels |
 | `pipeline:trigger` | create-spec, create-tasks, go, brief-restart, review-outcome, test-outcome, execution-complete |
 | `todos:read` | the todo list |
 | `todos:write` | todo update-status, pause, resume, send-message |
@@ -172,7 +172,7 @@ the middleware compares the request bearer value against it.
 
 ### 2.5 Outbound OpenCode credentials (`OPENCODE_PASSWORD`) — live delivery
 
-The review-prompt and todo send-message endpoints record their
+The review-prompt, update-prompt, and todo send-message endpoints record their
 `MessageInjected` event (the parity source of truth — unchanged shape) and
 then ALSO deliver the message to the ticket's owning KanByte agent when there
 is one to deliver to (an Active owning run carrying its OpenCode session id)
@@ -216,6 +216,7 @@ status, tags}` (`stage`: `brief|spec|tasks|review|test|done`; `status`:
 | `DELETE /api/tickets/{reference}` | **tickets:write** — the CONFIRMED soft delete (ticket-lifecycle R4): status → `inactive` + `ticket_soft_deleted` event; never hard-deletes. The UI confirm popup is client-side — dismissing it never calls this endpoint. Idempotent on `inactive`. → `{ticket}`. 409 Done. |
 | `POST /api/tickets/{reference}/restore` | **tickets:write** — agent-API-only: returns an `inactive` ticket to active + `ticket_restored` event. → `{ticket}`. 409 unless inactive. |
 | `POST /api/tickets/{reference}/review-prompt` | **tickets:write** — the Review-link channel (board-ui R4/F8): a central prompt to the owning KanByte agent to review/edit the ticket. Body `{message (required)}`. → `{ticket}`; logs `message_injected` + best-effort live delivery (§2.5). 409 Done; 422 inactive. |
+| `POST /api/tickets/{reference}/update-prompt` | **tickets:write** — the Update control's channel (board-ui R3/F3): a prompt to the agent executing this ticket (Tasks/Review/Test cards) — distinct from the review-prompt channel (R4 is a review/edit request): the event carries the update-specific detail. Body `{message (required)}`. → `{ticket}`; logs `message_injected` ("update prompt to the executing agent: …") + best-effort live delivery (§2.5). 409 Done; 422 inactive / empty message. |
 
 ### 3.2 Pipeline triggers, the gate, and stage outcomes
 
@@ -367,6 +368,9 @@ curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":
 curl -s -X POST "$API/todos/todo-1/pause" -H "$AUTH"
 curl -s -X POST "$API/todos/todo-1/resume" -H "$AUTH"
 curl -s -X POST "$API/todos/todo-1/message" -H "$AUTH" -H "$JSON" -d '{"message":"keep the migrations reversible"}'
+# or prompt the agent executing the TICKET itself (the board-ui R3 Update
+# control's endpoint — the event detail distinguishes it from a review request):
+curl -s -X POST "$API/tickets/KB-3/update-prompt" -H "$AUTH" -H "$JSON" -d '{"message":"wrap the migration in a transaction"}'
 ```
 
 **7. Report execution complete** (pipeline:trigger — the auto-advance

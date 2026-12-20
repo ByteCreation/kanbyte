@@ -1,5 +1,6 @@
 //! Ticket resource handlers (Phase E-1a; task 5.1): create/list/get/update/
-//! soft-delete/restore + the review-prompt channel (board-ui R4). Chain
+//! soft-delete/restore + the review-prompt channel (board-ui R4) + the
+//! update-prompt channel (board-ui R3; adjudicated E2-FLAG-1). Chain
 //! triggers and the green light live in [`pipeline`](super::pipeline).
 //!
 //! Every mutation resolves the request's actor channel through the auth
@@ -46,6 +47,16 @@ pub struct UpdateTicket {
 #[laravel::input]
 #[validate(anyone)]
 pub struct ReviewPrompt {
+    #[validate(required)]
+    pub message: String,
+}
+
+/// Update-prompt channel input (board-ui R3): the prompt the Update control
+/// sends to the agent executing the ticket. Required — an empty prompt
+/// refuses with 422 (the prompt must carry text).
+#[laravel::input]
+#[validate(anyone)]
+pub struct UpdatePrompt {
     #[validate(required)]
     pub message: String,
 }
@@ -122,6 +133,27 @@ pub async fn review_prompt(
     let actor = authenticated_actor()?;
     let ticket = TicketService::new()
         .review_prompt(&reference, &input.message, actor)
+        .await?;
+    crate::application::delivery::deliver_to_owning_agent(&reference, &input.message).await;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `POST /api/tickets/{reference}/update-prompt` — the Update control's
+/// parity endpoint (board-ui R3/F3; adjudicated E2-FLAG-1): a prompt to the
+/// agent executing this ticket (Tasks/Review/Test cards). Distinct from the
+/// review-prompt channel (R4 — review/edit request): the event carries the
+/// update-specific detail. After the event is recorded, the message is ALSO
+/// delivered to the owning agent's OpenCode session when there is one to
+/// deliver to (best-effort, fail-soft — [`deliver_to_owning_agent`]; the
+/// event log remains the parity source of truth). 409 on Done, 422 on
+/// inactive tickets and on an empty message.
+pub async fn update_prompt(
+    Params(reference): Params<String>,
+    Valid(input): Valid<UpdatePrompt>,
+) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    let ticket = TicketService::new()
+        .update_prompt(&reference, &input.message, actor)
         .await?;
     crate::application::delivery::deliver_to_owning_agent(&reference, &input.message).await;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))

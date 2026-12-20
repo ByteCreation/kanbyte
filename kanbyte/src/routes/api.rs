@@ -16,6 +16,11 @@
 //! globally), so UI pages still render.
 //!
 //! `/api/version` stays outside the auth group (framework demo route).
+//!
+//! Phase E-2 follow-up (adjudicated E2-FLAG-1): the update-prompt endpoint —
+//! the board-ui R3 Update control's dedicated parity endpoint (a prompt to
+//! the agent executing the ticket, distinct from the R4 review-prompt
+//! channel).
 
 use laravel::prelude::*;
 use serde_json::json;
@@ -61,6 +66,13 @@ pub fn routes(route: &mut Router) {
         // Review-link prompt channel (board-ui R4/F8).
         route
             .post("/tickets/{reference}/review-prompt", tickets::review_prompt)
+            .middleware(require_scope(Scope::TicketsWrite));
+        // Update control parity endpoint (board-ui R3/F3; adjudicated
+        // E2-FLAG-1 — a dedicated endpoint, not a review-prompt reuse: the
+        // event detail distinguishes an update instruction from a review
+        // request).
+        route
+            .post("/tickets/{reference}/update-prompt", tickets::update_prompt)
             .middleware(require_scope(Scope::TicketsWrite));
 
         // --- Pipeline triggers + green-light gate (task 5.1) --------------

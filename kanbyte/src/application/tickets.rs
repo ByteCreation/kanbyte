@@ -145,6 +145,34 @@ impl TicketService {
         Ok(ticket)
     }
 
+    /// The update-prompt channel (board-ui R3/F3; adjudicated E2-FLAG-1):
+    /// the prompt the Update control sends to the agent executing this
+    /// ticket (Tasks/Review/Test cards) — distinct from the review-prompt
+    /// channel (R4: a review/edit request to the OWNING agent); reusing
+    /// review-prompt would log a misleading detail for an update
+    /// instruction. The submitted text is logged as a `MessageInjected`
+    /// event with the update-specific detail on the ticket — the parity
+    /// surface both paths share (design decision 9).
+    ///
+    /// Same layering as [`review_prompt`](Self::review_prompt): this service
+    /// records the event ONLY; the handler adds the best-effort live
+    /// delivery above it (fail-soft — the event log remains the record).
+    /// Both paths (UI and API) hit this same method, so the parity invariant
+    /// holds.
+    pub async fn update_prompt(&self, reference: &str, message: &str, actor: Actor) -> laravel::Result<TicketView> {
+        let ticket = self.get(reference).await?;
+        self.require_actionable(&ticket)?;
+        self.events
+            .record(
+                reference,
+                EventKind::MessageInjected,
+                actor,
+                format!("update prompt to the executing agent: {message}"),
+            )
+            .await?;
+        Ok(ticket)
+    }
+
     /// The engine's actionable rule for ticket-resource mutations: Done
     /// refuses (409 — terminal), inactive refuses (422 — restore first).
     fn require_actionable(&self, ticket: &TicketView) -> laravel::Result<()> {

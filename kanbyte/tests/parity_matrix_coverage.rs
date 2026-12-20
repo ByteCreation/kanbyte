@@ -6,8 +6,6 @@
 //! - the matrix carries no phantom endpoints (every backtick-quoted
 //!   `METHOD /api/...` token is a real route),
 //! - every board-ui control family (R1–R7 + the F9 stall badge) is mapped,
-//!   and the one control without a parity endpoint yet is FLAGGED, not
-//!   hidden (E2-FLAG-1: the board-ui R3 Update control),
 //! - the documented route tally matches the parsed routes.
 //!
 //! No regex dependency: the route file is parsed line-wise (its routes are
@@ -133,13 +131,12 @@ fn every_board_ui_control_is_mapped() {
             "the parity matrix does not map the {control} control"
         );
     }
-    // The one control without a parity endpoint yet is FLAGGED, not hidden
-    // (E2-FLAG-1: the board-ui R3 Update control — see the matrix's flagged
-    // row and the Phase E-2 report).
-    assert!(
-        matrix.contains("E2-FLAG-1"),
-        "the parity matrix does not flag the unmapped Update control (E2-FLAG-1)"
-    );
+    // The E-2 flagged gap (E2-FLAG-1 — the board-ui R3 Update control had no
+    // parity endpoint) was adjudicated: the control now maps to its
+    // dedicated endpoint `POST /api/tickets/{reference}/update-prompt`. The
+    // control-marker and route checks above cover it; no open flag remains
+    // to document (the matrix's "Flagged gaps" section carries the resolved
+    // entry as a record).
 }
 
 #[test]

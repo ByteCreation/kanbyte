@@ -253,3 +253,67 @@ async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Appli
         "the resume produced different todo state on the two paths"
     );
 }
+
+/// The adjudicated E2-FLAG-1 follow-up — the update-prompt channel (the
+/// board-ui R3 Update control's dedicated endpoint) via both paths on
+/// equivalent state: identical resulting state + identical event-log shape,
+/// only the actor differing. The guard family lives in
+/// `tests/api_update_prompt.rs`; this pilot carries the contract-harness
+/// rules for the new endpoint.
+#[laravel::test]
+async fn the_update_prompt_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token("contract-agent", AGENT_TOKEN, &["tickets:write", "actor:kanbyte-agent"]).await;
+
+    // Equivalent state: one ticket per path.
+    app.post("/api/tickets")
+        .json(json!({ "title": "parity update prompt", "description": "the dual-path contract pilot" }))
+        .await
+        .assert_created();
+    app.post("/api/tickets")
+        .token(AGENT_TOKEN)
+        .json(json!({ "title": "parity update prompt", "description": "the dual-path contract pilot" }))
+        .await
+        .assert_created();
+
+    // THE UPDATE PROMPT via both channels — identical input.
+    app.post("/api/tickets/KB-1/update-prompt")
+        .json(json!({ "message": "wrap the migration in a transaction" }))
+        .await
+        .assert_ok();
+    app.post("/api/tickets/KB-2/update-prompt")
+        .token(AGENT_TOKEN)
+        .json(json!({ "message": "wrap the migration in a transaction" }))
+        .await
+        .assert_ok();
+
+    // Identical resulting state: the channel is event-only (the ticket
+    // contents are unchanged on both sides)...
+    let ui_chain = vec!["KB-1".to_string()];
+    let agent_chain = vec!["KB-2".to_string()];
+    assert_eq!(
+        parity::ticket_snapshots(&ui_chain).await,
+        parity::ticket_snapshots(&agent_chain).await,
+        "the update prompt produced different state on the two paths"
+    );
+
+    // ...and identical event-log shape, only the actor differing — with the
+    // update-specific detail pinned.
+    let all = EventLogService::new().all_events().await.unwrap();
+    let ui_events = parity::chain_events(&all, &ui_chain);
+    let agent_events = parity::chain_events(&all, &agent_chain);
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "KanByte agent");
+
+    let ui_frames = parity::frames(&ui_events);
+    let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["ticket_created", "message_injected"],
+        "the update prompt's event shape drifted from the pinned contract"
+    );
+    assert!(
+        ui_frames
+            .iter()
+            .any(|frame| frame.detail == "update prompt to the executing agent: wrap the migration in a transaction"),
+        "the update-specific event detail is missing from the pilot chain"
+    );
+}
