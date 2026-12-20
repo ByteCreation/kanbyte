@@ -35,6 +35,17 @@
 //!   never on gated stops), pause/resume, and message injection — every event
 //!   through the hub.
 //!
+//! Phase E-1a glue services (FLAG E1a — additive; each documented at its
+//! module): the HTTP endpoint surface the Phase D services left to the
+//! callers.
+//!
+//! - [`tickets`] — the ticket-resource surface (list/get/update/confirmed
+//!   soft delete/restore/board/review-prompt channel).
+//! - [`todos`] — the todo surface (list/status/pause/resume/send-message;
+//!   record-only todos refuse every action).
+//! - [`tokens`] — scoped-token issuance/revocation/listing + the scope model
+//!   the auth middleware checks (task 5.3; api-parity R4).
+//!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
 //! and blocking on async DB work inside a sync trait method is unsound on an
@@ -51,3 +62,6 @@ pub mod dependencies;
 pub mod event_log;
 pub mod pipeline;
 pub mod stage_prompts;
+pub mod tickets;
+pub mod todos;
+pub mod tokens;

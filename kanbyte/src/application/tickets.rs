@@ -1,0 +1,183 @@
+//! Ticket service (Phase E-1a): the application glue the ticket endpoints
+//! need beyond the pipeline engine — list/get, content update, confirmed
+//! soft delete/restore, the stage-grouped board, and the review-prompt
+//! channel (board-ui R4).
+//!
+//! FLAG E1a: additive application module. The pipeline engine owns chain
+//! mechanics (green light, triggers, outcomes); this service owns the
+//! ticket-resource surface around it. Every mutation here either goes
+//! through the Phase C repository (which records its event — soft delete /
+//! restore) or through the event hub directly (the review prompt).
+//!
+//! Guard rules (mirroring the engine's `require_actionable`):
+//!
+//! - **Done is terminal** (ticket-lifecycle R5): no action is accepted —
+//!   409 on update/delete/review-prompt. Data stays queryable (list/get/
+//!   history always work).
+//! - **Inactive (soft-deleted)**: restore before acting — 422.
+//! - **Closed** tickets remain content-editable: closure is not terminality;
+//!   only Done and Inactive refuse actions.
+
+use crate::application::event_log::EventLogService;
+use crate::domain::{Actor, EventKind, Stage, Ticket as TicketTrait};
+use crate::infra::sqlite::tickets::{TicketContentUpdate, TicketRepository, TicketView};
+
+/// The ticket service: the ticket-resource endpoint surface (list/get/
+/// update/delete/restore/board/review-prompt).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TicketService {
+    tickets: TicketRepository,
+    events: EventLogService,
+}
+
+impl TicketService {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every ticket, oldest first — inactive tickets included (soft-deleted
+    /// data stays fully queryable; the board filters them out).
+    pub async fn list(&self) -> laravel::Result<Vec<TicketView>> {
+        self.tickets.all().await
+    }
+
+    /// One ticket by its stable reference, or 404.
+    pub async fn get(&self, reference: &str) -> laravel::Result<TicketView> {
+        self.tickets
+            .find_by_reference(reference)
+            .await?
+            .ok_or_else(|| laravel::abort_with(404, format!("ticket {reference} does not exist")))
+    }
+
+    /// Content update (title/description/tags — at least one field required).
+    /// Refused on Done (409, terminal) and inactive (422, restore first).
+    pub async fn update(&self, reference: &str, content: TicketContentUpdate) -> laravel::Result<TicketView> {
+        let ticket = self.get(reference).await?;
+        self.require_actionable(&ticket)?;
+        if content.title.is_none() && content.description.is_none() && content.tags.is_none() {
+            return Err(laravel::abort_with(
+                422,
+                format!("updating {reference} requires at least one of title/description/tags"),
+            ));
+        }
+        self.tickets.update_content(reference, &content).await
+    }
+
+    /// Confirmed soft delete (ticket-lifecycle R4): the endpoint IS the
+    /// confirmed action — the UI confirmation popup (Phase F) is client-side;
+    /// dismissing it simply never calls this endpoint (no call, no event —
+    /// the "unconfirmed delete is refused" scenario). Sets status `Inactive`
+    /// and logs `TicketSoftDeleted` (the repository does both in one
+    /// transaction). Idempotent: an already-inactive ticket returns as-is
+    /// without a second event. Refused on Done (409 — terminal).
+    pub async fn soft_delete(&self, reference: &str, actor: Actor) -> laravel::Result<TicketView> {
+        let ticket = self.get(reference).await?;
+        if ticket.is_terminal() {
+            return Err(laravel::abort_with(
+                409,
+                format!("ticket {reference} is Done — Done is terminal, no further action is accepted"),
+            ));
+        }
+        if ticket.is_inactive() {
+            return Ok(ticket);
+        }
+        self.tickets.soft_delete(reference, actor).await
+    }
+
+    /// Restore an inactive ticket (ticket-lifecycle R4): back to active
+    /// (`Pending` — the lifecycle's re-entry state), logged as
+    /// `TicketRestored` (repository, one transaction). Refused on any
+    /// non-inactive ticket (409).
+    pub async fn restore(&self, reference: &str, actor: Actor) -> laravel::Result<TicketView> {
+        let ticket = self.get(reference).await?;
+        if !ticket.is_inactive() {
+            return Err(laravel::abort_with(
+                409,
+                format!("only an inactive ticket restores; {reference} is {:?}", ticket.status),
+            ));
+        }
+        self.tickets.restore(reference, actor).await
+    }
+
+    /// The board view (board-ui R1): tickets grouped by current stage, in
+    /// pipeline order, inactive tickets excluded, optional exact tag filter.
+    /// Returns the flat, ordered ticket list — the board handler groups it
+    /// into stage columns.
+    pub async fn board(&self, tag: Option<&str>) -> laravel::Result<Vec<TicketView>> {
+        let mut tickets: Vec<TicketView> = self
+            .tickets
+            .all()
+            .await?
+            .into_iter()
+            .filter(|ticket| !ticket.is_inactive())
+            .filter(|ticket| tag.is_none_or(|tag| ticket.tags().iter().any(|existing| existing == tag)))
+            .collect();
+        tickets.sort_by_key(|ticket| (stage_rank(ticket.stage), ticket.db_id));
+        Ok(tickets)
+    }
+
+    /// The review-prompt channel (board-ui R4/F8): a central prompt to the
+    /// owning KanByte agent to review and edit the ticket. The submitted
+    /// text is logged as a `MessageInjected` event on the ticket — the
+    /// parity surface both paths share (design decision 9).
+    ///
+    /// FLAG E1a (documented decision): live OpenCode session delivery is NOT
+    /// wired at this layer in E-1a — the HTTP boundary has no container
+    /// registration for the session driver (out of this part's file
+    /// boundaries), and handlers must not construct infra adapters
+    /// (decision 13). The event log is the ticket's source of truth
+    /// (history-and-event-log); the owning agent reads its prompts from the
+    /// ticket history, and the run-level delivery path
+    /// ([`AgentSupervisorService::inject_message`](crate::application::agent_supervisor::AgentSupervisorService::inject_message))
+    /// remains the service-level capability. Both paths (UI and API) hit
+    /// this same method, so the parity invariant holds.
+    pub async fn review_prompt(&self, reference: &str, message: &str, actor: Actor) -> laravel::Result<TicketView> {
+        let ticket = self.get(reference).await?;
+        self.require_actionable(&ticket)?;
+        self.events
+            .record(
+                reference,
+                EventKind::MessageInjected,
+                actor,
+                format!("review prompt to the owning KanByte agent: {message}"),
+            )
+            .await?;
+        Ok(ticket)
+    }
+
+    /// The engine's actionable rule for ticket-resource mutations: Done
+    /// refuses (409 — terminal), inactive refuses (422 — restore first).
+    fn require_actionable(&self, ticket: &TicketView) -> laravel::Result<()> {
+        if ticket.is_terminal() {
+            return Err(laravel::abort_with(
+                409,
+                format!(
+                    "ticket {} is Done — Done is terminal, no further action is accepted",
+                    ticket.reference()
+                ),
+            ));
+        }
+        if ticket.is_inactive() {
+            return Err(laravel::abort_with(
+                422,
+                format!(
+                    "ticket {} is inactive (soft-deleted); restore it before acting on it",
+                    ticket.reference()
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Pipeline order for board grouping (board-ui R1 columns).
+fn stage_rank(stage: Stage) -> u8 {
+    match stage {
+        Stage::Brief => 0,
+        Stage::Spec => 1,
+        Stage::Tasks => 2,
+        Stage::Review => 3,
+        Stage::Test => 4,
+        Stage::Done => 5,
+    }
+}

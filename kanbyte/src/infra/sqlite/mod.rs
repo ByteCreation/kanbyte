@@ -26,6 +26,7 @@
 //! artifact versions are append-only (`artifacts.rs`). The `delete` methods
 //! the `#[model]` macro generates are never called by any repository.
 
+pub mod agent_tokens;
 pub mod artifacts;
 pub mod chain;
 pub mod dependencies;

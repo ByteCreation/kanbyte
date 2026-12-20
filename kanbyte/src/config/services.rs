@@ -19,6 +19,20 @@ pub struct OpenCode {
     pub timeout: ExactDuration,
 }
 
+/// Scoped-token auth bootstrap (Phase E-1a; task 5.3; gap G5 — single user,
+/// no login). FLAG E1a: additive config section for the seed token ONLY.
+#[derive(Debug, Clone, Section)]
+pub struct KanbyteAuth {
+    /// The seeded bootstrap token (api-parity R4; reviewer N2: sourced from
+    /// env or gitignored config ONLY, never committed; `.env.example` and
+    /// tests carry fake placeholders only). When set, a request bearing this
+    /// exact value authenticates with full scope as the Overseer-Agent
+    /// channel; clearing the env var revokes it (it is not stored in the
+    /// database, so API revocation does not apply to it).
+    #[env("KANBYTE_SEED_TOKEN")]
+    pub seed_token: Option<String>,
+}
+
 /// herdr tab lifecycle (stub-first adapter per gap G3).
 #[derive(Debug, Clone, Section)]
 pub struct Herdr {

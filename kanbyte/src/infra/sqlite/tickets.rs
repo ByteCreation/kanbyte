@@ -77,6 +77,15 @@ pub struct NewTicket {
     pub tags: Vec<String>,
 }
 
+/// Input for [`TicketRepository::update_content`]: only `Some` fields are
+/// written (the `None` fields keep their stored values).
+#[derive(Clone, Debug, Default)]
+pub struct TicketContentUpdate {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub tags: Option<Vec<String>>,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TicketRepository;
 
@@ -128,6 +137,32 @@ impl TicketRepository {
             .await?;
         update!(row {
             status: mapping::status_to_db(status)
+        })
+        .await?;
+        Ok(from_model(&row))
+    }
+
+    /// Content update (title/description/tags) — the additive path the Phase
+    /// E ticket `update` endpoint needs (FLAG E1a: one additive method on the
+    /// Phase C repository; no existing behavior changes). Only `Some` fields
+    /// are written; the idempotency and terminal/inactive guards are the
+    /// application service's concern (as with `set_status`).
+    pub async fn update_content(&self, reference: &str, content: &TicketContentUpdate) -> laravel::Result<TicketView> {
+        let mut row = TicketModel::query()
+            .filter(TicketModel::reference.eq(reference))
+            .first_or_fail()
+            .await?;
+        let title = content.title.clone().unwrap_or_else(|| row.title.clone());
+        let description = content.description.clone().unwrap_or_else(|| row.description.clone());
+        let tags = content
+            .tags
+            .clone()
+            .map(laravel::db::Json)
+            .unwrap_or_else(|| row.tags.clone());
+        update!(row {
+            title,
+            description,
+            tags
         })
         .await?;
         Ok(from_model(&row))

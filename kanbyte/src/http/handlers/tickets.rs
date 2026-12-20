@@ -1,0 +1,125 @@
+//! Ticket resource handlers (Phase E-1a; task 5.1): create/list/get/update/
+//! soft-delete/restore + the review-prompt channel (board-ui R4). Chain
+//! triggers and the green light live in [`pipeline`](super::pipeline).
+//!
+//! Every mutation resolves the request's actor channel through the auth
+//! middleware (no token ⇒ HumanUi; valid scoped token ⇒ its agent channel)
+//! and passes it to the application service — the parity invariant: the UI
+//! path and the agent API path are the same route, the same handler, the
+//! same service; only the actor differs.
+
+use laravel::http::Created;
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::application::tickets::TicketService;
+use crate::http::handlers::serializers::ticket_json;
+use crate::http::middleware::authenticated_actor;
+use crate::infra::sqlite::tickets::TicketContentUpdate;
+
+/// Ticket creation input (ticket-lifecycle R1). The unique reference is
+/// minted by the persistence layer, never supplied; tags are agent-generated.
+#[laravel::input]
+#[validate(anyone)]
+pub struct NewTicket {
+    #[validate(required, max_length(255))]
+    pub title: String,
+    #[validate(required)]
+    pub description: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// Ticket content update input: every field optional, at least one required
+/// (the service refuses an empty update).
+#[laravel::input]
+#[validate(anyone)]
+pub struct UpdateTicket {
+    #[validate(max_length(255))]
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub tags: Option<Vec<String>>,
+}
+
+/// Review-prompt channel input (board-ui R4): the text submitted through
+/// the Review link to the owning KanByte agent.
+#[laravel::input]
+#[validate(anyone)]
+pub struct ReviewPrompt {
+    #[validate(required)]
+    pub message: String,
+}
+
+/// `GET /api/tickets` — every ticket (inactive included; the board filters).
+pub async fn index() -> laravel::Result<Json<Value>> {
+    let tickets = TicketService::new().list().await?;
+    Ok(Json(json!({
+        "tickets": tickets.iter().map(ticket_json).collect::<Vec<_>>(),
+    })))
+}
+
+/// `GET /api/tickets/{reference}` — one ticket (404 when unknown).
+pub async fn show(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
+    let ticket = TicketService::new().get(&reference).await?;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `POST /api/tickets` — creates the opening Brief ticket through the
+/// pipeline engine (the chain root; ticket-lifecycle R1).
+pub async fn store(Valid(input): Valid<NewTicket>) -> laravel::Result<Created<Value>> {
+    let actor = authenticated_actor()?;
+    let ticket = crate::application::pipeline::PipelineEngine::new()
+        .create_brief(&input.title, &input.description, input.tags, actor)
+        .await?;
+    Ok(Created(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `PATCH /api/tickets/{reference}` — content update (title/description/
+/// tags); refused on Done (409) and inactive (422) tickets.
+pub async fn update(
+    Params(reference): Params<String>,
+    Valid(input): Valid<UpdateTicket>,
+) -> laravel::Result<Json<Value>> {
+    let content = TicketContentUpdate {
+        title: input.title,
+        description: input.description,
+        tags: input.tags,
+    };
+    let ticket = TicketService::new().update(&reference, content).await?;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `DELETE /api/tickets/{reference}` — the CONFIRMED soft delete (ticket-
+/// lifecycle R4): the endpoint takes the confirmed action; the UI confirm
+/// popup (Phase F) is client-side — dismissing it never calls this endpoint
+/// (no call, no event). Sets status `inactive` + logs the event; never
+/// hard-deletes. Idempotent on an already-inactive ticket; 409 on Done.
+pub async fn destroy(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    let ticket = TicketService::new().soft_delete(&reference, actor).await?;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `POST /api/tickets/{reference}/restore` — returns an inactive ticket to
+/// active (409 unless inactive; logged as a restore event).
+pub async fn restore(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    let ticket = TicketService::new().restore(&reference, actor).await?;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `POST /api/tickets/{reference}/review-prompt` — the review-link channel
+/// (board-ui R4/F8): a central prompt to the owning KanByte agent to review
+/// and edit the ticket; the submitted text is logged as an event (the flag
+/// on [`TicketService::review_prompt`](crate::application::tickets::TicketService::review_prompt)
+/// documents the E-1a delivery boundary).
+pub async fn review_prompt(
+    Params(reference): Params<String>,
+    Valid(input): Valid<ReviewPrompt>,
+) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    let ticket = TicketService::new()
+        .review_prompt(&reference, &input.message, actor)
+        .await?;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
