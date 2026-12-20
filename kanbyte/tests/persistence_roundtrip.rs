@@ -313,11 +313,12 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         EventKind::StallDetected,
         EventKind::StallRecoveryAttempted,
         EventKind::ThinkingFallbackRecorded,
+        EventKind::StageActionRefused,
     ];
     assert_eq!(
         kinds.len(),
-        20,
-        "history-and-event-log R1 (18 recorded kinds) plus the ticket-lifecycle R4 soft-delete/restore kinds"
+        21,
+        "history-and-event-log R1 (18 recorded kinds) plus the ticket-lifecycle R4 soft-delete/restore kinds and the pipeline-orchestration R2 refusal kind (FLAG D2)"
     );
 
     for kind in kinds {
@@ -325,8 +326,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
     }
 
     let all = events.all_events().await.unwrap();
-    assert_eq!(all.len(), 20);
-    assert_eq!(events.count().await.unwrap(), 20);
+    assert_eq!(all.len(), 21);
+    assert_eq!(events.count().await.unwrap(), 21);
 
     // seq is the global append order: strictly increasing from 1.
     for (index, stored) in all.iter().enumerate() {
@@ -349,7 +350,7 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         .await
         .unwrap();
     let for_kb_1 = events.events_for("KB-1").await.unwrap();
-    assert_eq!(for_kb_1.len(), 20);
+    assert_eq!(for_kb_1.len(), 21);
     assert!(for_kb_1.windows(2).all(|pair| pair[0].seq < pair[1].seq));
 }
 

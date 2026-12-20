@@ -11,6 +11,13 @@
 //! - [`dependencies`] — fail-closed dependency gating resolver (task 4.4).
 //! - [`stage_prompts`] — DB-stored versioned stage prompts (task 4.6).
 //!
+//! Phase D-part-2 service:
+//!
+//! - [`pipeline`] — the pipeline engine (task 4.2): chain generation/closure,
+//!   the green-light gate, rework cycles with finding lineage, ungated
+//!   auto-advance, the in-progress marking rule, the Done terminal, and
+//!   restart via Brief — every entry point taking an actor channel.
+//!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
 //! and blocking on async DB work inside a sync trait method is unsound on an
@@ -23,4 +30,5 @@
 pub mod artifacts;
 pub mod dependencies;
 pub mod event_log;
+pub mod pipeline;
 pub mod stage_prompts;

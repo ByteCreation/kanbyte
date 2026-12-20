@@ -72,6 +72,9 @@ fn every_kind_individually() -> Vec<EventKind> {
         EventKind::StallDetected,
         EventKind::StallRecoveryAttempted,
         EventKind::ThinkingFallbackRecorded,
+        // FLAG D2 (beyond R1, like the soft-delete/restore kinds): the
+        // pipeline-orchestration R2 green-light gate refusal event.
+        EventKind::StageActionRefused,
     ];
     for stage in [
         Stage::Brief,

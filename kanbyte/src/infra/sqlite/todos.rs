@@ -23,6 +23,9 @@ pub struct TodoView {
     pub status: domain::TodoStatus,
     pub assigned_agent: Option<String>,
     pub artifact_id: i64,
+    /// Rework lineage (artifacts-and-todos R7): the finding todo id this todo
+    /// traces back to, when it was created on a rework ticket.
+    pub lineage_todo_id: Option<String>,
 }
 
 impl domain::Todo for TodoView {
@@ -54,6 +57,7 @@ fn from_model(row: &TodoModel) -> TodoView {
         status: mapping::todo_status_from_db(row.status),
         assigned_agent: row.assigned_agent.clone(),
         artifact_id: row.artifact_id,
+        lineage_todo_id: row.lineage_todo_id.clone(),
     }
 }
 
@@ -64,11 +68,27 @@ impl TodoRepository {
     /// Creates a todo on an artifact, minting its never-reused `todo-{n}` id
     /// inside a transaction.
     pub async fn create(&self, artifact_db_id: i64) -> laravel::Result<TodoView> {
+        self.create_with_lineage(artifact_db_id, None).await
+    }
+
+    /// Creates a todo with optional rework lineage (artifacts-and-todos R7):
+    /// `lineage_todo_id` points at the finding todo (record-only review gap /
+    /// failed test) that caused this todo's rework ticket to exist. Lineage is
+    /// a plain pointer — NOT a dependency edge: it carries no gating
+    /// semantics, so a record-only finding (which can never complete) never
+    /// deadlocks the rework todo, and cross-ticket lineage (finding on the
+    /// source ticket, todo on the new rework ticket) is expressible.
+    pub async fn create_with_lineage(
+        &self,
+        artifact_db_id: i64,
+        lineage_todo_id: Option<&str>,
+    ) -> laravel::Result<TodoView> {
         db::transaction(async |_| {
             let next = TodoModel::query().max(TodoModel::id).await?.unwrap_or(0) + 1;
             let row = create!(TodoModel {
                 todo_id: format!("todo-{next}"),
                 artifact_id: artifact_db_id,
+                lineage_todo_id: lineage_todo_id.map(str::to_string),
             })
             .await?;
             Ok(from_model(&row))

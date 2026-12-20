@@ -46,6 +46,9 @@ impl Actor {
 /// `StallRecoveryAttempted`. `ThinkingFallbackRecorded` covers the fallback
 /// event agent-integration R2 requires. `TicketSoftDeleted` and `TicketRestored`
 /// are beyond R1: they satisfy ticket-lifecycle R4 (both transitions logged).
+/// `StageActionRefused` is also beyond R1: it satisfies the pipeline-
+/// orchestration R2 green-light gate (a refused spec generation logs a
+/// refusal event) and the engine's auto-advance precondition refusals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     TicketCreated,
@@ -70,6 +73,13 @@ pub enum EventKind {
     StallDetected,
     StallRecoveryAttempted,
     ThinkingFallbackRecorded,
+    /// Stage-action refusal (pipeline-orchestration R2; FLAG D2) — logged
+    /// when an engine entry point refuses a stage action: spec generation
+    /// attempted without the human green light (the spec-required refusal
+    /// event), or an auto-advance attempt whose completion precondition is
+    /// not met. Beyond history-and-event-log R1 like `TicketSoftDeleted`: a
+    /// refusal audits an attempted trigger; it is not a state change.
+    StageActionRefused,
 }
 
 /// An appended event. Private fields with read-only accessors: once appended,
@@ -411,6 +421,36 @@ mod tests {
                 .map(|event| event.kind())
                 .collect::<Vec<_>>(),
             [EventKind::TicketSoftDeleted, EventKind::TicketRestored]
+        );
+    }
+
+    #[test]
+    fn stage_action_refusal_is_a_distinct_recordable_event() {
+        // FLAG D2: pipeline-orchestration R2 requires a refusal event when
+        // spec generation is attempted without the human green light. The
+        // refusal is distinct from every state-change event and carries the
+        // actor channel of the refused attempt.
+        assert_ne!(EventKind::StageActionRefused, EventKind::TicketClosed);
+        assert_ne!(EventKind::StageActionRefused, EventKind::StageTriggered(Stage::Spec));
+        assert_ne!(EventKind::StageActionRefused, EventKind::HumanGreenLight);
+
+        let mut log = InMemoryEventLog::new();
+        let refused = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::StageActionRefused,
+            Actor::HumanUi,
+            "create spec refused: brief not green-lit",
+        ));
+
+        assert_eq!(refused.kind(), EventKind::StageActionRefused);
+        assert_eq!(refused.actor(), Actor::HumanUi);
+        assert_eq!(refused.detail(), "create spec refused: brief not green-lit");
+        assert_eq!(
+            log.events_for("KB-1")
+                .iter()
+                .map(|event| event.kind())
+                .collect::<Vec<_>>(),
+            [EventKind::StageActionRefused]
         );
     }
 

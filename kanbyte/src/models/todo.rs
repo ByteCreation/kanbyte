@@ -25,6 +25,12 @@ pub struct Todo {
     pub status: TodoStatus,
     pub assigned_agent: Option<String>,
     pub artifact_id: i64,
+    /// Rework lineage (artifacts-and-todos R7; FLAG — additive column from
+    /// migration `2026_12_20_120011`): the never-reused id of the record-only
+    /// finding todo (review gap / failed test) that caused this todo's rework
+    /// ticket to exist. `None` for todos carrying no rework lineage. Keyed on
+    /// the `todo_id` string, never the row id (todos are never hard-deleted).
+    pub lineage_todo_id: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
