@@ -74,7 +74,7 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `POST /api/tokens` | tokens:admin | agent-API-only — credential issuance (value shown once; bootstrap: seed token or HumanUi) |
 | `DELETE /api/tokens/{id}` | tokens:admin | agent-API-only — credential revocation (idempotent; revoked ⇒ 401) |
 | `GET /api/tickets` | tickets:read | UI board/card reads + agent listing (dual) |
-| `POST /api/tickets` | tickets:write | Overseer/agent ticket creation (ticket-lifecycle R1) — no board-ui control; the board renders created Briefs |
+| `POST /api/tickets` | tickets:write | Overseer/agent ticket creation + the board's **New Brief** affordance (Phase F-1; ticket-lifecycle R1 gives the Web UI creation rights for the opening Brief) — the board renders created Briefs. Minimal form (title + description); tags stay agent-generated (R3); F-2 may extend it |
 | `GET /api/tickets/{reference}` | tickets:read | card anatomy (board-ui R2) + Done-card database reference (R7) + agent reads (dual) |
 | `PATCH /api/tickets/{reference}` | tickets:write | agent-API-only — ticket content maintenance (ticket-lifecycle R1 fields; no board-ui control) |
 | `DELETE /api/tickets/{reference}` | tickets:write | Red X confirmed delete (board-ui R3 / F3) |

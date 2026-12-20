@@ -1,0 +1,117 @@
+//! Board page handler (Phase F-1; task 6.1; board-ui R1/R2/R7 display layer):
+//! renders the Inertia `Board` page — the six stage columns, the tag-filter
+//! vocabulary, and the per-ticket artifact/dependency data the card anatomy
+//! reads.
+//!
+//! Thin client (design decision 9): every prop is assembled through the SAME
+//! application services the API parity endpoints use — the stage-grouped
+//! board via the shared [`board_columns`] (the one assembly `GET /api/board`
+//! renders too), the todos via [`TodoService::list`] (the data
+//! `GET /api/todos` serves), the dependency edges via the application
+//! [`DependencyResolver`] — so the page and the API can never drift apart.
+//! No board logic is duplicated here, and the page carries no UI-only state:
+//! the tag filter is the `?tag=` query param (the same filter surface as
+//! `GET /api/board?tag=`), and mutations (F-2's controls) will call the
+//! parity endpoints directly.
+//!
+//! Decision 13: handler → application services only; props are JSON (the UI
+//! never imports backend types).
+
+use std::collections::BTreeMap;
+
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::application::dependencies::DependencyResolver;
+use crate::application::tickets::TicketService;
+use crate::application::todos::TodoService;
+use crate::domain::{DependencyTarget, TodoId};
+use crate::http::handlers::board::BoardFilters;
+use crate::http::handlers::serializers::{board_columns, todo_json};
+
+/// `GET /[?tag=…]` — the Board page. Props:
+///
+/// - `board` — the stage columns (identical shape to `GET /api/board`),
+/// - `tags` — the full agent-generated tag vocabulary (unfiltered: a tag
+///   filter hides cards, but the filter chips keep listing every tag),
+/// - `activeTag` — the currently applied `?tag=` filter (null when none),
+/// - `todos` — each ticket's artifact rows (`todo-{n}` items with their
+///   status and assigned agent), keyed by ticket reference,
+/// - `dependencies` — the dependency edges gating each ticket's todos
+///   (todo→todo and todo→ticket), keyed by ticket reference; absent for
+///   tickets without edges.
+pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> {
+    let service = TicketService::new();
+
+    // The vocabulary comes from the UNFILTERED active list (inactive tickets
+    // are excluded everywhere — the board service filters them).
+    let all = service.board(None).await?;
+    let mut tags: Vec<String> = all.iter().flat_map(|ticket| ticket.tags.iter().cloned()).collect();
+    tags.sort();
+    tags.dedup();
+
+    // The displayed board reuses the API's assembly (one board logic — the
+    // shared `board_columns` groups the service's ordered ticket list into
+    // the six stage columns, empty columns included; the API handler wraps
+    // the same list in its `{ board: … }` envelope).
+    let visible = match filters.tag.as_deref() {
+        None => all,
+        Some(tag) => service.board(Some(tag)).await?,
+    };
+    let board = board_columns(&visible);
+
+    // Artifact rows (board-ui R2): every todo with its owning ticket — the
+    // same resource `GET /api/todos` serves — grouped by ticket reference.
+    let todo_items = TodoService::new().list().await?;
+    let mut todos: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut todo_ids: BTreeMap<String, Vec<TodoId>> = BTreeMap::new();
+    for item in &todo_items {
+        if let Some(reference) = item.ticket_reference.as_deref() {
+            todos.entry(reference.to_string()).or_default().push(todo_json(item));
+            todo_ids
+                .entry(reference.to_string())
+                .or_default()
+                .push(item.todo.id.clone());
+        }
+    }
+
+    // The reference/dependencies element (board-ui R2): the ticket's own
+    // `KB-{n}` reference plus the dependency edges gating its todos. The
+    // schema carries dependencies at the todo level (todo→todo within a
+    // ticket, todo→ticket), so the element lists those edges — read through
+    // the application resolver (decision 13: handler → application service).
+    let resolver = DependencyResolver::new();
+    let mut dependencies: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for ticket in &visible {
+        let Some(ids) = todo_ids.get(&ticket.reference) else {
+            continue;
+        };
+        let mut edges = Vec::new();
+        for id in ids {
+            for target in resolver.prerequisites(id).await? {
+                edges.push(json!({
+                    "blocked": id.as_str(),
+                    "target": match target {
+                        DependencyTarget::Todo(prerequisite) => prerequisite.as_str().to_string(),
+                        DependencyTarget::Ticket(reference) => reference,
+                    },
+                }));
+            }
+        }
+        if !edges.is_empty() {
+            dependencies.insert(ticket.reference.clone(), edges);
+        }
+    }
+
+    Ok(inertia::render(
+        "Board",
+        props! {
+            board => board,
+            tags => tags,
+            activeTag => filters.tag,
+            todos => todos,
+            dependencies => dependencies,
+        },
+    ))
+}

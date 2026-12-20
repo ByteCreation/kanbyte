@@ -1,0 +1,100 @@
+import { Head, router } from '@inertiajs/react';
+import { useCallback, useEffect, useRef } from 'react';
+
+import { BoardColumn } from '../components/board/BoardColumn';
+import { NewBriefDialog } from '../components/board/NewBriefDialog';
+import { TagFilter } from '../components/board/TagFilter';
+import { useEventStream } from '../hooks/useEventStream';
+import type { BoardColumn as BoardColumnData, DependencyEdge, EventRow, TodoResource } from '../types/board';
+
+// The Board page (Phase F-1; task 6.1; board-ui R1): six stage columns
+// (Brief, Spec, Tasks, Review, Test, Done — overall.drawio order) + the
+// agent-generated tag filter.
+//
+// Live updates (F7; design decision 4): the page subscribes to the SSE event
+// stream; every event-log frame can move the board, so a frame schedules a
+// DEBOUNCED `router.reload()` — one reload per burst of events. The reload
+// keeps the server the source of truth (thin client — decision 9: no
+// client-side board assembly to drift from the API), preserves the current
+// URL (the `?tag=` filter survives the reload), `preserveState` keeps open
+// History dropdowns and forms alive, and `preserveScroll` keeps the board
+// position. Targeted state updates were rejected: they would duplicate the
+// server-side board assembly in the client.
+//
+// The tag filter is a query param applied server-side (TagFilter docs) —
+// the same exact-tag surface as `GET /api/board?tag=`.
+
+interface Props {
+    board: BoardColumnData[];
+    tags: string[];
+    activeTag: string | null;
+    todos: Record<string, TodoResource[]>;
+    dependencies: Record<string, DependencyEdge[]>;
+}
+
+/** Bursts of event frames collapse into one board reload. */
+const RELOAD_DEBOUNCE_MS = 250;
+
+export default function Board({ board, tags, activeTag, todos, dependencies }: Props) {
+    const reloadTimer = useRef<number | null>(null);
+
+    const handleEvent = useCallback((_event: EventRow) => {
+        if (reloadTimer.current !== null) {
+            window.clearTimeout(reloadTimer.current);
+        }
+        reloadTimer.current = window.setTimeout(() => {
+            reloadTimer.current = null;
+            // Inertia v3: reload preserves component state by default
+            // (ReloadOptions omits preserveState/preserveScroll) — open
+            // History dropdowns and forms survive the live reload.
+            router.reload();
+        }, RELOAD_DEBOUNCE_MS);
+    }, []);
+
+    const { connected } = useEventStream(handleEvent);
+
+    useEffect(
+        () => () => {
+            if (reloadTimer.current !== null) {
+                window.clearTimeout(reloadTimer.current);
+            }
+        },
+        [],
+    );
+
+    return (
+        <>
+            <Head title="KanByte Board" />
+
+            <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+                <header className="flex flex-wrap items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+                    <h1 className="text-lg font-semibold">KanByte</h1>
+
+                    <TagFilter tags={tags} activeTag={activeTag} />
+
+                    <div className="ml-auto flex items-center gap-3">
+                        {/* Live indicator (the SSE connection state) */}
+                        <span
+                            className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
+                            title={connected ? 'Live event stream connected' : 'Event stream reconnecting…'}
+                        >
+                            <span
+                                className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`}
+                                aria-hidden="true"
+                            />
+                            {connected ? 'Live' : 'Reconnecting…'}
+                        </span>
+
+                        <NewBriefDialog onCreated={() => router.reload()} />
+                    </div>
+                </header>
+
+                <main className="flex flex-1 items-start gap-4 overflow-x-auto p-6">
+                    {board.map((column) => (
+                        <BoardColumn key={column.stage} column={column} todos={todos} dependencies={dependencies} />
+                    ))}
+                </main>
+            </div>
+        </>
+    );
+}

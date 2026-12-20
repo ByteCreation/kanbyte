@@ -27,6 +27,42 @@ pub fn stage_str(stage: Stage) -> &'static str {
     }
 }
 
+/// The pipeline's board column order (board-ui R1; `overall.drawio`): the
+/// single source for the stage columns both the API board handler and the
+/// web Board page render — one assembly, no duplicated board logic
+/// (design decision 9: the UI is a thin client over the same data).
+const BOARD_ORDER: [Stage; 6] = [
+    Stage::Brief,
+    Stage::Spec,
+    Stage::Tasks,
+    Stage::Review,
+    Stage::Test,
+    Stage::Done,
+];
+
+/// The stage-grouped board columns (board-ui R1): one `{ stage, tickets }`
+/// entry per pipeline stage in board order (empty columns included, so the
+/// UI renders stable columns). Shared by `GET /api/board` (which wraps it in
+/// its `{ board: … }` response envelope) and the web Board page handler
+/// (whose `board` prop IS the column list) — one assembly, the two can never
+/// drift apart (design decision 9: the UI is a thin client over the same
+/// data).
+pub fn board_columns(tickets: &[TicketView]) -> Vec<Value> {
+    BOARD_ORDER
+        .into_iter()
+        .map(|stage| {
+            json!({
+                "stage": stage_str(stage),
+                "tickets": tickets
+                    .iter()
+                    .filter(|ticket| ticket.stage == stage)
+                    .map(ticket_json)
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
 pub fn ticket_status_str(status: TicketStatus) -> &'static str {
     match status {
         TicketStatus::Pending => "pending",

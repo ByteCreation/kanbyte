@@ -46,13 +46,13 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 
 ## 6. UI (Inertia React)
 
-- [ ] 6.1 Board view grouped by stage + tag filter
+- [x] 6.1 Board view grouped by stage + tag filter
 - [ ] 6.2 Card anatomy (title, tags, reference/dependencies, Review link, summary, History dropdown, avatar, artifact rows with agent icons)
 - [ ] 6.3 Controls: Create Spec, Create Tasks, Go, Update, Brief, Green Light (pending Brief cards), delete-with-confirmation popup
 - [ ] 6.4 Todo popup: pause (icon swap + resume) / send-message
 - [ ] 6.5 Done card: no controls, database id shown
-- [ ] 6.6 History dropdown: event timeline + database reference
-- [ ] 6.7 SSE live updates wired to event stream
+- [x] 6.6 History dropdown: event timeline + database reference
+- [x] 6.7 SSE live updates wired to event stream
 - [ ] 6.8 Review link prompt channel (central prompt to owning agent to review/edit the ticket)
 
 ## 7. Tests & docs

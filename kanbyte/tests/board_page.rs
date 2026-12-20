@@ -1,0 +1,161 @@
+//! Phase F-1 gate — the Board page (task 6.1; board-ui R1/R2/R7 display
+//! layer): `GET /` renders the Inertia `Board` page with the stage-grouped
+//! board props (the SAME assembly `GET /api/board` renders), the tag-filter
+//! vocabulary + `?tag=` filter, and the per-ticket artifact rows the card
+//! anatomy reads. The page is a thin client (decision 9): it carries display
+//! data only — no UI-only state.
+
+use laravel::Application;
+use laravel::testing::prelude::*;
+
+use app::domain::{Stage, Ticket as TicketTrait, TicketStatus};
+use app::infra::sqlite::artifacts::ArtifactRepository;
+use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
+use app::infra::sqlite::todos::TodoRepository;
+
+/// A ticket + an artifact + one todo on it (the repository mints the
+/// never-reused `todo-{n}` id) — the card's artifact-row fixture.
+async fn ticket_with_todo(title: &str, tags: Vec<String>) -> String {
+    let ticket = TicketRepository
+        .create(NewTicket {
+            title: title.to_string(),
+            description: format!("{title} description"),
+            stage: Stage::Tasks,
+            tags,
+        })
+        .await
+        .unwrap();
+    let artifact = ArtifactRepository
+        .create(ticket.reference(), Stage::Tasks)
+        .await
+        .unwrap();
+    TodoRepository.create(artifact.db_id).await.unwrap();
+    ticket.reference().to_string()
+}
+
+#[laravel::test]
+async fn the_board_page_renders_the_six_stage_columns(app: Application) {
+    // An empty board still renders every column (board-ui R1: stable
+    // columns — the board handler's empty-column contract).
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .has_count("board", 6)
+        .equals("board.0.stage", "brief")
+        .equals("board.1.stage", "spec")
+        .equals("board.2.stage", "tasks")
+        .equals("board.3.stage", "review")
+        .equals("board.4.stage", "test")
+        .equals("board.5.stage", "done")
+        .equals("activeTag", json!(null))
+        .has("tags")
+        .has("todos")
+        .has("dependencies");
+}
+
+#[laravel::test]
+async fn the_board_page_groups_tickets_and_carries_the_card_data(app: Application) {
+    // A chain spanning three stages (the API path — the page reads the same
+    // services the parity endpoints use).
+    app.post("/api/tickets")
+        .json(json!({ "title": "board work", "description": "d", "tags": ["alpha", "beta"] }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-1/green-light").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
+    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
+
+    // The card anatomy reads title/description/tags/reference/db_id off the
+    // board resource (board-ui R2; the Done-card database id, R7).
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .equals("board.0.tickets.0.reference", "KB-1")
+        .equals("board.0.tickets.0.title", "board work")
+        .equals("board.0.tickets.0.status", "closed")
+        .has("board.0.tickets.0.db_id")
+        .has("board.0.tickets.0.description")
+        .equals("board.0.tickets.0.tags", json!(["alpha", "beta"]))
+        .equals("board.1.tickets.0.reference", "KB-2")
+        .equals("board.2.tickets.0.reference", "KB-3")
+        .equals("board.2.tickets.0.status", "pending")
+        .equals("tags", json!(["alpha", "beta"]));
+}
+
+#[laravel::test]
+async fn the_tag_filter_narrows_the_board_but_keeps_the_full_vocabulary(app: Application) {
+    ticket_with_todo("auth work", vec!["auth".to_string()]).await;
+    ticket_with_todo("board work", vec!["board".to_string()]).await;
+
+    // The page's `?tag=` filter is the same exact-tag surface as
+    // `GET /api/board?tag=` (board-ui R1).
+    app.get("/?tag=auth")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .has_count("board.2.tickets", 1)
+        .equals("board.2.tickets.0.title", "auth work")
+        .equals("activeTag", "auth")
+        // The filter chips keep the FULL vocabulary: a filter hides cards,
+        // but every agent-generated tag stays selectable.
+        .equals("tags", json!(["auth", "board"]));
+}
+
+#[laravel::test]
+async fn the_board_page_carries_the_todo_rows_keyed_by_ticket(app: Application) {
+    let reference = ticket_with_todo("todo work", vec![]).await;
+
+    // The artifact rows (board-ui R2; artifacts-and-todos R4) are the
+    // `GET /api/todos` resource, grouped by owning ticket reference.
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .satisfies("todos", move |todos: serde_json::Value| {
+            todos
+                .get(&reference)
+                .and_then(|items| items.as_array())
+                .is_some_and(|items| {
+                    items.len() == 1
+                        && items[0]["id"] == json!("todo-1")
+                        && items[0]["status"] == json!("future")
+                        && items[0]["ticket_reference"] == json!(reference)
+                })
+        })
+        .satisfies("dependencies", |deps: serde_json::Value| deps.is_object());
+}
+
+#[laravel::test]
+async fn the_done_column_carries_the_database_id_for_the_display(app: Application) {
+    // ticket-lifecycle R6 / board-ui R7 display half: the Done card shows
+    // its database id (the control-suppression half is F-2).
+    let ticket = TicketRepository
+        .create(NewTicket {
+            title: "finished work".to_string(),
+            description: String::new(),
+            stage: Stage::Done,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+    TicketRepository
+        .set_status(ticket.reference(), TicketStatus::Done)
+        .await
+        .unwrap();
+    let db_id = ticket.db_id();
+
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .equals("board.5.tickets.0.reference", ticket.reference())
+        .equals("board.5.tickets.0.status", "done")
+        .satisfies("board.5.tickets.0.db_id", move |id: i64| id == db_id);
+}

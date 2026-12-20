@@ -1,6 +1,7 @@
 pub mod agent_runs;
 pub mod artifacts;
 pub mod board;
+pub mod board_page;
 pub mod events;
 pub mod history;
 pub mod pipeline;
@@ -9,4 +10,3 @@ pub mod serializers;
 pub mod tickets;
 pub mod todos;
 pub mod tokens;
-pub mod welcome;

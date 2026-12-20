@@ -7,40 +7,21 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::application::tickets::TicketService;
-use crate::domain::Stage;
-use crate::http::handlers::serializers::{stage_str, ticket_json};
+use crate::http::handlers::serializers::board_columns;
 
-/// Board query filters (board-ui R1): the optional exact tag filter.
+/// Board query filters (board-ui R1): the optional exact tag filter. Shared
+/// with the web Board page handler (Phase F-1) so the page's `?tag=` filter
+/// and the API's are the same query surface.
 #[laravel::query]
 pub struct BoardFilters {
-    tag: Option<String>,
+    pub tag: Option<String>,
 }
 
 /// `GET /api/board[?tag=…]` — `{ board: [ { stage, tickets }, … ] }`, one
 /// entry per pipeline stage in board order (empty columns included, so the
-/// UI renders stable columns).
+/// UI renders stable columns). The grouping lives in [`board_columns`],
+/// shared with the web Board page handler (one assembly — design decision 9).
 pub async fn index(Query(filters): Query<BoardFilters>) -> laravel::Result<Json<Value>> {
     let tickets = TicketService::new().board(filters.tag.as_deref()).await?;
-    const BOARD_ORDER: [Stage; 6] = [
-        Stage::Brief,
-        Stage::Spec,
-        Stage::Tasks,
-        Stage::Review,
-        Stage::Test,
-        Stage::Done,
-    ];
-    let board = BOARD_ORDER
-        .into_iter()
-        .map(|stage| {
-            json!({
-                "stage": stage_str(stage),
-                "tickets": tickets
-                    .iter()
-                    .filter(|ticket| ticket.stage == stage)
-                    .map(ticket_json)
-                    .collect::<Vec<_>>(),
-            })
-        })
-        .collect::<Vec<_>>();
-    Ok(Json(json!({ "board": board })))
+    Ok(Json(json!({ "board": board_columns(&tickets) })))
 }
