@@ -2,10 +2,9 @@
 //! the `tickets` table; [`TicketRepository`] is the async write/read path.
 //!
 //! Soft delete (ticket-lifecycle R4) is status-only — the row is never removed
-//! — and both `soft_delete` and `restore` record an event in the same
-//! transaction. The event kinds are provisional (`ticket_soft_deleted` /
-//! `ticket_restored`) until the domain adds dedicated `EventKind` variants
-//! (FLAG A, see [`crate::infra::sqlite::mapping`]).
+//! — and both `soft_delete` and `restore` record their event
+//! ([`domain::EventKind::TicketSoftDeleted`] /
+//! [`domain::EventKind::TicketRestored`]) in the same transaction.
 
 use laravel::db;
 use laravel::model::{create, update};
@@ -148,9 +147,9 @@ impl TicketRepository {
             })
             .await?;
             EventRepository
-                .record_raw(
+                .record(
                     reference,
-                    mapping::TICKET_SOFT_DELETED,
+                    domain::EventKind::TicketSoftDeleted,
                     actor,
                     format!("ticket {reference} soft-deleted"),
                 )
@@ -174,9 +173,9 @@ impl TicketRepository {
             })
             .await?;
             EventRepository
-                .record_raw(
+                .record(
                     reference,
-                    mapping::TICKET_RESTORED,
+                    domain::EventKind::TicketRestored,
                     actor,
                     format!("ticket {reference} restored"),
                 )

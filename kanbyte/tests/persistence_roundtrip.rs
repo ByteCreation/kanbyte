@@ -3,7 +3,8 @@
 //! Every repository write is read back through the domain traits: minted ids,
 //! append-only artifact versions, dependency gating, agent-run lifecycle
 //! (heartbeat / sign-off / error / thinking fallback / herdr tab), the full
-//! 18-kind event log, chain traversal with rework cycles, and the schema-only
+//! 20-kind event log (R1 categories plus the ticket-lifecycle R4 soft-delete /
+//! restore kinds), chain traversal with rework cycles, and the schema-only
 //! stage_prompts / agent_tokens tables (G7 additions; N2 — fake tokens only).
 
 use laravel::Application;
@@ -306,20 +307,26 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         EventKind::SubAgentRenamed,
         EventKind::ReviewerSignoffIteration,
         EventKind::TicketClosed,
+        EventKind::TicketSoftDeleted,
+        EventKind::TicketRestored,
         EventKind::ReworkTicketCreated,
         EventKind::StallDetected,
         EventKind::StallRecoveryAttempted,
         EventKind::ThinkingFallbackRecorded,
     ];
-    assert_eq!(kinds.len(), 18, "history-and-event-log R1 enumerates 18 kinds");
+    assert_eq!(
+        kinds.len(),
+        20,
+        "history-and-event-log R1 (18 recorded kinds) plus the ticket-lifecycle R4 soft-delete/restore kinds"
+    );
 
     for kind in kinds {
         events.record("KB-1", kind, Actor::Auto, "detail").await.unwrap();
     }
 
     let all = events.all_events().await.unwrap();
-    assert_eq!(all.len(), 18);
-    assert_eq!(events.count().await.unwrap(), 18);
+    assert_eq!(all.len(), 20);
+    assert_eq!(events.count().await.unwrap(), 20);
 
     // seq is the global append order: strictly increasing from 1.
     for (index, stored) in all.iter().enumerate() {
@@ -342,7 +349,7 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         .await
         .unwrap();
     let for_kb_1 = events.events_for("KB-1").await.unwrap();
-    assert_eq!(for_kb_1.len(), 18);
+    assert_eq!(for_kb_1.len(), 20);
     assert!(for_kb_1.windows(2).all(|pair| pair[0].seq < pair[1].seq));
 }
 

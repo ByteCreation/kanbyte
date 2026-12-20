@@ -8,14 +8,11 @@
 use crate::domain;
 use crate::models;
 
-/// Provisional event kinds for ticket soft-delete / restore.
-///
-/// FLAG A (Phase C): `domain::EventKind` has no dedicated variant for these two
-/// transitions, yet ticket-lifecycle R4 requires both to be logged as events.
-/// Until the domain adds `TicketSoftDeleted` / `TicketRestored`, the repository
-/// records them under these provisional kind strings. The `events.kind` column
-/// is TEXT, so adding the variants later is a mapping-only change (these exact
-/// strings become the canonical stored form).
+/// Canonical stored kind strings for the ticket soft-delete / restore events
+/// (ticket-lifecycle R4). These were provisional strings in phase C (FLAG A);
+/// `domain::EventKind` now carries [`domain::EventKind::TicketSoftDeleted`] and
+/// [`domain::EventKind::TicketRestored`], and the mapping functions below treat
+/// these exact strings as the canonical stored form.
 pub const TICKET_SOFT_DELETED: &str = "ticket_soft_deleted";
 pub const TICKET_RESTORED: &str = "ticket_restored";
 
@@ -195,6 +192,8 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
         domain::EventKind::SubAgentRenamed => ("sub_agent_renamed".to_string(), None),
         domain::EventKind::ReviewerSignoffIteration => ("reviewer_signoff_iteration".to_string(), None),
         domain::EventKind::TicketClosed => ("ticket_closed".to_string(), None),
+        domain::EventKind::TicketSoftDeleted => (TICKET_SOFT_DELETED.to_string(), None),
+        domain::EventKind::TicketRestored => (TICKET_RESTORED.to_string(), None),
         domain::EventKind::ReworkTicketCreated => ("rework_ticket_created".to_string(), None),
         domain::EventKind::StallDetected => ("stall_detected".to_string(), None),
         domain::EventKind::StallRecoveryAttempted => ("stall_recovery_attempted".to_string(), None),
@@ -203,7 +202,7 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
 }
 
 /// Parse a stored `(kind, stage)` pair back to an `EventKind`. Returns `None`
-/// for provisional kinds (soft-delete / restore, FLAG A) or unknown strings.
+/// for unknown strings.
 pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain::EventKind> {
     let parsed = match kind {
         "ticket_created" => domain::EventKind::TicketCreated,
@@ -223,6 +222,8 @@ pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain:
         "sub_agent_renamed" => domain::EventKind::SubAgentRenamed,
         "reviewer_signoff_iteration" => domain::EventKind::ReviewerSignoffIteration,
         "ticket_closed" => domain::EventKind::TicketClosed,
+        TICKET_SOFT_DELETED => domain::EventKind::TicketSoftDeleted,
+        TICKET_RESTORED => domain::EventKind::TicketRestored,
         "rework_ticket_created" => domain::EventKind::ReworkTicketCreated,
         "stall_detected" => domain::EventKind::StallDetected,
         "stall_recovery_attempted" => domain::EventKind::StallRecoveryAttempted,
@@ -253,10 +254,4 @@ fn stage_from_stored(stage: &str) -> Option<domain::Stage> {
         "done" => Some(domain::Stage::Done),
         _ => None,
     }
-}
-
-/// Whether a stored kind string is one of the provisional soft-delete / restore
-/// kinds (FLAG A). Used by tests and the history view to recognize them.
-pub fn is_provisional_kind(kind: &str) -> bool {
-    kind == TICKET_SOFT_DELETED || kind == TICKET_RESTORED
 }

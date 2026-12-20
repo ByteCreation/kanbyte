@@ -44,7 +44,8 @@ impl Actor {
 /// rework-ticket creation → `ReworkTicketCreated`; stall detection →
 /// `StallDetected`; stall-recovery attempt (nudge/retry/regenerate) →
 /// `StallRecoveryAttempted`. `ThinkingFallbackRecorded` covers the fallback
-/// event agent-integration R2 requires.
+/// event agent-integration R2 requires. `TicketSoftDeleted` and `TicketRestored`
+/// are beyond R1: they satisfy ticket-lifecycle R4 (both transitions logged).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     TicketCreated,
@@ -61,6 +62,10 @@ pub enum EventKind {
     SubAgentRenamed,
     ReviewerSignoffIteration,
     TicketClosed,
+    /// Ticket soft delete (ticket-lifecycle R4; FLAG A) — deletion is status-only.
+    TicketSoftDeleted,
+    /// Ticket restore (ticket-lifecycle R4; FLAG A) — an inactive ticket returns to active.
+    TicketRestored,
     ReworkTicketCreated,
     StallDetected,
     StallRecoveryAttempted,
@@ -81,6 +86,26 @@ pub struct Event {
 }
 
 impl Event {
+    /// Materialize an appended event from its caller-supplied fields (FLAG B).
+    ///
+    /// Contract: `seq` and `at` are the log-assigned global append order and
+    /// append timestamp — an [`EventLog`] implementation assigns them once, on
+    /// append, and never renumbers; the constructor performs no validation and
+    /// assigns nothing itself. This is the only way to build an `Event` outside
+    /// `src/domain/`, so a DB-backed log can return the domain type from its
+    /// append path while storage keeps its own row identity. Pure: no framework
+    /// or infrastructure types (design decision 13).
+    pub fn record(new: NewEvent, seq: u64, at: SystemTime) -> Event {
+        Event {
+            seq,
+            occurred_at: at,
+            ticket_reference: new.ticket_reference,
+            kind: new.kind,
+            actor: new.actor,
+            detail: new.detail,
+        }
+    }
+
     pub fn seq(&self) -> u64 {
         self.seq
     }
@@ -360,5 +385,51 @@ mod tests {
         assert_eq!(events[0].detail(), "todo-1 future -> in-progress");
         assert_eq!(events[1].detail(), "spec v2");
         assert_eq!(events[0].ticket_reference(), "KB-1");
+    }
+
+    #[test]
+    fn ticket_soft_delete_and_restore_are_distinct_recordable_events() {
+        // FLAG A: ticket-lifecycle R4 requires both transitions logged, and
+        // they are distinct events (a restore is not a soft delete).
+        assert_ne!(EventKind::TicketSoftDeleted, EventKind::TicketRestored);
+        assert_ne!(EventKind::TicketSoftDeleted, EventKind::TicketClosed);
+
+        let mut log = InMemoryEventLog::new();
+        let deleted = log.append(NewEvent::new("KB-1", EventKind::TicketSoftDeleted, Actor::HumanUi, ""));
+        let restored = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::TicketRestored,
+            Actor::OverseerAgent,
+            "",
+        ));
+
+        assert_eq!(deleted.kind(), EventKind::TicketSoftDeleted);
+        assert_eq!(restored.kind(), EventKind::TicketRestored);
+        assert_eq!(
+            log.events_for("KB-1")
+                .iter()
+                .map(|event| event.kind())
+                .collect::<Vec<_>>(),
+            [EventKind::TicketSoftDeleted, EventKind::TicketRestored]
+        );
+    }
+
+    #[test]
+    fn record_constructor_materializes_a_stored_event_with_log_assigned_fields() {
+        // FLAG B: the public constructor is the only Event builder outside
+        // src/domain/; seq/at come from the log, fields come from the NewEvent.
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let event = Event::record(
+            NewEvent::new("KB-7", EventKind::TicketSoftDeleted, Actor::Auto, "cleanup"),
+            42,
+            at,
+        );
+
+        assert_eq!(event.seq(), 42);
+        assert_eq!(event.occurred_at(), at);
+        assert_eq!(event.ticket_reference(), "KB-7");
+        assert_eq!(event.kind(), EventKind::TicketSoftDeleted);
+        assert_eq!(event.actor(), Actor::Auto);
+        assert_eq!(event.detail(), "cleanup");
     }
 }

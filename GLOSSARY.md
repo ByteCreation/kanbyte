@@ -77,3 +77,10 @@ Source of truth for terminology: `openspec/diagrams/*.drawio` (XML over PNG) and
 - **Module layers**: domain (traits) → application (services) → api → ui; infrastructure adapters (sqlite, opencode, herdr, sse) implement domain traits only — the dependency direction never inverts (design decision 13).
 - **Glossary discipline**: this file is updated in the same change that introduces or renames a term.
 - **Host portability**: the app runs in any Docker-capable environment; all host-specific values (ports, OpenCode endpoint, herdr path, timeouts, volume paths) come from env/config; no hardcoded workstation paths.
+
+## Application services (Phase D)
+
+- **Event hub**: the application `EventLogService` — the single emission path for every captured event: every state mutation records exactly one event through it, with its actor channel. The domain `EventLog` trait has no DB-backed impl (sync trait vs async repositories); the hub is the DB-backed path.
+- **Ticketless event**: an event that belongs to no single ticket (stage prompt version appends are system-scoped audits); stored with the empty ticket-reference sentinel, it never appears in any ticket's History timeline.
+- **Dependency resolver**: the application service that gates execution order: todo→todo edges within one ticket and todo/test→ticket edges; a todo is blocked until every prerequisite completes. Resolution is the domain trait's fail-closed rule over a live status snapshot — unknown statuses count as unsatisfied.
+- **Stage prompt seed**: the version-1 stage prompts extracted from the pinned `Flow.drawio` (lane N's KanByte Agent cell seeds stage N, HTML-stripped); seeding is idempotent, and prompt edits happen through the versioned store, never by editing the diagram.

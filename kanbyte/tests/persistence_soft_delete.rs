@@ -1,13 +1,13 @@
 //! Phase C gate C3 — soft-delete / restore round-trip tests.
 //!
 //! ticket-lifecycle R4: deletion is status-only (`Inactive`), a ticket is
-//! never hard-deleted, and both transitions are recorded as events. The event
-//! kinds are provisional until the domain adds dedicated `EventKind` variants
-//! (FLAG A, `crate::infra::sqlite::mapping`).
+//! never hard-deleted, and both transitions are recorded as events under the
+//! real `EventKind` variants `TicketSoftDeleted` / `TicketRestored` (FLAG A,
+//! resolved in phase D).
 
 use laravel::Application;
 
-use app::domain::{self, Actor, Ticket as TicketTrait};
+use app::domain::{self, Actor, EventKind, Ticket as TicketTrait};
 use app::infra::sqlite::events::EventRepository;
 use app::infra::sqlite::mapping::{TICKET_RESTORED, TICKET_SOFT_DELETED};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
@@ -48,6 +48,7 @@ async fn soft_delete_sets_inactive_and_records_an_event(_app: Application) {
     let recorded = events.events_for(ticket.reference()).await.unwrap();
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].kind, TICKET_SOFT_DELETED);
+    assert_eq!(recorded[0].event_kind(), Some(EventKind::TicketSoftDeleted));
     assert_eq!(recorded[0].actor_channel(), Some(Actor::HumanUi));
     assert_eq!(recorded[0].ticket_reference, ticket.reference());
 }
@@ -81,6 +82,8 @@ async fn restore_returns_an_inactive_ticket_to_active_and_records_an_event(_app:
     assert_eq!(recorded.len(), 2);
     assert_eq!(recorded[0].kind, TICKET_SOFT_DELETED);
     assert_eq!(recorded[1].kind, TICKET_RESTORED);
+    assert_eq!(recorded[0].event_kind(), Some(EventKind::TicketSoftDeleted));
+    assert_eq!(recorded[1].event_kind(), Some(EventKind::TicketRestored));
     assert!(recorded[1].seq > recorded[0].seq);
     assert_eq!(recorded[0].actor_channel(), Some(Actor::OverseerAgent));
     assert_eq!(recorded[1].actor_channel(), Some(Actor::HumanUi));

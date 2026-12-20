@@ -2,3 +2,25 @@
 //!
 //! Services orchestrate the domain traits defined in `crate::domain`,
 //! keeping business logic independent of the framework and of infra adapters.
+//!
+//! Phase D-part-1 services:
+//!
+//! - [`event_log`] — the event hub (task 4.1): every state mutation emits
+//!   through it, and no service writes events any other way.
+//! - [`artifacts`] — append-only artifact versioning (task 4.3).
+//! - [`dependencies`] — fail-closed dependency gating resolver (task 4.4).
+//! - [`stage_prompts`] — DB-stored versioned stage prompts (task 4.6).
+//!
+//! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
+//! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
+//! and blocking on async DB work inside a sync trait method is unsound on an
+//! async runtime. [`event_log::EventLogService`] is the DB-backed hub the other
+//! services emit through; the trait stays the pure contract for in-memory
+//! doubles (its Phase B tests are the contract), and the domain's public
+//! `Event::record` constructor (FLAG B) keeps a future DB-backed trait impl
+//! possible should one ever be needed.
+
+pub mod artifacts;
+pub mod dependencies;
+pub mod event_log;
+pub mod stage_prompts;

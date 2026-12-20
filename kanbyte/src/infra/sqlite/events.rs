@@ -1,12 +1,12 @@
 //! Event log persistence: append-only rows in the `events` table.
 //!
-//! FLAG B (Phase C): the domain `EventLog` trait cannot be implemented in this
-//! layer. `domain::Event` has private fields and no public constructor (its doc
-//! comment: "once appended, an event is never edited"), and `EventLog::append`
-//! must return an `Event` — so no type outside `src/domain/` can satisfy the
-//! trait. This module therefore records events through the domain-agnostic
-//! [`Event`] model and surfaces them as [`StoredEvent`]. Phase D's EventLog
-//! service can build on it once the domain exposes a constructor.
+//! Events are recorded through the domain-agnostic [`Event`] model and
+//! surfaced as [`StoredEvent`]. The domain `EventLog` trait is sync while this
+//! repository is async, so the trait has no DB-backed impl; the application
+//! [`EventLog`](crate::application::event_log::EventLogService) service wraps
+//! this repository and is the single emission path (design decision 13; the
+//! domain `Event::record` constructor exists for any future DB-backed trait
+//! impl — see FLAG B in `src/domain/event_log.rs`).
 
 use laravel::db;
 use laravel::model::create;
@@ -16,9 +16,8 @@ use crate::domain::{Actor, EventKind};
 use crate::infra::sqlite::mapping;
 use crate::models::Event;
 
-/// A persisted event row, surfaced without constructing a domain `Event`
-/// (see the module FLAG B). Mirrors the domain `Event` accessors with DB-native
-/// types plus parse helpers for the domain enums.
+/// A persisted event row, surfaced with DB-native types plus parse helpers for
+/// the domain enums. Mirrors the domain `Event` accessors.
 #[derive(Clone, Debug)]
 pub struct StoredEvent {
     pub db_id: i64,
@@ -26,8 +25,7 @@ pub struct StoredEvent {
     pub occurred_at: Timestamp,
     pub ticket_reference: String,
     /// Raw stored kind string; [`StoredEvent::event_kind`] parses the domain
-    /// variant when one exists (provisional soft-delete/restore kinds return
-    /// `None` — FLAG A).
+    /// variant when one exists (every recorded kind does since FLAG A).
     pub kind: String,
     pub stage: Option<String>,
     /// Raw stored actor channel string.
@@ -113,18 +111,6 @@ impl EventRepository {
             &detail.into(),
         )
         .await
-    }
-
-    /// Record a raw kind string — used for the provisional soft-delete / restore
-    /// kinds (FLAG A) until the domain adds dedicated `EventKind` variants.
-    pub async fn record_raw(
-        &self,
-        ticket_reference: &str,
-        kind: &str,
-        actor: Actor,
-        detail: impl Into<String>,
-    ) -> laravel::Result<StoredEvent> {
-        append(ticket_reference, kind, None, actor.as_str(), &detail.into()).await
     }
 
     /// One ticket's events in append order — the History dropdown timeline.
