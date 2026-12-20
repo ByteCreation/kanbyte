@@ -6,7 +6,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 
 - [x] 1.1 Commit `openspec/diagrams/` (pinned source of truth) and gitignore `.$*.drawio.bkp` backups (done in 7d03137)
 - [ ] 1.2 Scaffold Laravel Rust app (`laravel new app --rust`); pin exact crate versions in `Cargo.lock`; configure SQLite (WAL)
-- [ ] 1.3 Dockerfile + per-project compose with SQLite volume; network-only exposure, no login
+- [ ] 1.3 Dockerfile + per-project compose with SQLite volume; network-only exposure, no login; nginx config serving static Inertia assets + reverse proxy to the app binary (SSE proxied with buffering off) under supervisord
 - [ ] 1.4 Seed `GLOSSARY.md` with domain terms: KanByte agent, Overseer Agent, Ticket, unique reference, Stage, Brief/Spec/Tasks/Review/Test/Done, Artifact, Todo, Finding, AgentRun, Roster (BRIEF-REVIEWER … TEST-REVIEWER), Herdr Session, Event, Dependency, Green Light, Sign-off, Stall
 
 ## 2. Domain traits + trait tests (before any business logic)
