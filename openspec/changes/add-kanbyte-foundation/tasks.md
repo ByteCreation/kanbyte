@@ -18,7 +18,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [ ] 2.5 Trait `Dependency` (todo→todo, todo→ticket gating) + tests
 - [ ] 2.6 Trait `AgentRun` + `Roster` (owner, builder/reviewer naming, thinking fallback, herdr tab lifecycle) + tests
 - [ ] 2.7 Trait `EventLog` (append-only; actor channel; all capture categories) + tests
-- [ ] 2.8 Trait `Herdr` with stub adapter (archive/close tabs; no-op fallback) + tests
+- [ ] 2.8 Trait `Herdr` with stub adapter (archive/close tabs; no-op fallback) + adapter-swap test
 
 ## 3. Persistence
 
@@ -29,10 +29,10 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 ## 4. Services
 
 - [ ] 4.1 EventLog service (append from every state mutation; actor channel)
-- [ ] 4.2 Pipeline engine: chain generation/closure, rework cycles (review→tasks, test→tasks/done), green-light gate, idempotent transitions
+- [ ] 4.2 Pipeline engine: chain generation/closure, rework cycles (review→tasks, test→tasks/done), green-light gate, ungated auto-advance, gated stops never auto-recovered, idempotent transitions
 - [ ] 4.3 Artifact versioning service (append-only)
 - [ ] 4.4 Dependency gating resolver
-- [ ] 4.5 Agent integration service: OpenCode session adapter, roster spawn/naming/fallback, session rename, heartbeat writer, scheduled supervisor sweep (stall detection), pause/resume, message injection
+- [ ] 4.5 Agent integration service: OpenCode session adapter, roster spawn/naming/fallback, session rename, heartbeat writer, scheduled supervisor sweep (stall detection), automatic stall recovery (nudge → retry/regenerate carrying history), pause/resume, message injection
 - [ ] 4.6 Stage prompt store (DB, versioned; seeded from Flow.drawio)
 
 ## 5. API + parity
@@ -41,6 +41,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [ ] 5.2 Publish parity matrix (control → endpoint → pre-state → delta → events)
 - [ ] 5.3 Scoped agent tokens
 - [ ] 5.4 Dual-path contract tests (UI path vs API path → identical state + event shape, actor differs)
+- [ ] 5.5 Agent-facing MD docs: endpoints, conventions, scoped tokens, parity matrix (kept updated per change)
 
 ## 6. UI (Inertia React)
 
@@ -51,6 +52,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [ ] 6.5 Done card: no controls, database id shown
 - [ ] 6.6 History dropdown: event timeline + database reference
 - [ ] 6.7 SSE live updates wired to event stream
+- [ ] 6.8 Review link prompt channel (central prompt to owning agent to review/edit the ticket)
 
 ## 7. Tests & docs
 

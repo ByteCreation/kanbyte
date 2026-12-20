@@ -38,6 +38,15 @@ Brief cards SHALL offer Create Spec; Spec cards Create Tasks; Tasks/Review/Test 
 - **WHEN** Update is pressed with a prompt
 - **THEN** the prompt is sent to the executing agent and logged as an event
 
+### Requirement: Review link prompt channel
+
+The Review link on every card SHALL open a central prompt to the owning KanByte agent to review and edit the ticket.
+
+#### Scenario: Review prompt sent
+
+- **WHEN** the user submits text through the Review link
+- **THEN** the owning agent receives the prompt and the message is logged as an event
+
 ### Requirement: Todo pause/message popup
 
 The edit control on an in-progress todo SHALL open a popup offering pause or send-message; pause SHALL swap the row icon to a pause icon and pressing it again SHALL resume; send-message SHALL accept a typed prompt delivered to the agent executing the ticket.

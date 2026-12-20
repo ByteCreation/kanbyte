@@ -44,11 +44,11 @@ Greenfield project. The wireframes (`openspec/diagrams/overall.drawio`, `Flow.dr
 
 Greenfield — no migration. Deployment: Docker container per project with a SQLite volume; backup = volume snapshot; rollback = redeploy pinned image.
 
-## Open Questions
+## Resolved owner decisions
 
-- Failure/retry UX after a stalled or failed run (owner decision; reviewer R1 — not diagram-backed).
-- Does a test-fail rework skip Review (Flow's "Either: Tasks Ticket Generated, Test Ticket Closed" suggests yes)? Confirm.
-- Meaning of the per-card "Review" link under the summary (review findings view?).
-- herdr: in-scope dependency or external integration?
-- Thinking-level fallback: confirm DEFAULT/best-available behavior for the reviewer.
-- Pause/message control has no diagram-backed API equivalent; parity rule demands one — confirm API surface for pause/message.
+- **Failure/retry:** in scope. Recovery is automatic: detect stall → nudge with a prompt → retry or regenerate the AgentRun carrying history → log every attempt. Gated stops are never auto-recovered. Waiting idle is unacceptable.
+- **Gates vs auto-advance:** the Flow diagram's gates (human green-light; any gated action) are the only stops; all other completed stages auto-trigger the next action until a gate or completion. Rework cycles (review-fail / test-fail → new Tasks ticket) are built-in flow, not gates.
+- **Review link:** a central prompt channel to the owning agent to review/edit the ticket.
+- **herdr:** in-scope dependency, isolated behind the `Herdr` trait so adapters can be swapped/added later.
+- **Thinking fallback:** best-available level, confirmed.
+- **Pause/message + agent API:** parity rule stands; the API agents use is a first-class surface, accompanied by in-repo MD documentation for agents.

@@ -29,6 +29,15 @@ Each action SHALL be contract-tested via both the UI path and the API path, asse
 - **WHEN** pause is performed via the todo popup and via API on equivalent state
 - **THEN** resulting state and event-log shape match, differing only in actor
 
+### Requirement: Agent-facing documentation
+
+The repo SHALL carry MD documentation teaching agents how to use the application (endpoints, conventions, scoped tokens, parity matrix), updated in the same change that alters the API.
+
+#### Scenario: Docs updated with API change
+
+- **WHEN** a change adds or alters an endpoint
+- **THEN** the agent documentation is updated in the same change
+
 ### Requirement: Scoped agent credentials
 
 Agents SHALL authenticate with scoped tokens granting read/write access to the same resources the UI uses; no privileged human-only path may exist.

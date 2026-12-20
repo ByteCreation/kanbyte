@@ -43,6 +43,24 @@ The pipeline SHALL allow cycles, not just forward edges: a review outcome SHALL 
 - **WHEN** all tests pass
 - **THEN** a Done ticket is generated and the Test ticket is closed
 
+### Requirement: Ungated stages auto-advance
+
+When a stage completes and its transition is not gated, the system SHALL automatically trigger the next stage action, continuing until a gate or a terminal state is reached.
+
+#### Scenario: Auto-advance after tasks executed
+
+- **WHEN** all todos on a Tasks ticket are executed and the transition is not gated
+- **THEN** the Review stage action is triggered automatically and the trigger event is logged
+
+### Requirement: Gates stop progression
+
+Gated actions (per the Flow diagram: the human green-light and any gated action) SHALL NOT auto-continue; only the explicit gate event releases progression, and gated stops are never recovered automatically.
+
+#### Scenario: Green-light gate holds
+
+- **WHEN** a Brief ticket awaits green light
+- **THEN** no further stage action is triggered until the human green-light event
+
 ### Requirement: Dual-channel triggers
 
 Every stage trigger SHALL be available both as a Web UI button (which generates a prompt to the KanByte agent that owns delivery for that ticket) and as an Overseer Agent API call, and the event log SHALL record the actor channel (human-UI or Overseer-Agent).

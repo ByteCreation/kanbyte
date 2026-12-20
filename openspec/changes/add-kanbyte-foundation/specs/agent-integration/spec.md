@@ -65,6 +65,20 @@ Agent runs SHALL write heartbeats while active; a scheduled sweep SHALL detect r
 - **WHEN** a run misses heartbeats beyond the timeout
 - **THEN** the sweep marks it stalled and the card shows the stall state
 
+### Requirement: Automatic stall recovery
+
+On a stalled run the supervisor SHALL nudge the agent with a prompt, and if the run remains unresponsive SHALL retry or regenerate the AgentRun carrying the ticket history; every attempt SHALL be logged. Recovery SHALL NOT apply to gated stops.
+
+#### Scenario: Nudge resumes a stalled run
+
+- **WHEN** a run stalls and the nudge prompt receives a response
+- **THEN** the run continues and the recovery event is logged
+
+#### Scenario: Regeneration after failed nudge
+
+- **WHEN** a nudged run remains unresponsive
+- **THEN** a new AgentRun is regenerated carrying the ticket history, without duplicating artifacts
+
 #### Scenario: Idempotent retry
 
 - **WHEN** a stalled run is retried
