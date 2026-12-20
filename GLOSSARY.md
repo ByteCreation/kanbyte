@@ -1,0 +1,76 @@
+# KanByte Glossary
+
+Domain-driven design glossary. Updated in the same change that introduces or renames a domain term.
+Source of truth for terminology: `openspec/diagrams/*.drawio` (XML over PNG) and `openspec/changes/add-kanbyte-foundation/`.
+
+## Product & runtime
+
+- **kanbyte**: the project/application: an agent-driven Kanban organizer, one Docker container per project.
+- **KanByte agent**: the agent that owns delivery for a ticket; runs in OpenCode; paired with the ticket through its history; renames its session to the ticket reference plus a very short title.
+- **Overseer Agent**: the API-side actor that triggers stage actions through the API (the machine overseer); actor channel `Overseer-Agent`.
+- **Human**: the single user of the Web UI; actor channel `human-UI`.
+- **auto**: actor channel for system-triggered (ungated auto-advance) actions.
+- **Web UI**: the Inertia React board, served by nginx in front of the Laravel Rust binary.
+- **Board**: the card view grouped by current stage ticket type, with tag filtering.
+- **herdr**: the external tool hosting KanByte agent sessions and tabs; in-scope dependency isolated behind the swappable `Herdr` trait; sub-agent tabs are closed on stage advance.
+- **OpenCode**: the agent runtime and ticket entry point; KanByte agents run in it.
+- **SQLite (WAL)**: the database; one per container volume.
+- **nginx**: front listener per container: serves static Inertia assets, reverse-proxies dynamic requests, proxies SSE with buffering off.
+- **supervisord**: keeps nginx and the Rust binary in one container.
+- **SSE**: server-sent events; the live-update channel for the UI.
+
+## Ticket & chain
+
+- **Ticket**: the unit of work; each pipeline stage is itself a ticket in a chain.
+- **unique reference** (`<REF>`): the stable, human-readable ticket identifier field; used in session names, cards and DB lookups.
+- **Stage**: one of Brief, Spec, Tasks, Review, Test, Done.
+- **Brief / Spec / Tasks / Review / Test / Done ticket**: the stage tickets.
+- **Chain**: the sequence of stage tickets; generating a successor ticket closes the predecessor.
+- **Green light**: the explicit human gate event on a Brief ticket; the only human gate before spec generation.
+- **Gate**: the explicit stops of the pipeline: the human green-light gate and the terminal Done state. Gated actions never auto-continue and are never auto-recovered.
+- **Auto-advance**: ungated completed stages automatically trigger the next stage action (logged with actor `auto`) until a gate or completion.
+- **Rework cycle**: built-in flow (not a gate): a review failure or a test failure spawns a new Tasks ticket carrying finding lineage; a test failure skips Review.
+- **Tags**: agent-generated labels on a ticket, shown on the card meta line.
+- **Reference / dependencies element**: the card element listing a ticket's references and dependencies.
+- **Soft delete / inactive**: deletion sets status `inactive` only after a UI confirmation; never hard-deleted; an agent can restore.
+- **Done ticket**: terminal ticket; the card shows no controls and displays the database id for history lookup.
+
+## Artifacts, todos, dependencies
+
+- **Artifact**: the versioned, immutable-per-version output of a stage (brief, spec, task list, review, test plan, done summary); regeneration appends a version.
+- **Todo**: an item within an artifact (task, review item, test); carries a globally unique, never-reused id preserved across all history.
+- **Todo statuses**: `future` (greyed), `in-progress` (actionable), `complete` (ticked), `paused` (pause icon; press again to resume), `record-only` (display-only, greyed — review findings).
+- **Finding**: a review gap or failed-test issue carried by rework tickets (todo-to-finding lineage).
+- **Dependency**: a first-class edge: todo→todo within a ticket (e.g. task 1 before task 2, todo 2 before todo 3) and todo/test→ticket; dependencies gate execution order.
+
+## Agents & runs
+
+- **AgentRun**: one execution attempt of a stage ticket; heartbeats while active; carries status and error.
+- **Roster**: per-stage sub-agent names: BRIEF-REVIEWER; SPEC-WRITER, SPEC-REVIEWER; TASK-BUILDER, TASK-REVIEWER; TASK-EXECUTOR, TASK-EXECUTOR-REVIEWER; REVIEWER-BUILDER, REVIEWER-REVIEWER; TEST-BUILDER, TEST-REVIEWER.
+- **Naming convention**: sub-agents are named `<REF> <ROLE-IN-CAPS> <name>` and added to the herdr session just after the owning KanByte agent.
+- **Thinking levels**: builders run on default thinking; reviewers on high thinking "if available"; when unavailable the reviewer falls back to the best available level and records the fallback.
+- **Sign-off**: reviewer sub-agent approval of stage output; each iteration is logged; stages iterate until sign-off.
+- **Heartbeat**: liveness signal an AgentRun writes via the API while active.
+- **Stall**: a run silent beyond the timeout; detected by the supervisor sweep; surfaced on the card.
+- **Stall recovery**: automatic: nudge with a prompt → retry or regenerate the AgentRun carrying ticket history → log every attempt; gated stops are exempt.
+- **Stage prompt**: the per-stage agent prompt, stored in the DB, versioned; edits append a version.
+
+## UI controls & history
+
+- **Create Spec / Create Tasks**: buttons on Brief/Spec cards that trigger stage generation (prompt to the owning KanByte agent).
+- **Go**: button on Tasks/Review/Test cards that starts/continues execution of the current stage.
+- **Update**: button that sends a prompt to the agent executing the ticket.
+- **Brief (action)**: button that restarts the chain from a fresh Brief ticket seeded with everything learned; existing tickets preserved.
+- **Red X / delete**: soft delete with a confirmation popup.
+- **Review link**: card element opening a central prompt to the owning KanByte agent to review/edit the ticket.
+- **Todo pause/message popup**: edit control on in-progress todos: pause (icon swaps to pause; press again to resume) or send-message (typed prompt to the executing agent).
+- **History dropdown**: card element rendering the event timeline with the ticket's database reference at the bottom.
+- **Event / event log**: append-only record of everything (creation, green light, triggers with actor, artifact and prompt version appends, todo status changes, pause/resume, messages, sub-agent lifecycle, sign-off iterations, closes, rework creation, stall detection and recovery attempts); actors: `human-UI`, `Overseer-Agent`, `KanByte agent`, `auto`.
+- **Unique todo id**: globally unique, never-reused identifier on every todo/test, preserved across versions and history.
+
+## Engineering
+
+- **Parity matrix**: published mapping of UI control → endpoint → pre-state → state delta → events emitted.
+- **Dual-path contract test**: action performed via UI path (Playwright) and API path (cargo), asserting identical state + event shape with only the actor differing.
+- **Trait-first design**: domain traits written first with trait tests, then business logic; framework and external tools isolated behind traits.
+- **Glossary discipline**: this file is updated in the same change that introduces or renames a term.
