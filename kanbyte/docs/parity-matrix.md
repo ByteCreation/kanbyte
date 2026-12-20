@@ -1,0 +1,180 @@
+# Parity matrix
+
+The published mapping of every board-UI control to its parity endpoint
+(build-plan E2; task 5.2; api-parity R1): **control → endpoint → pre-state →
+state delta → events emitted → actor → contract-test id**. One state, two
+doors: every UI capability is ONE endpoint in `src/routes/api.rs`, and every
+endpoint is either a UI control's parity endpoint or a documented
+agent-API-only capability (design decision 9 — there is no privileged
+human-only path).
+
+**Kept truthful by a test.** `tests/parity_matrix_coverage.rs` (the E-gate
+coverage check) parses `src/routes/api.rs` and this document and fails when:
+a route is missing from the matrix, the matrix documents a phantom endpoint,
+a board-ui control family (R1–R7 + F9) is unmapped, an endpoint lacks its
+reverse-coverage trigger, or the documented route tally drifts. Update this
+matrix in the same change as every API change — together with
+[`AGENT_API.md`](AGENT_API.md) (api-parity R3).
+
+## Conventions
+
+- **Endpoints** are written as `` `METHOD /api/path` `` with the route file's
+  exact placeholders (`{reference}`, `{todo_id}`, `{stage}`, `{id}`). Scopes
+  are the `require_scope` vocabulary from `src/application/tokens.rs`.
+- **Actor** is the channel recorded on the events an action emits — the
+  request's actor channel, resolved by the scoped-token middleware: no bearer
+  token ⇒ `human-UI` (the Web UI path, gap G5); a valid scoped token ⇒ its
+  declared channel (`Overseer-Agent` / `KanByte agent`; no declaration ⇒
+  `KanByte agent`); the seeded `KANBYTE_SEED_TOKEN` ⇒ `Overseer-Agent`;
+  system auto-advance ⇒ `auto`. The actor is the ONLY field that differs
+  between the two paths (api-parity R2).
+- **Events** are listed as their stored kind strings (the canonical wire
+  forms; see `src/infra/sqlite/mapping.rs` and the event-category table in
+  `AGENT_API.md`).
+- **Contract-test ids** are `test_file::test_name` (runnable as
+  `cargo test <test_name>`); `contract::…` are the Phase E-2 dual-path
+  pilots.
+
+## Forward matrix — every board-ui control
+
+| Control | Endpoint | Pre-state | State delta | Events emitted | Actor | Contract-test id |
+| --- | --- | --- | --- | --- | --- | --- |
+| Board view + tag filter (board-ui R1 / F1) | `GET /api/board` (optional `?tag=` exact-tag filter) | any | none (read-only; inactive tickets never appear) | none | n/a (read) | `api_board::the_board_groups_tickets_by_stage_in_pipeline_order`, `api_board::the_tag_filter_is_exact_and_agent_generated`, `api_board::inactive_tickets_never_appear_on_the_board` |
+| Card anatomy (board-ui R2 / F2) | `GET /api/tickets/{reference}` + `GET /api/todos` + `GET /api/tickets/{reference}/artifact` + `GET /api/tickets/{reference}/artifact/versions` | ticket exists (404 otherwise) | none (read-only) | none | n/a (read) | `api_tickets::the_ui_path_creates_lists_and_shows_tickets`, `api_todos::the_todo_list_carries_its_ticket_context`, `api_artifacts::the_artifact_endpoint_reads_the_current_version_and_the_append_only_log` |
+| History dropdown (board-ui R2 element / F6) | `GET /api/tickets/{reference}/history` | ticket exists (404 otherwise) | none (read-only; Done tickets stay queryable) | none (renders the timeline + database reference) | n/a (read) | `api_board::history_returns_the_timeline_and_the_database_reference`, `api_board::done_tickets_stay_fully_queryable` |
+| Green Light (board-ui R5 / F3) | `POST /api/tickets/{reference}/green-light` (tickets:write) | Pending Brief, active (409 on Done; 422 non-Brief/inactive) | status `pending` → `green-lit`; card becomes eligible for Create Spec; the control disappears once green-lit | `human_green_light` — idempotent (a retry never duplicates the gate event) | request channel (UI ⇒ `human-UI`) | `api_pipeline::the_green_light_gate_records_the_event_and_is_idempotent` |
+| Create Spec (board-ui R3 / F3) | `POST /api/tickets/{reference}/create-spec` (pipeline:trigger) | green-lit Brief (without the gate: refused 422 + `stage_action_refused` event; 409 Done) | Brief `closed`; Spec ticket born `pending` | `stage_triggered` (spec) + `ticket_created` + `ticket_closed`; gated attempt: `stage_action_refused` | request channel | `api_pipeline::create_spec_is_gated_without_the_human_green_light`, `contract::the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor` |
+| Create Tasks (board-ui R3 / F3) | `POST /api/tickets/{reference}/create-tasks` (pipeline:trigger) | Spec ticket, active (ungated; 409 Done; 422 non-Spec) | Spec `closed`; Tasks ticket born `pending` | `stage_triggered` (tasks) + `ticket_created` + `ticket_closed` | request channel | `api_pipeline::the_chain_flows_from_brief_through_tasks_execution` |
+| Go (board-ui R3 / F3) | `POST /api/tickets/{reference}/go` (pipeline:trigger) | Pending Tasks/Review/Test ticket (422 non-executable stage; 409 non-Pending) | ticket `pending` → `in-progress` until its successor is generated | `stage_triggered` (the stage) — idempotent while `in-progress` | request channel | `api_pipeline::the_chain_flows_from_brief_through_tasks_execution` |
+| Update (board-ui R3 / F3) | **none yet — E2-FLAG-1** (awaiting adjudication; nearest existing channels: the review-prompt endpoint of board-ui R4 and the todo message endpoint of board-ui R6) | — | — | — | — | — (none; flagged, see "Flagged gaps") |
+| Brief action (board-ui R3 / F3; ticket-lifecycle R7) | `POST /api/tickets/{reference}/brief-restart` (pipeline:trigger), body `{"learnings": …}` | any non-Done ticket (409 Done; 422 missing learnings) | a NEW Brief ticket `Restart from {reference}` seeded with the learnings + chain inventory; ALL existing tickets preserved | `stage_triggered` (brief, on the source) + `ticket_created` (the new Brief) | request channel | `api_pipeline::brief_restart_creates_a_new_brief_seeded_with_learnings` |
+| Red X delete with confirmation (board-ui R3 / F3; ticket-lifecycle R4) | `DELETE /api/tickets/{reference}` (tickets:write) — the endpoint takes the CONFIRMED action; dismissing the popup never calls it (no call, no event). Agent counterpart: `POST /api/tickets/{reference}/restore` | active, non-Done ticket (409 Done; idempotent on `inactive`) | status → `inactive` (soft delete, never hard); restore returns the ticket to active (409 unless `inactive`) | `ticket_soft_deleted` / `ticket_restored` | request channel | `api_tickets::confirmed_soft_delete_is_idempotent_and_restore_returns_active` |
+| Review link (board-ui R4 / F8) | `POST /api/tickets/{reference}/review-prompt` (tickets:write), body `{"message": …}` | actionable ticket (409 Done; 422 inactive) | none (event-only + best-effort live delivery to the owning KanByte agent's session — fail-soft) | `message_injected` ("review prompt to the owning KanByte agent: …") | request channel | `api_tickets::the_review_prompt_channel_logs_the_message` |
+| Todo popup — pause (board-ui R6 / F4) | `POST /api/todos/{todo_id}/pause` (todos:write) | in-progress todo on an actionable ticket (422 other statuses / record-only; 409 Done ticket) | todo status → `paused` (the row icon swaps to the pause icon) | `paused` | request channel | `api_todos::pause_requires_in_progress_and_resume_requires_paused`, `contract::the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor` |
+| Todo popup — resume (board-ui R6 / F4) | `POST /api/todos/{todo_id}/resume` (todos:write) | paused todo (422 other statuses; 422 while dependency-blocked; 409 Done ticket) | todo status → `in-progress` (the second press of the pause icon) | `resumed` | request channel | `api_todos::pause_requires_in_progress_and_resume_requires_paused`, `api_gating::pause_stays_available_while_blocked_but_resume_refuses` |
+| Todo popup — send-message (board-ui R6 / F4) | `POST /api/todos/{todo_id}/message` (todos:write), body `{"message": …}` | actionable (non-record-only) todo (422 record-only; 409 Done ticket) | none (event-only + best-effort live delivery to the executing agent — fail-soft) | `message_injected` ("message for the executing agent of todo …") | request channel | `api_todos::the_send_message_channel_logs_the_prompt` |
+| SSE live updates (F7 / decision 4; pushes the History timeline and the F9 stall badge) | `GET /api/events/stream` (tickets:read) — one `update`-named frame per event-log row (id = the global seq); `Last-Event-ID` resume replays after the cursor | any (long-lived connection) | none (push) | none (pushes event rows) | n/a (read) | `api_events::the_event_stream_opens_as_a_long_lived_response`, `api_events::the_stream_builder_delivers_logged_events_as_sse_frames` |
+| Stall badge (F9 / G6) | derived display state — NO dedicated endpoint: `stall_detected` events surface through `GET /api/tickets/{reference}/history` and `GET /api/events/stream`; the run's liveness is kept by the agent-side `POST /api/agent-runs/{id}/heartbeat` (runs:write) | an active run silent beyond `HEARTBEAT_TIMEOUT_SECONDS` | the supervisor sweep marks the run `stalled` (surfaced on the card); a heartbeat from a stalled run resumes it | `stall_detected` (+ `stall_recovery_attempted` on recovery; heartbeat resolution logged by the supervisor) | sweep/recovery channel (agent heartbeat ⇒ its channel) | `api_agent_runs::a_stalled_run_resumes_and_logs_the_resolution`, `agent_supervisor` sweep/recovery tests |
+| Done card — no controls (board-ui R7 / F5) | no controls — the ticket resource (`GET /api/tickets/{reference}`, board) carries `db_id` for the database reference shown on the card | Done ticket (terminal) | none | none — every mutation on a Done ticket is refused 409 (see the guard rows above) | n/a | `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`, `api_pipeline_outcomes::done_tickets_refuse_the_outcome_endpoints` |
+
+17 rows: 16 controls mapped to ≥1 endpoint; 1 control (Update) flagged —
+E2-FLAG-1 below.
+
+## Reverse coverage
+
+Every endpoint of `src/routes/api.rs` maps to its trigger — a UI control
+(parity: agents may call the same endpoint with a scoped token) or a
+documented agent-API-only capability. Scope = the route's `require_scope`.
+
+| Endpoint | Scope | Trigger |
+| --- | --- | --- |
+| `GET /api/version` | — (outside the auth group) | framework demo route (laravel-rust scaffold) |
+| `GET /api/tokens` | tokens:admin | agent-API-only — credential administration (list, value-free) |
+| `POST /api/tokens` | tokens:admin | agent-API-only — credential issuance (value shown once; bootstrap: seed token or HumanUi) |
+| `DELETE /api/tokens/{id}` | tokens:admin | agent-API-only — credential revocation (idempotent; revoked ⇒ 401) |
+| `GET /api/tickets` | tickets:read | UI board/card reads + agent listing (dual) |
+| `POST /api/tickets` | tickets:write | Overseer/agent ticket creation (ticket-lifecycle R1) — no board-ui control; the board renders created Briefs |
+| `GET /api/tickets/{reference}` | tickets:read | card anatomy (board-ui R2) + Done-card database reference (R7) + agent reads (dual) |
+| `PATCH /api/tickets/{reference}` | tickets:write | agent-API-only — ticket content maintenance (ticket-lifecycle R1 fields; no board-ui control) |
+| `DELETE /api/tickets/{reference}` | tickets:write | Red X confirmed delete (board-ui R3 / F3) |
+| `POST /api/tickets/{reference}/restore` | tickets:write | agent-API-only — restore an accidental soft delete (ticket-lifecycle R4; GLOSSARY "Soft delete") |
+| `POST /api/tickets/{reference}/review-prompt` | tickets:write | Review link (board-ui R4 / F8) |
+| `POST /api/tickets/{reference}/green-light` | tickets:write | Green Light control (board-ui R5 / F3) |
+| `POST /api/tickets/{reference}/create-spec` | pipeline:trigger | Create Spec (board-ui R3 / F3) |
+| `POST /api/tickets/{reference}/create-tasks` | pipeline:trigger | Create Tasks (board-ui R3 / F3) |
+| `POST /api/tickets/{reference}/go` | pipeline:trigger | Go (board-ui R3 / F3) |
+| `POST /api/tickets/{reference}/brief-restart` | pipeline:trigger | Brief action (board-ui R3 / F3; ticket-lifecycle R7) |
+| `POST /api/tickets/{reference}/review-outcome` | pipeline:trigger | agent-API-only — the Review-stage decision (pipeline-orchestration R3; no board control) |
+| `POST /api/tickets/{reference}/test-outcome` | pipeline:trigger | agent-API-only — the Test-stage decision (pipeline-orchestration R3) |
+| `POST /api/tickets/{reference}/execution-complete` | pipeline:trigger | agent-API-only — the auto-advance driver report (pipeline-orchestration R4) |
+| `GET /api/tickets/{reference}/artifact` | tickets:read | card anatomy artifact rows (board-ui R2) + agent reads (dual) |
+| `GET /api/tickets/{reference}/artifact/versions` | tickets:read | artifact version log (artifacts-and-todos R1) + agent reads (dual) |
+| `GET /api/prompts` | prompts:read | agent-API-only — the stage-prompt resource (agent-integration R5) |
+| `GET /api/prompts/{stage}` | prompts:read | agent-API-only — the stage's current prompt (agent-integration R5) |
+| `GET /api/prompts/{stage}/versions` | prompts:read | agent-API-only — the prompt version log (agent-integration R5) |
+| `POST /api/agent-runs/{id}/heartbeat` | runs:write | agent-API-only — run liveness (agent-integration R6; the F9 stall badge derives from it) |
+| `GET /api/events/stream` | tickets:read | UI SSE live updates (F7 / decision 4) + agent tail (dual) |
+| `GET /api/todos` | todos:read | card anatomy todo rows (board-ui R2) + agent listing (dual) |
+| `PATCH /api/todos/{todo_id}/status` | todos:write | agent-API-only — the todo status lifecycle (artifacts-and-todos R2/R3; executing agents drive it; record-only marking by review agents) |
+| `POST /api/todos/{todo_id}/pause` | todos:write | todo popup pause (board-ui R6 / F4) |
+| `POST /api/todos/{todo_id}/resume` | todos:write | todo popup resume (board-ui R6 / F4) |
+| `POST /api/todos/{todo_id}/message` | todos:write | todo popup send-message (board-ui R6 / F4) |
+| `GET /api/tickets/{reference}/history` | tickets:read | History dropdown (board-ui R2 / F6) |
+| `GET /api/board` | tickets:read | board view + tag filter (board-ui R1 / F1) |
+
+**Agent-API-only endpoints (13)** — legitimate: they serve an agent
+capability, not a board control: `GET /api/tokens`, `POST /api/tokens`,
+`DELETE /api/tokens/{id}` (credential administration),
+`PATCH /api/tickets/{reference}` (content maintenance),
+`POST /api/tickets/{reference}/restore` (restore channel),
+`POST /api/tickets/{reference}/review-outcome` +
+`POST /api/tickets/{reference}/test-outcome` +
+`POST /api/tickets/{reference}/execution-complete` (the agent API drives the
+pipeline past Review/Test to Done), `GET /api/prompts`,
+`GET /api/prompts/{stage}`, `GET /api/prompts/{stage}/versions` (the
+stage-prompt resource), `POST /api/agent-runs/{id}/heartbeat` (liveness /
+F9), `PATCH /api/todos/{todo_id}/status` (the executing agents drive todo
+lifecycle). `POST /api/tickets` has no board-ui control either but is NOT
+agent-only in spirit (ticket-lifecycle R1: the Web UI/Overseer creates the
+opening Brief) — its trigger is documented above.
+
+## Contract harness (the dual-path comparison)
+
+The API-path comparison scaffolding lives in `tests/contract/parity.rs`
+(module `parity`, included by `tests/contract.rs`), with the two api-parity
+R2 pilots in `tests/contract.rs`:
+
+- **`contract::the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor`**
+  — the stage trigger (create-spec) via both channels on equivalent state.
+- **`contract::the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor`**
+  — todo pause (then resume) via both channels on equivalent state.
+
+The harness owns the normalization rules (the CONTRACT):
+
+1. **References normalized**: every `KB-{n}` → `<REF>`, every `todo-{n}` →
+   `<TODO>`, replacement descending (no stray digits). Two equivalent chains
+   mint different references, so state and events are compared normalized.
+2. **Event frames**: `(kind, stage, normalized detail)` — the actor is
+   EXCLUDED from the frame and checked separately.
+3. **State snapshots**: ticket (stage, status, normalized title/description,
+   tags) + todo (status, assigned agent, lineage) snapshots compared in chain
+   order.
+4. **The assertion**: identical frame sequences AND side A recorded exactly
+   `human-UI` on every event while side B recorded exactly its agent channel
+   — ONLY the actor differs (api-parity R2).
+
+**G4 reuse**: the Playwright leg cannot import the Rust module, so it
+reimplements rules 1–4 in the e2e suite against the SAME parity endpoints
+(the UI path drives the browser; the API path drives the endpoints with a
+token). This module is the reference implementation; the rules above are the
+pinned contract both legs share.
+
+## Flagged gaps
+
+- **E2-FLAG-1 — the board-ui R3 Update control has no dedicated parity
+  endpoint.** The control ("send a prompt to the agent executing this
+  ticket", board-ui R3 / F3; GLOSSARY "Update") has no endpoint in
+  `src/routes/api.rs`; the nearest existing channels are the review-prompt
+  endpoint (board-ui R4 — review/edit request to the OWNING agent) and the
+  todo message endpoint (board-ui R6 — prompt to the agent executing a
+  TODO). Per the Phase E-2 file boundary no source change was made; the gap
+  is flagged for adjudication (candidates: a new ticket-level prompt
+  endpoint, or an explicit decision that Update is served by an existing
+  channel). Until adjudicated, Phase F's Update button has no parity
+  endpoint to call.
+
+## Manual verification (E gate)
+
+- Route surface parsed from `src/routes/api.rs`: 32 scoped routes +
+  `GET /api/version` (auth-group-exempt).
+- Verified route count: 33
+- Forward matrix: 17 rows — 16 controls mapped to ≥1 endpoint; 1 flagged
+  (E2-FLAG-1). Control families mapped: board-ui R1 (board view), R2 (card
+  anatomy + History dropdown), R3 (Create Spec, Create Tasks, Go, Brief
+  action, Red X delete — Update flagged), R4 (Review link), R5 (Green
+  Light), R6 (todo pause/resume/send-message), R7 (Done card), F9 (stall
+  badge); plus F7 (SSE live updates).
+- Reverse coverage: all 33 endpoints mapped to a trigger (13 agent-API-only,
+  listed above; 1 framework route).
+- Automated check: `cargo test --test parity_matrix_coverage` (five tests:
+  routes documented, no phantoms, controls mapped, reverse triggers, tally).

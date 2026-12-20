@@ -1,0 +1,255 @@
+//! Phase E-2 contract pilots (task 5.4; api-parity R2): the two mandated
+//! dual-path scenarios — the stage trigger and the todo pause — each driven
+//! via BOTH channels (no-token HumanUi vs scoped-token agent) through the
+//! harness in `tests/contract/parity.rs`, asserting identical resulting state
+//! + identical event-log shape with ONLY the actor differing.
+//!
+//! These pilots formalize the comparison the ad-hoc parity tests in the api_*
+//! suites carried by hand (those stay green, untouched — additive): the
+//! harness now owns the normalization rules, and the pilots assert FULL-chain
+//! event parity + normalized state snapshots rather than spot checks.
+//!
+//! Pre-state fixtures: todos hang off artifacts, and artifacts are written by
+//! the stage execution side (there is no API endpoint that creates todos), so
+//! the pilots seed artifact+todo rows repository-level (the established test
+//! pattern — see tests/api_pipeline_outcomes.rs). Every ACTION under test goes
+//! through the API on both channels.
+//!
+//! Token fixtures are fake placeholders — never real credentials (N2).
+
+// The harness lives in `tests/contract/parity.rs` (the contract-harness
+// module); `tests/contract.rs` is the crate root, so the module needs an
+// explicit path (a plain `mod parity;` would resolve to `tests/parity.rs`).
+#[path = "contract/parity.rs"]
+mod parity;
+
+use laravel::Application;
+use laravel::testing::prelude::*;
+
+use app::application::event_log::EventLogService;
+use app::domain::Stage;
+use app::infra::sqlite::artifacts::ArtifactRepository;
+use app::infra::sqlite::todos::TodoRepository;
+
+/// Fake, non-secret placeholder token value (reviewer N2).
+const AGENT_TOKEN: &str = "fake-test-token-contract-agent-000000000000000000000";
+
+/// The api-parity R2 scenario 1 — the stage trigger (create-spec) via both
+/// paths on equivalent state: identical resulting state + identical
+/// event-log shape, only the actor differing.
+#[laravel::test]
+async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token(
+        "contract-agent",
+        AGENT_TOKEN,
+        &["tickets:write", "pipeline:trigger", "actor:kanbyte-agent"],
+    )
+    .await;
+
+    // Chain A — the UI path (no bearer token ⇒ HumanUi, gap G5).
+    app.post("/api/tickets")
+        .json(json!({
+            "title": "parity stage trigger",
+            "description": "the dual-path contract pilot",
+            "tags": ["parity"],
+        }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-1/green-light").await.assert_ok();
+
+    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // equivalent state: identical input, references shifted by one.
+    app.post("/api/tickets")
+        .token(AGENT_TOKEN)
+        .json(json!({
+            "title": "parity stage trigger",
+            "description": "the dual-path contract pilot",
+            "tags": ["parity"],
+        }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-2/green-light")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok();
+
+    // THE STAGE TRIGGER via both channels.
+    app.post("/api/tickets/KB-1/create-spec")
+        .await
+        .assert_ok()
+        .assert_json(json!({ "ticket": { "reference": "KB-3", "stage": "spec", "status": "pending" } }));
+    // Idempotency (AGENT_API conventions): a retry never duplicates the transition.
+    app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
+
+    app.post("/api/tickets/KB-2/create-spec")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "ticket": { "reference": "KB-4", "stage": "spec", "status": "pending" } }));
+    app.post("/api/tickets/KB-2/create-spec")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok();
+
+    // Identical resulting state: the two chains' ticket snapshots match
+    // modulo the minted references (normalized by the harness).
+    let ui_chain = vec!["KB-1".to_string(), "KB-3".to_string()];
+    let agent_chain = vec!["KB-2".to_string(), "KB-4".to_string()];
+    assert_eq!(
+        parity::ticket_snapshots(&ui_chain).await,
+        parity::ticket_snapshots(&agent_chain).await,
+        "the stage trigger produced different state on the two paths"
+    );
+
+    // Identical event-log shape, only the actor differing (api-parity R2):
+    // the full-chain sequence, with the expected kind shape pinned.
+    let all = EventLogService::new().all_events().await.unwrap();
+    let ui_events = parity::chain_events(&all, &ui_chain);
+    let agent_events = parity::chain_events(&all, &agent_chain);
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "KanByte agent");
+
+    let ui_frames = parity::frames(&ui_events);
+    let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "ticket_created",
+            "human_green_light",
+            "stage_triggered",
+            "ticket_created",
+            "ticket_closed",
+        ],
+        "the stage trigger's event shape drifted from the pinned contract"
+    );
+}
+
+/// The api-parity R2 scenario 2 — todo pause via both paths on equivalent
+/// state: identical resulting state + identical event-log shape, only the
+/// actor differing. The board-ui R6 scenario (pause → resume) completes on
+/// both channels.
+#[laravel::test]
+async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token(
+        "contract-agent",
+        AGENT_TOKEN,
+        &[
+            "tickets:write",
+            "pipeline:trigger",
+            "todos:write",
+            "actor:kanbyte-agent",
+        ],
+    )
+    .await;
+
+    // Chain A — the UI path (no token ⇒ HumanUi): Brief KB-1 → Spec KB-2 →
+    // Tasks KB-3, execution started (go).
+    app.post("/api/tickets")
+        .json(json!({ "title": "parity todo pause", "description": "the dual-path contract pilot" }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-1/green-light").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
+    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
+    app.post("/api/tickets/KB-3/go").await.assert_ok();
+
+    // Chain B — the agent API path (scoped token ⇒ KanByte agent): KB-4 →
+    // KB-5 → KB-6, identical input on equivalent state.
+    app.post("/api/tickets")
+        .token(AGENT_TOKEN)
+        .json(json!({ "title": "parity todo pause", "description": "the dual-path contract pilot" }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-4/green-light")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok();
+    app.post("/api/tickets/KB-4/create-spec")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok();
+    app.post("/api/tickets/KB-5/create-tasks")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok();
+    app.post("/api/tickets/KB-6/go").token(AGENT_TOKEN).await.assert_ok();
+
+    // Pre-state fixtures: an artifact + two todos on each chain's Tasks
+    // ticket (the never-reused todo ids mint globally: chain A gets
+    // todo-1/todo-2, chain B todo-3/todo-4).
+    let ui_artifact = ArtifactRepository.create("KB-3", Stage::Tasks).await.unwrap();
+    TodoRepository.create(ui_artifact.db_id).await.unwrap();
+    TodoRepository.create(ui_artifact.db_id).await.unwrap();
+    let agent_artifact = ArtifactRepository.create("KB-6", Stage::Tasks).await.unwrap();
+    TodoRepository.create(agent_artifact.db_id).await.unwrap();
+    TodoRepository.create(agent_artifact.db_id).await.unwrap();
+
+    // Each todo is in-progress on its own path (the popup lives on
+    // in-progress rows — board-ui R6).
+    app.patch("/api/todos/todo-1/status")
+        .json(json!({ "status": "in-progress" }))
+        .await
+        .assert_ok();
+    app.patch("/api/todos/todo-3/status")
+        .token(AGENT_TOKEN)
+        .json(json!({ "status": "in-progress" }))
+        .await
+        .assert_ok();
+
+    // THE TODO PAUSE via both channels.
+    app.post("/api/todos/todo-1/pause")
+        .await
+        .assert_ok()
+        .assert_json(json!({ "todo": { "id": "todo-1", "status": "paused" } }));
+    app.post("/api/todos/todo-3/pause")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "todo": { "id": "todo-3", "status": "paused" } }));
+
+    // Identical resulting state: the paused todos and the whole chains'
+    // ticket snapshots match modulo references (normalized).
+    let ui_chain: Vec<String> = ["KB-1", "KB-2", "KB-3"].iter().map(|s| (*s).to_string()).collect();
+    let agent_chain: Vec<String> = ["KB-4", "KB-5", "KB-6"].iter().map(|s| (*s).to_string()).collect();
+    assert_eq!(
+        parity::todo_snapshots(&["todo-1".to_string()]).await,
+        parity::todo_snapshots(&["todo-3".to_string()]).await,
+        "the pause produced different todo state on the two paths"
+    );
+    assert_eq!(
+        parity::ticket_snapshots(&ui_chain).await,
+        parity::ticket_snapshots(&agent_chain).await,
+        "the pause pilot's chains diverged in ticket state"
+    );
+
+    // Identical event-log shape, only the actor differing (api-parity R2):
+    // the full-chain sequence (creation → gate → spec → tasks → go →
+    // in-progress → paused), with the pause event pinned.
+    let all = EventLogService::new().all_events().await.unwrap();
+    let ui_events = parity::chain_events(&all, &ui_chain);
+    let agent_events = parity::chain_events(&all, &agent_chain);
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "KanByte agent");
+    assert!(
+        parity::frames(&ui_events).iter().any(|frame| frame.kind == "paused"),
+        "the pause event is missing from the chain's log"
+    );
+
+    // The board-ui R6 scenario completes with resume on both channels —
+    // parity holds after it too (one more event per chain).
+    app.post("/api/todos/todo-1/resume").await.assert_ok();
+    app.post("/api/todos/todo-3/resume")
+        .token(AGENT_TOKEN)
+        .await
+        .assert_ok();
+    let all = EventLogService::new().all_events().await.unwrap();
+    parity::assert_dual_path_parity(
+        &parity::chain_events(&all, &ui_chain),
+        "human-UI",
+        &parity::chain_events(&all, &agent_chain),
+        "KanByte agent",
+    );
+    assert_eq!(
+        parity::todo_snapshots(&["todo-1".to_string()]).await,
+        parity::todo_snapshots(&["todo-3".to_string()]).await,
+        "the resume produced different todo state on the two paths"
+    );
+}

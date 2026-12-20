@@ -1,0 +1,476 @@
+# Agent API
+
+How to drive kanbyte as an agent — the teaching doc for the Overseer Agent
+and the KanByte agents (build-plan E5; task 5.5; api-parity R3). kanbyte is
+**one state, two doors**: every capability in the Web UI is ONE parity
+endpoint here, and every endpoint is either a UI control's parity endpoint or
+a documented agent-API-only capability. There is no privileged human-only
+path (api-parity R4).
+
+> **Change discipline (api-parity R3):** this document is the contract for
+> the API surface. **Update it in the same change as every API change** —
+> new endpoint, new scope, changed body/response/guard, new event kind. The
+> parity matrix ([`parity-matrix.md`](parity-matrix.md)) is updated in the
+> same change too, and the E-gate coverage check
+> (`tests/parity_matrix_coverage.rs`) fails the build if they drift from
+> `src/routes/api.rs`.
+
+- **Parity matrix** (control → endpoint → pre-state → delta → events →
+  actor → contract-test): [`parity-matrix.md`](parity-matrix.md)
+- **Route surface**: `src/routes/api.rs` (33 routes: 32 scoped + the
+  framework demo `GET /api/version`)
+- **Base URL**: `http://<host>:<port>/api` (dev: `:8000`; container
+  deployments: the `KANBYTE_PORT` published port — see
+  [`DEPLOYMENT.md`](DEPLOYMENT.md))
+
+## 1. Conventions
+
+### 1.1 References vs database ids
+
+- **`KB-{n}` — the unique reference**: the stable, human-readable ticket
+  identifier (GLOSSARY "unique reference"). Used in every ticket URL path,
+  in agent session names (`<REF> <very short title>`), and in event details.
+  Minted by the persistence layer at ticket creation — never supplied by the
+  caller.
+- **`db_id` — the database integer**: always present on the ticket resource.
+  Shown on the Done card and at the bottom of the History dropdown for direct
+  database lookup (ticket-lifecycle R6; history-and-event-log R2). Agent-run
+  ids are database integers too (`POST /api/agent-runs/{id}/heartbeat`).
+- **`todo-{n}` — the unique todo id**: globally unique, never reused,
+  preserved across all ticket versions and the full history
+  (artifacts-and-todos R2). Used in todo URL paths and event details;
+  rework lineage points finding todos to their rework todos by this id.
+
+### 1.2 Idempotency — retries never duplicate
+
+Every mutating endpoint is safe to retry; a retried transition returns the
+already-completed result without duplicating tickets, artifacts, or events:
+
+- `green-light` on a green-lit ticket: no-op, the gate event is not
+  duplicated.
+- `create-spec` / `create-tasks` / `go` after success: return the
+  already-generated successor / already-started ticket.
+- `DELETE /api/tickets/{reference}` on an `inactive` ticket: idempotent.
+- `execution-complete` after the Review ticket generated: idempotent.
+- Token revocation: idempotent (the first revocation time is kept).
+- Refused attempts (gate or precondition) log ONE refusal event per attempt
+  and never change state.
+
+### 1.3 Actor channels — how attribution works
+
+Every event records the **actor channel** of the request that caused it
+(history-and-event-log R1). The scoped-token middleware
+(`src/http/middleware/scoped_token_auth.rs`) resolves the caller once per
+request and the channel travels with it into every service call:
+
+| Channel | String | Who |
+| --- | --- | --- |
+| HumanUi | `human-UI` | No bearer token — the Web UI path (single user, no login; gap G5) |
+| OverseerAgent | `Overseer-Agent` | The seeded bootstrap token, or a scoped token declaring `actor:overseer-agent` |
+| KanByteAgent | `KanByte agent` | A scoped token declaring `actor:kanbyte-agent` — or declaring NO channel (the default: the KanByte agent is the primary API consumer) |
+| Auto | `auto` | System auto-advance (ungated stage completion — pipeline-orchestration R4) |
+
+The parity invariant (api-parity R2): the SAME action via the UI path (no
+token) and via the agent API path (token) hits the same route, handler, and
+service — the recorded actor is the ONLY difference. The dual-path contract
+harness (`tests/contract/parity.rs`) proves it for the two mandated
+scenarios (stage trigger, todo pause); see
+[`parity-matrix.md` § Contract harness](parity-matrix.md#contract-harness-the-dual-path-comparison).
+
+### 1.4 Timestamps and the event log
+
+All timestamps are UTC. The event log is **append-only** — events are never
+edited or deleted (history-and-event-log R1). The log is the source of truth
+for History, the SSE stream, and audits; live message delivery (below) is
+best-effort ABOVE the log and never changes its shape.
+
+## 2. Authentication and scoped tokens
+
+### 2.1 How auth resolves
+
+Every `/api` route runs `authenticate_scoped_token`
+(`src/routes/api.rs`):
+
+1. **No bearer token** ⇒ the `human-UI` channel with every scope (the Web UI
+   is a thin client over the same parity endpoints — design decision 9).
+2. **Seeded bootstrap token** (exact match on the `KANBYTE_SEED_TOKEN`
+   config value) ⇒ full scope (`*`), `Overseer-Agent` channel; never stored
+   in the database.
+3. **Stored scoped token** (exact match on the `agent_tokens` table) ⇒ its
+   declared scopes + channel. **Revoked ⇒ 401. Invalid ⇒ 401.**
+4. Each route then requires its resource scope (`require_scope`):
+   insufficient scope ⇒ **403**.
+
+Send the token as `Authorization: Bearer <token>`.
+
+### 2.2 Scope vocabulary
+
+Resource scopes (the `require_scope` vocabulary,
+`src/application/tokens.rs`):
+
+| Scope | Grants |
+| --- | --- |
+| `tickets:read` | ticket list/get, board, history timeline, artifact reads, the SSE event stream |
+| `tickets:write` | ticket create/update/soft-delete/restore, green light, the review-prompt channel |
+| `pipeline:trigger` | create-spec, create-tasks, go, brief-restart, review-outcome, test-outcome, execution-complete |
+| `todos:read` | the todo list |
+| `todos:write` | todo update-status, pause, resume, send-message |
+| `tokens:admin` | token issuance, listing, revocation |
+| `prompts:read` | stage-prompt reads (current version + version log) |
+| `runs:write` | the agent heartbeat endpoint |
+
+Special entries:
+
+- `*` — the wildcard: grants every resource scope.
+- `actor:overseer-agent` / `actor:kanbyte-agent` — reserved **channel
+  declarations** (not resource scopes): they attribute the token's actor. No
+  declaration ⇒ the `KanByte agent` default.
+
+A token's scopes array mixes both kinds freely; every entry is validated at
+issuance (an unknown entry ⇒ **422** — a typo'd scope would otherwise mint a
+silently useless token).
+
+### 2.3 Issuing, listing, and revoking tokens
+
+- `POST /api/tokens` — `{"name": "...", "scopes": ["tickets:write",
+  "pipeline:trigger", "actor:overseer-agent"]}` → **201** with the token
+  resource INCLUDING its `token` value — **the ONLY response that ever shows
+  the value** (minted with the OS CSPRNG). Store it now; it is never
+  re-surfaced.
+- `GET /api/tokens` — every issued token, oldest first, **value-free**
+  (`id`, `name`, `scopes`, `created_at`, `revoked_at`).
+- `DELETE /api/tokens/{id}` — revoke (idempotent; the first revocation time
+  is kept). Revoked tokens authenticate as invalid (401) from then on.
+
+Bootstrap: the seeded config token (below) or the `human-UI` channel carries
+the `tokens:admin` reach to issue the first properly scoped tokens;
+thereafter tokens administer tokens.
+
+### 2.4 The seeded bootstrap token (`KANBYTE_SEED_TOKEN`) — secrets hygiene (N2)
+
+The seed token is the bootstrap credential: when set, a request bearing the
+exact value authenticates with the **wildcard scope as the Overseer-Agent
+channel**. It is **not stored in the database** — clearing the env var
+revokes it (API revocation does not apply to it).
+
+**Convention (reviewer N2 — binding):** sourced from the **environment or
+gitignored config ONLY, never committed**. `.env` is gitignored; `.env.example`
+and tests carry fake placeholders only. Provide it like this:
+
+```sh
+# shell (never write the real value into a committed file):
+export KANBYTE_SEED_TOKEN="<paste-your-bootstrap-secret-here>"
+
+# or in the gitignored .env / container environment:
+# KANBYTE_SEED_TOKEN=<paste-your-bootstrap-secret-here>
+```
+
+Placeholder only — the real value is never an example, never a fixture,
+never in git history. Unset (or empty) ⇒ the seed value is not a credential
+at all. The config section is `KanbyteAuth` (`src/config/services.rs`);
+the middleware compares the request bearer value against it.
+
+### 2.5 Outbound OpenCode credentials (`OPENCODE_PASSWORD`) — live delivery
+
+The review-prompt and todo send-message endpoints record their
+`MessageInjected` event (the parity source of truth — unchanged shape) and
+then ALSO deliver the message to the ticket's owning KanByte agent when there
+is one to deliver to (an Active owning run carrying its OpenCode session id)
+— best-effort, **fail-soft by contract**: no owning run, no session, run not
+active, or OpenCode unreachable NEVER fails the request; a failed attempt is
+logged at warn level.
+
+Live delivery authenticates against the OpenCode server with the
+`OPENCODE_PASSWORD` env var (fallback `OPENCODE_SERVER_PASSWORD`) — env-only
+per N2, never committed; a missing password fails closed with a clear error
+instead of guessing. Config: `OPENCODE_API_URL` /
+`OPENCODE_TIMEOUT_SECONDS` (`src/config/services.rs`; see `.env.example`).
+
+### 2.6 Error contract
+
+| Status | Meaning |
+| --- | --- |
+| 401 | invalid or revoked token; request not authenticated |
+| 403 | the token lacks the route's scope |
+| 404 | unknown ticket / todo / run / prompt stage / artifact |
+| 409 | **Done is terminal** — no action is accepted on a Done ticket (ticket-lifecycle R5); also state conflicts (restore of an active ticket, green light on a non-Pending Brief) |
+| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
+
+## 3. Endpoint reference
+
+Every endpoint below is a parity endpoint unless marked agent-API-only (the
+trigger mapping is in [`parity-matrix.md`](parity-matrix.md) § Reverse
+coverage). Shapes: a ticket is `{db_id, reference, title, description, stage,
+status, tags}` (`stage`: `brief|spec|tasks|review|test|done`; `status`:
+`pending|green-lit|in-progress|closed|done|inactive`); the compact todo is
+`{db_id, id, status}` (`status`: `future|in-progress|complete|paused|record-only`).
+
+### 3.1 Tickets
+
+| | |
+| --- | --- |
+| `GET /api/tickets` | **tickets:read** — every ticket (inactive included; the board filters). → `{tickets: [...]}` |
+| `POST /api/tickets` | **tickets:write** — creates the opening Brief through the pipeline engine (the chain root; ticket-lifecycle R1). Body `{title (required, ≤255), description (required), tags (default [])}`. → **201** `{ticket}` (stage `brief`, status `pending`). The reference is minted, never supplied. |
+| `GET /api/tickets/{reference}` | **tickets:read** — one ticket. → `{ticket}`. 404 unknown. |
+| `PATCH /api/tickets/{reference}` | **tickets:write** — content update. Body: every field optional (`title`, `description`, `tags`), at least one required. → `{ticket}`. 422 empty update / inactive ticket (restore first); 409 Done. |
+| `DELETE /api/tickets/{reference}` | **tickets:write** — the CONFIRMED soft delete (ticket-lifecycle R4): status → `inactive` + `ticket_soft_deleted` event; never hard-deletes. The UI confirm popup is client-side — dismissing it never calls this endpoint. Idempotent on `inactive`. → `{ticket}`. 409 Done. |
+| `POST /api/tickets/{reference}/restore` | **tickets:write** — agent-API-only: returns an `inactive` ticket to active + `ticket_restored` event. → `{ticket}`. 409 unless inactive. |
+| `POST /api/tickets/{reference}/review-prompt` | **tickets:write** — the Review-link channel (board-ui R4/F8): a central prompt to the owning KanByte agent to review/edit the ticket. Body `{message (required)}`. → `{ticket}`; logs `message_injected` + best-effort live delivery (§2.5). 409 Done; 422 inactive. |
+
+### 3.2 Pipeline triggers, the gate, and stage outcomes
+
+| | |
+| --- | --- |
+| `POST /api/tickets/{reference}/green-light` | **tickets:write** — the human green-light gate (board-ui R5; pipeline-orchestration R2). Pre: Pending Brief. → `{ticket}` (status `green-lit`); logs `human_green_light`; idempotent. 409 non-Pending-Brief; 422 non-Brief. |
+| `POST /api/tickets/{reference}/create-spec` | **pipeline:trigger** — generates the Spec ticket, closes the Brief. GATED: without the green light ⇒ **422 + `stage_action_refused` event** (gated stops are never auto-recovered). → `{ticket}` (the Spec). 409 Done; 422 non-Brief. Idempotent. |
+| `POST /api/tickets/{reference}/create-tasks` | **pipeline:trigger** — generates the Tasks ticket, closes the Spec (ungated). → `{ticket}` (the Tasks). 409 Done; 422 non-Spec. Idempotent. |
+| `POST /api/tickets/{reference}/go` | **pipeline:trigger** — starts the current stage's execution (board-ui R3): marks the ticket `in-progress` until its successor is generated. Tasks/Review/Test only. → `{ticket}`; logs `stage_triggered`. 422 non-executable stage; 409 non-Pending. Idempotent while in-progress. |
+| `POST /api/tickets/{reference}/brief-restart` | **pipeline:trigger** — the Brief action (ticket-lifecycle R7): generates a NEW Brief ticket seeded with the learnings + the full chain inventory, preserving every existing ticket. Body `{learnings (required)}`. → **201** `{ticket}` (the new Brief, `Restart from {reference}`). 409 Done. |
+| `POST /api/tickets/{reference}/review-outcome` | **pipeline:trigger** — agent-API-only: the Review-stage decision (pipeline-orchestration R3). Body `{outcome (required: "advance" \| "rework"), summary?, findings? (todo ids)}`. `advance` ⇒ the Test ticket generates, the Review ticket closes; `rework` ⇒ a rework Tasks ticket (artifact seeded with `summary`; every finding todo gains a lineage-linked todo; `findings` non-empty required). → `{ticket}` (the successor). 409 Done; 422 wrong stage / unknown outcome / rework without summary or findings. |
+| `POST /api/tickets/{reference}/test-outcome` | **pipeline:trigger** — agent-API-only: the Test-stage decision. Same body. `advance` ⇒ the **Done ticket — born terminal** (ticket-lifecycle R5); `rework` ⇒ the rework Tasks ticket carrying the failed-test findings. 409 Done; 422 wrong stage / invalid outcome. |
+| `POST /api/tickets/{reference}/execution-complete` | **pipeline:trigger** — agent-API-only: the auto-advance driver (pipeline-orchestration R4). Reports the Tasks-stage execution complete; refused (**422 + `stage_action_refused`**) while any actionable todo is incomplete or the ticket has no artifact. On success the Review ticket generates with actor `auto` (the whole transition carries the auto channel). → `{ticket}` (the Review). 409 Done; 422 non-Tasks. Idempotent. |
+
+### 3.3 Artifacts (read-only)
+
+| | |
+| --- | --- |
+| `GET /api/tickets/{reference}/artifact` | **tickets:read** — the ticket's CURRENT artifact version (versions are immutable; "current" is the last of the log). → `{artifact: {version, content}}`. 404 unknown ticket / no artifact yet. |
+| `GET /api/tickets/{reference}/artifact/versions` | **tickets:read** — the append-only version log, oldest first (artifacts-and-todos R1). → `{versions: [{version, content}, ...]}`. Empty list when none yet. |
+
+### 3.4 Stage prompts (read-only; agent-API-only resource)
+
+| | |
+| --- | --- |
+| `GET /api/prompts` | **prompts:read** — the current version of every seeded stage, in flow order (agent-integration R5). → `{prompts: [{stage, version, content}, ...]}` |
+| `GET /api/prompts/{stage}` | **prompts:read** — the stage's current prompt (the one subsequent runs use). → `{prompt}`. 422 unknown stage; 404 unseeded stage. |
+| `GET /api/prompts/{stage}/versions` | **prompts:read** — the version log, oldest first (an edit appends; prior versions stay readable). → `{versions: [...]}` |
+
+### 3.5 Todos
+
+The full todo (list) is `{db_id, id, status, assigned_agent, artifact_id,
+ticket_reference, lineage_todo_id}`.
+
+| | |
+| --- | --- |
+| `GET /api/todos` | **todos:read** — every todo with its owning ticket context. → `{todos: [...]}` |
+| `PATCH /api/todos/{todo_id}/status` | **todos:write** — agent-API-only: the status lifecycle (artifacts-and-todos R2/R3 — executing agents drive it). Body `{status (required: "future" \| "in-progress" \| "complete" \| "paused" \| "record-only")}`. → `{todo}` (compact); logs `todo_status_changed` on the OWNING ticket. 422 unknown status / record-only todo / dependency-blocked todo; 409 Done ticket; 404 unknown todo. |
+| `POST /api/todos/{todo_id}/pause` | **todos:write** — the popup pause (board-ui R6): in-progress → `paused`. → `{todo}`; logs `paused`. 422 other statuses / record-only; 409 Done ticket. (Dependency gating does NOT apply — halting work is never execution-relevant.) |
+| `POST /api/todos/{todo_id}/resume` | **todos:write** — the popup resume: paused → `in-progress`. → `{todo}`; logs `resumed`. 422 other statuses / dependency-blocked (until the prerequisite completes); 409 Done ticket. |
+| `POST /api/todos/{todo_id}/message` | **todos:write** — the popup send-message (board-ui R6): a typed prompt delivered to the agent executing the todo's ticket. Body `{message (required)}`. → `{todo}`; logs `message_injected` + best-effort live delivery (§2.5). 422 record-only; 409 Done ticket. |
+
+### 3.6 Agent runs
+
+| | |
+| --- | --- |
+| `POST /api/agent-runs/{id}/heartbeat` | **runs:write** — agent-API-only (agent-integration R6): records a heartbeat on the run (counter bump + UTC stamp; heartbeats are run state, NOT events). `{id}` is the run's database integer. → `{run}` (`{db_id, ticket_reference, role, session_name, status, heartbeat_count, signoff_iterations}`). A STALLED run that heartbeats again has answered the nudge — it resumes (Active) and the recovery is logged as resolved. 422 paused/completed runs; 404 unknown/non-numeric id. The supervisor sweep marks runs silent beyond `HEARTBEAT_TIMEOUT_SECONDS` as stalled (the F9 stall badge derives from this). |
+
+### 3.7 Tokens
+
+See §2.3: `GET /api/tokens` (list, value-free), `POST /api/tokens` (issue —
+value shown once), `DELETE /api/tokens/{id}` (revoke, idempotent). All
+**tokens:admin**.
+
+### 3.8 Events, board, history
+
+| | |
+| --- | --- |
+| `GET /api/events/stream` | **tickets:read** — the SSE live stream (design decision 4): replays every logged event (or, with a `Last-Event-ID` resume header, every event after the client's last frame), then tails the log — one `update`-named SSE frame per event-log row, id = the global sequence number. Long-lived connection. |
+| `GET /api/tickets/{reference}/history` | **tickets:read** — the ticket's event timeline + its database reference at the bottom (history-and-event-log R2 — what the History dropdown renders). → `{history: {ticket, database_id, events}}`. 404 unknown; Done tickets stay fully queryable. |
+| `GET /api/board` | **tickets:read** — the stage-grouped board with the optional exact tag filter (`?tag=...`; board-ui R1). → `{board: [{stage, tickets}, ...]}` — one entry per stage in board order (empty columns included); inactive tickets never appear. |
+| `GET /api/version` | (outside the auth group) — the framework demo route: `{laravel: <version>}`. |
+
+## 4. Event categories
+
+Every event-log row travels on the wire as
+`{seq, kind, stage, actor, detail, occurred_at}` (the canonical shape shared
+by the SSE stream and the History timeline). Stored `kind` strings
+(`src/infra/sqlite/mapping.rs`):
+
+| Stored kind | Captures |
+| --- | --- |
+| `ticket_created` | a ticket born (Brief creation, generated successor, rework successor via the rework kind below) |
+| `human_green_light` | the human green-light gate event |
+| `stage_triggered` | every stage trigger — the `stage` column carries the stage (brief/spec/tasks/review/test/done) |
+| `artifact_version_appended` | an artifact version append (immutable, append-only) |
+| `stage_prompt_version_appended` | a stage-prompt version append (ticketless — system-scoped audit) |
+| `todo_status_changed` | a todo status transition (logged on the owning ticket) |
+| `paused` / `resumed` | todo pause / resume (distinct events) |
+| `message_injected` | an injected message (review prompt, todo message) |
+| `sub_agent_spawned` / `sub_agent_archived` / `sub_agent_renamed` | sub-agent lifecycle (distinct events) |
+| `reviewer_signoff_iteration` | a reviewer sign-off iteration |
+| `ticket_closed` | a ticket closed by its successor's generation |
+| `ticket_soft_deleted` / `ticket_restored` | soft delete / restore (ticket-lifecycle R4) |
+| `rework_ticket_created` | a rework Tasks ticket creation (pipeline-orchestration R3) |
+| `stall_detected` / `stall_recovery_attempted` | stall detection / recovery attempt (nudge/retry/regenerate) |
+| `thinking_fallback_recorded` | the reviewer's high-thinking fallback (agent-integration R2) |
+| `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
+
+Actors on events: `human-UI` / `Overseer-Agent` / `KanByte agent` / `auto`
+(§1.3). The event log is append-only — never edited or deleted.
+
+## 5. Drive the pipeline as an Overseer Agent
+
+The full walkthrough (the happy path Brief → Done, then the branches). All
+calls carry the seed token (or any token with the listed scopes); the
+Overseer channel is recorded on every event.
+
+```sh
+API="http://127.0.0.1:8080/api"
+# N2: the seed token comes from the environment / gitignored config only —
+# never a committed value. See §2.4.
+TOKEN="${KANBYTE_SEED_TOKEN:?set KANBYTE_SEED_TOKEN (env/gitignored config only)}"
+AUTH="Authorization: Bearer ${TOKEN}"
+JSON="Content-Type: application/json"
+```
+
+**1. Create the opening Brief** (tickets:write) → `KB-1`:
+
+```sh
+curl -s -X POST "$API/tickets" -H "$AUTH" -H "$JSON" \
+  -d '{"title":"refresh-token auth","description":"the auth flow needs refresh tokens","tags":["auth"]}'
+```
+
+**2. Green-light it** (tickets:write — the human gate; idempotent) → status
+`green-lit`:
+
+```sh
+curl -s -X POST "$API/tickets/KB-1/green-light" -H "$AUTH"
+```
+
+**3. Create Spec** (pipeline:trigger — gated: without step 2 this is 422 +
+a `stage_action_refused` event) → `KB-2` Spec, `KB-1` closed:
+
+```sh
+curl -s -X POST "$API/tickets/KB-1/create-spec" -H "$AUTH"
+```
+
+**4. Create Tasks** (pipeline:trigger) → `KB-3` Tasks, `KB-2` closed:
+
+```sh
+curl -s -X POST "$API/tickets/KB-2/create-tasks" -H "$AUTH"
+```
+
+**5. Go — start execution** (pipeline:trigger) → `KB-3` in-progress:
+
+```sh
+curl -s -X POST "$API/tickets/KB-3/go" -H "$AUTH"
+```
+
+**6. Drive the todos** (todos:read/todos:write — the executing agents' work;
+the Overseer supervises or drives it): list, then transition each todo:
+
+```sh
+curl -s "$API/todos" -H "$AUTH"
+curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":"in-progress"}'
+curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":"complete"}'
+# mid-flight steering: pause / resume / send a message to the executing agent
+curl -s -X POST "$API/todos/todo-1/pause" -H "$AUTH"
+curl -s -X POST "$API/todos/todo-1/resume" -H "$AUTH"
+curl -s -X POST "$API/todos/todo-1/message" -H "$AUTH" -H "$JSON" -d '{"message":"keep the migrations reversible"}'
+```
+
+**7. Report execution complete** (pipeline:trigger — the auto-advance
+driver): refused 422 while any actionable todo is incomplete; on success the
+Review ticket `KB-4` generates with actor `auto`:
+
+```sh
+curl -s -X POST "$API/tickets/KB-3/execution-complete" -H "$AUTH"
+```
+
+**8. Review outcome** (pipeline:trigger — agent-API-only): `advance` ⇒ the
+Test ticket `KB-5` generates, `KB-4` closes:
+
+```sh
+curl -s -X POST "$API/tickets/KB-4/review-outcome" -H "$AUTH" -H "$JSON" \
+  -d '{"outcome":"advance"}'
+```
+
+**9. Test outcome** (pipeline:trigger): `advance` ⇒ the **Done ticket
+`KB-6` — born terminal** (no further action is ever accepted on it):
+
+```sh
+curl -s -X POST "$API/tickets/KB-5/test-outcome" -H "$AUTH" -H "$JSON" \
+  -d '{"outcome":"advance"}'
+```
+
+**The Done card**: no controls; its `db_id` (from
+`GET /api/tickets/KB-6`) is the database reference for history lookup.
+`GET /api/tickets/KB-6/history` stays fully queryable.
+
+### 5.1 The rework branch
+
+A review/test failure spawns a rework Tasks ticket carrying the findings
+(record-only todos on the Review/Test ticket):
+
+```sh
+# findings = the record-only finding todo ids (GET /api/todos)
+curl -s -X POST "$API/tickets/KB-4/review-outcome" -H "$AUTH" -H "$JSON" \
+  -d '{"outcome":"rework","summary":"the spec gaps found in review","findings":["todo-7"]}'
+```
+
+→ a new Tasks ticket (artifact seeded with the summary; every finding todo
+gains a lineage-linked todo — `rework_ticket_created` event). The chain is a
+graph: stage types may recur, cycles are cycle-safe.
+
+### 5.2 Restart from learnings
+
+The Brief action on any non-Done card seeds a NEW Brief with everything
+learned (all existing tickets preserved):
+
+```sh
+curl -s -X POST "$API/tickets/KB-3/brief-restart" -H "$AUTH" -H "$JSON" \
+  -d '{"learnings":"the auth flow needs refresh tokens"}'
+```
+
+### 5.3 Heartbeats (executing agents)
+
+An executing agent keeps its run alive (the sweep marks silent runs stalled —
+the F9 stall badge):
+
+```sh
+curl -s -X POST "$API/agent-runs/1/heartbeat" -H "$AUTH"
+```
+
+A STALLED run that heartbeats again has answered the nudge — it resumes and
+the recovery is logged as resolved.
+
+### 5.4 Scoped tokens instead of the seed
+
+The seed token is the bootstrap credential; properly scoped tokens are the
+steady state (§2.3):
+
+```sh
+# issue (value shown ONCE — store it now)
+curl -s -X POST "$API/tokens" -H "$AUTH" -H "$JSON" \
+  -d '{"name":"overseer-1","scopes":["tickets:read","tickets:write","pipeline:trigger","todos:read","todos:write","prompts:read","actor:overseer-agent"]}'
+
+# use it
+AUTH="Authorization: Bearer <the-issued-value>"
+
+# revoke (idempotent; revoked ⇒ 401 from then on)
+curl -s -X DELETE "$API/tokens/1" -H "$AUTH"
+```
+
+## 6. Parity and the contract harness
+
+The API path is proven equivalent to the UI path by the dual-path contract
+harness (`tests/contract/parity.rs` + the two pilots in `tests/contract.rs`):
+identical resulting state + identical event-log shape, **ONLY the actor
+field differing** (api-parity R2). The normalization rules (refs/todo-ids →
+placeholders; event kind + stage + normalized detail compared; actor checked
+per side) are the contract G4's Playwright leg reimplements against the same
+endpoints — pinned in
+[`parity-matrix.md` § Contract harness](parity-matrix.md#contract-harness-the-dual-path-comparison).
+
+## 7. Change checklist (api-parity R3)
+
+Every change that adds or alters an endpoint updates, in the SAME change:
+
+1. this document (endpoint reference §3, scopes §2.2, events §4, walkthrough
+   §5 as applicable),
+2. [`parity-matrix.md`](parity-matrix.md) (forward row + reverse-coverage row
+   + the route tally),
+3. the scope vocabulary in `src/application/tokens.rs` if a new scope is
+   introduced,
+4. the E-gate coverage check stays green: `cargo test --test
+   parity_matrix_coverage`.

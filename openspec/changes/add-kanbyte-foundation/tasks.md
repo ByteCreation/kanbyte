@@ -39,10 +39,10 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 ## 5. API + parity
 
 - [x] 5.1 REST/JSON endpoints covering every capability (tickets CRUD+restore, chain triggers, artifacts, todos, pause/message, history, prompts, board)
-- [ ] 5.2 Publish parity matrix (control → endpoint → pre-state → delta → events)
+- [x] 5.2 Publish parity matrix (control → endpoint → pre-state → delta → events)
 - [x] 5.3 Scoped agent tokens
 - [ ] 5.4 Dual-path contract tests (UI path vs API path → identical state + event shape, actor differs)
-- [ ] 5.5 Agent-facing MD docs: endpoints, conventions, scoped tokens, parity matrix (kept updated per change)
+- [x] 5.5 Agent-facing MD docs: endpoints, conventions, scoped tokens, parity matrix (kept updated per change)
 
 ## 6. UI (Inertia React)
 
