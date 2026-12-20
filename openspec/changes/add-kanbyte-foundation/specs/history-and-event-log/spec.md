@@ -13,7 +13,7 @@ The system SHALL record an event for: ticket creation, human green light, every 
 #### Scenario: Trigger recorded with actor
 
 - **WHEN** any stage action occurs
-- **THEN** an event is appended with actor (human-UI / overseer-API / agent) and timestamp
+- **THEN** an event is appended with actor (human-UI / Overseer-Agent / KanByte agent) and timestamp
 
 #### Scenario: Sub-agent lifecycle recorded
 

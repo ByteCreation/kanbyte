@@ -17,7 +17,7 @@ Each stage ticket SHALL have an owning KanByte agent paired with the ticket thro
 
 ### Requirement: Sub-agent roster with thinking fallback
 
-The owning agent SHALL spawn a builder on DEFAULT thinking and a reviewer on HIGH thinking "if available", naming sub-agents "<REF> <ROLE-IN-CAPS> <name>" (e.g. BRIEF-REVIEWER, SPEC-WRITER, SPEC-REVIEWER, TASK-BUILDER, TASK-REVIEWER, TASK-EXECUTER), adding them to the herdr session just after itself, and iterating until the reviewer signs off. When HIGH thinking is unavailable the reviewer SHALL fall back to the best available level and record the fallback as an event.
+The owning KanByte agent SHALL spawn a builder on default thinking and a reviewer on high thinking "if available", naming sub-agents "<REF> <ROLE-IN-CAPS> <name>" (roster per stage: BRIEF-REVIEWER; SPEC-WRITER, SPEC-REVIEWER; TASK-BUILDER, TASK-REVIEWER; TASK-EXECUTOR, TASK-EXECUTOR-REVIEWER; REVIEWER-BUILDER, REVIEWER-REVIEWER), adding them to the herdr session just after itself, and iterating until the reviewer signs off. When high thinking is unavailable the reviewer SHALL fall back to the best available level and record the fallback as an event.
 
 #### Scenario: Roster spawn and sign-off iteration
 
@@ -26,7 +26,7 @@ The owning agent SHALL spawn a builder on DEFAULT thinking and a reviewer on HIG
 
 #### Scenario: High thinking unavailable
 
-- **WHEN** HIGH thinking is not available for the reviewer
+- **WHEN** high thinking is not available for the reviewer
 - **THEN** the reviewer runs at the best available level and the fallback is logged
 
 ### Requirement: Previous-stage sub-agent archival

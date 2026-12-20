@@ -45,9 +45,14 @@ The pipeline SHALL allow cycles, not just forward edges: a review outcome SHALL 
 
 ### Requirement: Dual-channel triggers
 
-Every stage trigger SHALL be available both as a UI button and as an API call, and the event log SHALL record the actor channel (human-UI or overseer-API).
+Every stage trigger SHALL be available both as a Web UI button (which generates a prompt to the KanByte agent that owns delivery for that ticket) and as an Overseer Agent API call, and the event log SHALL record the actor channel (human-UI or Overseer-Agent).
 
-#### Scenario: Trigger via API
+#### Scenario: Trigger via Overseer Agent API
 
-- **WHEN** an overseer triggers a stage action via API
-- **THEN** the same state change occurs as via UI and the event records the overseer-API actor
+- **WHEN** the Overseer Agent triggers a stage action via API
+- **THEN** the same state change occurs as via UI and the event records the Overseer-Agent actor
+
+#### Scenario: Button click prompts the owning agent
+
+- **WHEN** a stage button (Create Spec, Create Tasks, Go) is clicked
+- **THEN** a prompt is generated in the KanByte agent that owns delivery for that ticket and the trigger event is logged

@@ -2,7 +2,7 @@
 
 ## Why
 
-kanbyte is an agent-driven Kanban organizer: work items (tickets) progress through a Brief → Spec → Tasks → Review → Test → Done pipeline in which OpenCode agents produce and execute each stage while a human supervises from a board UI. The wireframes (`openspec/diagrams/`) define the card states and the stage flow, but the application design is unspecified: there is no data model that records a ticket's full history, no API that lets agents and humans see and change the same state, and no behavioral spec for the UI controls. Without that foundation, implementation would guess at the persistence and contract layers that everything else depends on.
+kanbyte is an agent-driven Kanban organizer: work items (tickets) progress through a Brief → Spec → Tasks → Review → Test → Done pipeline in which KanByte agents (running in OpenCode) produce and execute each stage while a human supervises from a board UI. The wireframes (`openspec/diagrams/`) define the card states and the stage flow, but the application design is unspecified: there is no data model that records a ticket's full history, no API that lets agents and humans see and change the same state, and no behavioral spec for the UI controls. Without that foundation, implementation would guess at the persistence and contract layers that everything else depends on.
 
 ## What Changes
 
@@ -12,7 +12,7 @@ kanbyte is an agent-driven Kanban organizer: work items (tickets) progress throu
 - Introduce versioned artifacts and todos with globally unique, non-repeating identifiers that survive every stage, with item-level dependencies (todos within tasks gate each other; tickets gate tickets).
 - Introduce an append-only event log as the single source of truth for History: every transition, artifact version, prompt edit, pause/resume, injected message, failure and retry is recorded.
 - Introduce the API-parity rule: every UI capability is exposed as a REST/JSON API; agents and humans read and write the same resources with scoped tokens.
-- Introduce agent integration: OpenCode agent runs per stage ticket with DB-stored, versioned stage prompts; an owning agent per ticket that spawns a builder/reviewer sub-agent roster with a naming convention, thinking-level request and fallback, and herdr tab lifecycle (archive/close on stage advance); heartbeat + supervisor sweep so stalled runs are detected and surfaced instead of silently hanging; pause/resume and message injection per todo.
+- Introduce agent integration: KanByte agent runs per stage ticket with DB-stored, versioned stage prompts; an owning agent per ticket that spawns a builder/reviewer sub-agent roster with a naming convention, thinking-level request and fallback, and herdr tab lifecycle (archive/close on stage advance); heartbeat + supervisor sweep so stalled runs are detected and surfaced instead of silently hanging; pause/resume and message injection per todo.
 - Introduce platform practices: modular trait-first design (domain traits → trait tests → business logic), unit + integration tests, and a maintained domain glossary.
 
 ## Capabilities

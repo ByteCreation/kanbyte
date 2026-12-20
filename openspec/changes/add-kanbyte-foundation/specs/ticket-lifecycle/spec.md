@@ -8,12 +8,21 @@ Defines the kanbyte ticket as a work item: how it is created, how it joins the s
 
 ### Requirement: Ticket creation via agent or API
 
-The system SHALL accept creation of a ticket (including its opening Brief) by the OpenCode agent or via the API, persisting a globally unique reference id, an active status, and the ticket's tags, references and dependencies.
+The KanByte agent (running in OpenCode) or the Web UI/Overseer SHALL create a ticket (including its opening Brief), populating the UI required fields: title, unique reference, description, tags, references and dependencies.
 
 #### Scenario: Agent creates a ticket
 
 - **WHEN** an agent POSTs a new ticket with title and seed content
 - **THEN** the ticket is stored with a unique reference id, status active, and its tags/references/dependencies recorded
+
+### Requirement: Ticket status lifecycle
+
+A ticket SHALL carry a status from: pending (created, awaiting green light), green-lit, in-progress (its stage actions triggered), closed (successor ticket generated), done (terminal), inactive (soft-deleted).
+
+#### Scenario: Predecessor marked in-progress
+
+- **WHEN** a stage's actions are triggered
+- **THEN** the predecessor ticket is marked in-progress until its successor ticket is generated
 
 ### Requirement: Tags are agent-generated
 
