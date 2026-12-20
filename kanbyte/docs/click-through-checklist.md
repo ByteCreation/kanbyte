@@ -97,3 +97,85 @@ this document is the F-1 **display-layer** slice plus what is verified how.
 - `docs/parity-matrix.md`: add the F-2 control rows' verification entries to
   this checklist (the forward matrix already maps every F-2 control to its
   parity endpoint).
+---
+
+# Phase F-2 — interactive controls (tasks 6.3, 6.4, 6.5, 6.8 + F9)
+
+The F-1 slots are filled: every card control now calls its parity endpoint
+(decision 9), and every failure surfaces through ONE error channel — the
+action toast stack (`ActionToasts`, fed by `lib/boardActions`; consistent
+pattern across all controls). The API stays the source of truth: controls
+render from the payload's stage/status (display state), the API enforces the
+guards, and refusals (409 Done / 422 guard / 401-403 auth / network) show the
+API's message verbatim.
+
+## Control → parity endpoint → verification
+
+| # | Control (board-ui) | Parity endpoint | Guard handling / display state | Verification |
+| --- | --- | --- | --- | --- |
+| 14 | Green Light (R5) — pending Brief cards; disappears once green-lit (then Create Spec appears) | `POST /api/tickets/{ref}/green-light` | renders only on `stage=brief && status=pending`; the swap to Create Spec comes from the server's status after reload (never a local toggle) | **cargo**: `api_pipeline::the_green_light_gate_records_the_event_and_is_idempotent`; **build**: `ActionButton` wiring; **G4**: click-through |
+| 15 | Create Spec (R3) — green-lit Brief cards | `POST /api/tickets/{ref}/create-spec` | renders only on `stage=brief && status=green-lit` (R5's eligibility rule — a pending Brief offers Green Light instead) | **cargo**: `api_pipeline::create_spec_is_gated_without_the_human_green_light`; **G4** |
+| 16 | Create Tasks (R3) — non-closed Spec cards | `POST /api/tickets/{ref}/create-tasks` | renders on `stage=spec` while not closed/terminal (the endpoint is ungated) | **cargo**: `api_pipeline::the_chain_flows_from_brief_through_tasks_execution`; **G4** |
+| 17 | Go (R3) — pending/in-progress Tasks/Review/Test cards (start/continue) | `POST /api/tickets/{ref}/go` | renders on executable stages while pending/in-progress; in-progress Go is the endpoint's idempotent no-op | **cargo**: `api_pipeline::the_chain_flows_from_brief_through_tasks_execution`; **G4** |
+| 18 | Update (R3) — Tasks/Review/Test cards, typed prompt | `POST /api/tickets/{ref}/update-prompt` body `{message}` | `PromptDialog`; not terminal (the endpoint refuses only Done/inactive) | **cargo**: `api_update_prompt::the_update_prompt_channel_logs_the_message_on_the_owning_ticket`; **G4** |
+| 19 | Brief action (R3; ticket-lifecycle R7) — Tasks/Review/Test cards, learnings prompt | `POST /api/tickets/{ref}/brief-restart` body `{learnings}` | `PromptDialog` (bodyKey `learnings`); not terminal | **cargo**: `api_pipeline::brief_restart_creates_a_new_brief_seeded_with_learnings`; **G4** |
+| 20 | Red X delete (R3; ticket-lifecycle R4) — every non-terminal card | `DELETE /api/tickets/{ref}` | `DeleteControl` confirmation popup: **dismiss (Cancel/outside/Esc) ⇒ NO call, NO event**; confirm ⇒ soft delete + `ticket_soft_deleted` event | **cargo**: `api_tickets::confirmed_soft_delete_is_idempotent_and_restore_returns_active`; **G4** |
+| 21 | Review link (R4) — EVERY card incl. Done (documented reading: R4 "every card"; R7 scopes to FOOTER controls; the link sits under the summary) | `POST /api/tickets/{ref}/review-prompt` body `{message}` | `PromptDialog` (link-styled trigger); a Done-card submission is refused by the API (409) — surfaced via the toast channel | **cargo**: `api_tickets::the_review_prompt_channel_logs_the_message`; **G4** |
+| 22 | Todo popup — pause (R6) — in-progress todo rows on non-terminal cards | `POST /api/todos/{todo_id}/pause` | pencil icon opens the popup; pause swaps the row icon via the reload (server status is the truth) | **cargo**: `api_todos::pause_requires_in_progress_and_resume_requires_paused`, `contract::the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor`; **G4** |
+| 23 | Todo popup — resume (R6) — the paused row's pause icon IS the resume control | `POST /api/todos/{todo_id}/resume` | "pressing it again SHALL resume" — one press posts resume; dependency-blocked resumes refuse (422, toasted) | **cargo**: `api_gating::pause_stays_available_while_blocked_but_resume_refuses`; **G4** |
+| 24 | Todo popup — send-message (R6) — typed prompt from the in-progress popup | `POST /api/todos/{todo_id}/message` body `{message}` | popup's second mode; delivered to the executing agent (fail-soft), logged `message_injected` | **cargo**: `api_todos::the_send_message_channel_logs_the_prompt`; **G4** |
+| 25 | Record-only rows NOT actioned (R3) | n/a | record-only/future/complete rows render WITHOUT triggers (display-only, greyed per R3) | **build**: `TodoRow` trigger conditions; **G4** |
+| 26 | Done card — no controls (R7) | n/a | Done cards render NO header controls, NO footer controls, NO todo triggers; db id shown; the Review link + read-only anatomy + History stay (Done stays fully queryable) | **cargo**: `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`; **build**: `TicketCard` suppression; **G4** |
+| 27 | Stall badge (F9; agent-integration R6) — derived display state, NOT a control | no endpoint — additive board-page prop `stalledTickets` (read via the application supervisor service; `stall_detected` events ride the SSE reloads) | amber pill on cards whose agent run the sweep marked stalled; heartbeat recovery clears it on the next reload | **cargo**: `board_page::the_board_page_flags_tickets_with_stalled_runs_for_the_badge`; **G4** |
+| 28 | Error surfacing (all controls) | n/a | one toast channel (`lib/boardActions` → `ActionToasts`): the API's `message`/first validation error verbatim; network fallback text; dialogs stay open on failure | **build**: shared `performAction`; **G4**: refusal click-throughs (409/422) |
+
+## F-2 decisions recorded
+
+1. **Error surface = one toast channel.** Every control failure (409/422/
+   401/403/network) reports the API's message through `ActionToasts`
+   (bottom-right, auto-dismiss, click-to-dismiss). `NewBriefDialog` migrated
+   from its F-1 inline error to the same channel — one consistent pattern.
+2. **Control display state comes from the payload only** (stage/status — the
+   board resource fields). Green Light hides once green-lit because the
+   SPEC says it disappears (R5), and the swap is driven by the server's
+   post-action status (a reload), never a local toggle. No other pre-gating:
+   closed cards keep Update/Brief/Red X (the endpoints accept them), and the
+   Review link stays on Done cards (reading above) with the API's 409
+   surfaced on submit.
+3. **Done-card policy (R4 vs R7).** R7's requirement text scopes to FOOTER
+   controls; its scenario says "no action controls appear". R4 says the
+   Review link is on EVERY card. Decision: Done cards lose ALL card controls
+   (header stage actions, footer red X, todo popup triggers — the endpoints
+   refuse them all with 409 anyway), but KEEP the Review link (under the
+   summary, not a footer control; R4's "every card" is unconditional) + the
+   read-only anatomy + History (Done tickets stay fully queryable — the
+   matrix's History row cites `done_tickets_stay_fully_queryable`). A Done
+   Review submission surfaces the API's 409 — the API stays the source of
+   truth.
+4. **Todo popup mechanics (R6).** In-progress row: pencil = edit control →
+   popup [Pause | Send message]. Paused row: the pause icon IS the resume
+   control (spec: "pressing it again SHALL resume"). Icon swaps (pencil ↔
+   pause) come from the server status after reload — the client never
+   optimistically toggles.
+5. **Stall badge data source (F9).** Additive board-page prop
+   `stalledTickets: string[]` — the board page handler reads the stalled
+   runs through the application supervisor service (decision 13; ONE small
+   additive read method `AgentSupervisorService::stalled_runs`, no behavior
+   change). NO new endpoint (the matrix's F9 row already pins the stall as
+   derived display state); SSE `stall_detected`/recovery events trigger the
+   debounced reload that picks the badge up.
+6. **Playwright click-throughs stay deferred to G4**: no browsers installed,
+   `playwright.config.ts` carries no webServer wiring (and is outside the
+   F-2 file boundary), and the e2e placeholder is G4's. Endpoint-level
+   verification runs through cargo tests + the live smoke below.
+
+## Live smoke (F-2)
+
+Throwaway DB + `kanbyte serve`; every wired endpoint exercised through its
+control's code path (the UI calls exactly these): green-light → create-spec
+→ create-tasks → go → update-prompt → review-prompt → brief-restart →
+DELETE (soft), plus a seeded stalled run → `GET /` carries it in
+`stalledTickets`, and a guard refusal (409/422) returns its message in the
+error body the toast channel renders. Todo pause/resume/message are covered
+at the HTTP surface by `api_todos` (todos are agent-minted; no API create
+path — seeding for a live todo click-through belongs to G4's harness).

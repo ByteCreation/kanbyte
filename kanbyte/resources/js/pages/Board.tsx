@@ -1,6 +1,7 @@
 import { Head, router } from '@inertiajs/react';
 import { useCallback, useEffect, useRef } from 'react';
 
+import { ActionToasts } from '../components/board/ActionToasts';
 import { BoardColumn } from '../components/board/BoardColumn';
 import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
@@ -30,12 +31,15 @@ interface Props {
     activeTag: string | null;
     todos: Record<string, TodoResource[]>;
     dependencies: Record<string, DependencyEdge[]>;
+    /** F9 stall badge: tickets whose agent run is stalled (derived display
+     *  state — additive board-page prop, Phase F-2). */
+    stalledTickets: string[];
 }
 
 /** Bursts of event frames collapse into one board reload. */
 const RELOAD_DEBOUNCE_MS = 250;
 
-export default function Board({ board, tags, activeTag, todos, dependencies }: Props) {
+export default function Board({ board, tags, activeTag, todos, dependencies, stalledTickets }: Props) {
     const reloadTimer = useRef<number | null>(null);
 
     const handleEvent = useCallback((_event: EventRow) => {
@@ -91,10 +95,19 @@ export default function Board({ board, tags, activeTag, todos, dependencies }: P
 
                 <main className="flex flex-1 items-start gap-4 overflow-x-auto p-6">
                     {board.map((column) => (
-                        <BoardColumn key={column.stage} column={column} todos={todos} dependencies={dependencies} />
+                        <BoardColumn
+                            key={column.stage}
+                            column={column}
+                            todos={todos}
+                            dependencies={dependencies}
+                            stalledTickets={stalledTickets}
+                        />
                     ))}
                 </main>
             </div>
+
+            {/* The one error surface every board control reports to (F-2). */}
+            <ActionToasts />
         </>
     );
 }

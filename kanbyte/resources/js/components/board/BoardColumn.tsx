@@ -18,6 +18,8 @@ interface Props {
     todos: Record<string, TodoResource[]>;
     /** All tickets' dependency edges, keyed by ticket reference. */
     dependencies: Record<string, DependencyEdge[]>;
+    /** F9 stall badge: tickets whose agent run is stalled. */
+    stalledTickets: string[];
 }
 
 const STAGE_LABELS: Record<Stage, string> = {
@@ -33,7 +35,7 @@ function columnTicketsLabel(tickets: TicketResource[]): string {
     return `${tickets.length} ${tickets.length === 1 ? 'ticket' : 'tickets'}`;
 }
 
-export function BoardColumn({ column, todos, dependencies }: Props) {
+export function BoardColumn({ column, todos, dependencies, stalledTickets }: Props) {
     return (
         <section aria-label={`${STAGE_LABELS[column.stage]} column`} className="flex w-80 shrink-0 flex-col gap-3">
             <header className="flex items-baseline gap-2">
@@ -47,6 +49,7 @@ export function BoardColumn({ column, todos, dependencies }: Props) {
                         ticket={ticket}
                         todoItems={todos[ticket.reference] ?? []}
                         dependencyEdges={dependencies[ticket.reference] ?? []}
+                        stalled={stalledTickets.includes(ticket.reference)}
                     />
                 ))}
             </div>

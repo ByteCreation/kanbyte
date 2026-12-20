@@ -283,6 +283,15 @@ impl AgentSupervisorService {
         Ok(stalled)
     }
 
+    /// Read-only query backing the board's F9 stall badge (Phase F-2): every
+    /// run the sweep has marked STALLED. Derived display state — the stall is
+    /// NOT a new endpoint (parity matrix, F9 row): the sweep marks Active →
+    /// Stalled once, a heartbeat resumes the run, and the badge reads this
+    /// list. Additive read method — it changes no existing behavior.
+    pub async fn stalled_runs(&self) -> laravel::Result<Vec<AgentRunView>> {
+        self.runs.by_status(RunStatus::Stalled).await
+    }
+
     /// R7 — the recovery pass: one recovery step per STALLED run. Gated stops
     /// are skipped, the first eligible attempt nudges, sustained
     /// unresponsiveness regenerates. Every attempt is logged

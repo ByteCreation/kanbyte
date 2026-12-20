@@ -8,8 +8,9 @@
 use laravel::Application;
 use laravel::testing::prelude::*;
 
-use app::domain::{Stage, Ticket as TicketTrait, TicketStatus};
+use app::domain::{RunStatus, Stage, Ticket as TicketTrait, TicketStatus};
 use app::infra::sqlite::artifacts::ArtifactRepository;
+use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 use app::infra::sqlite::todos::TodoRepository;
 
@@ -52,7 +53,8 @@ async fn the_board_page_renders_the_six_stage_columns(app: Application) {
         .equals("activeTag", json!(null))
         .has("tags")
         .has("todos")
-        .has("dependencies");
+        .has("dependencies")
+        .equals("stalledTickets", json!([]));
 }
 
 #[laravel::test]
@@ -158,4 +160,60 @@ async fn the_done_column_carries_the_database_id_for_the_display(app: Applicatio
         .equals("board.5.tickets.0.reference", ticket.reference())
         .equals("board.5.tickets.0.status", "done")
         .satisfies("board.5.tickets.0.db_id", move |id: i64| id == db_id);
+}
+
+#[laravel::test]
+async fn the_board_page_flags_tickets_with_stalled_runs_for_the_badge(app: Application) {
+    // F9 stall badge (agent-integration R6; derived display state — no new
+    // endpoint): the page carries the ticket references whose agent run the
+    // sweep has marked stalled. An ACTIVE run's ticket stays unflagged.
+    let stalled_ticket = TicketRepository
+        .create(NewTicket {
+            title: "stalled work".to_string(),
+            description: String::new(),
+            stage: Stage::Tasks,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+    let active_ticket = TicketRepository
+        .create(NewTicket {
+            title: "healthy work".to_string(),
+            description: String::new(),
+            stage: Stage::Tasks,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+
+    let stalled_run = AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: stalled_ticket.reference.to_string(),
+            role: None,
+            session_name: format!("{} kanbyte", stalled_ticket.reference),
+            opencode_session_id: None,
+        })
+        .await
+        .unwrap();
+    AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: active_ticket.reference.to_string(),
+            role: None,
+            session_name: format!("{} kanbyte", active_ticket.reference),
+            opencode_session_id: None,
+        })
+        .await
+        .unwrap();
+    // The sweep's marking (Active → Stalled) — the badge reads exactly this.
+    AgentRunRepository
+        .set_status(stalled_run.db_id, RunStatus::Stalled)
+        .await
+        .unwrap();
+
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .equals("stalledTickets", json!([stalled_ticket.reference]));
 }

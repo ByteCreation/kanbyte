@@ -1,4 +1,5 @@
-//! Board page handler (Phase F-1; task 6.1; board-ui R1/R2/R7 display layer):
+//! Board page handler (Phase F-1; task 6.1; board-ui R1/R2/R7 display layer;
+//! Phase F-2 additive `stalledTickets` prop for the F9 stall badge):
 //! renders the Inertia `Board` page — the six stage columns, the tag-filter
 //! vocabulary, and the per-ticket artifact/dependency data the card anatomy
 //! reads.
@@ -23,10 +24,11 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::application::agent_supervisor::AgentSupervisorService;
 use crate::application::dependencies::DependencyResolver;
 use crate::application::tickets::TicketService;
 use crate::application::todos::TodoService;
-use crate::domain::{DependencyTarget, TodoId};
+use crate::domain::{AgentRun, DependencyTarget, TodoId};
 use crate::http::handlers::board::BoardFilters;
 use crate::http::handlers::serializers::{board_columns, todo_json};
 
@@ -40,7 +42,10 @@ use crate::http::handlers::serializers::{board_columns, todo_json};
 ///   status and assigned agent), keyed by ticket reference,
 /// - `dependencies` — the dependency edges gating each ticket's todos
 ///   (todo→todo and todo→ticket), keyed by ticket reference; absent for
-///   tickets without edges.
+///   tickets without edges,
+/// - `stalledTickets` — the tickets whose agent run the supervisor sweep has
+///   marked stalled (Phase F-2; the F9 stall badge — derived display state,
+///   NOT a new endpoint; read through the application supervisor service).
 pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> {
     let service = TicketService::new();
 
@@ -104,6 +109,20 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
         }
     }
 
+    // The F9 stall badge (Phase F-2; agent-integration R6): derived display
+    // state — the tickets whose agent run the sweep has marked stalled. Read
+    // through the application supervisor service (decision 13); NOT a new
+    // endpoint (parity matrix, F9 row) — the badge rides the board page and
+    // the SSE-driven reloads keep it live.
+    let mut stalled_tickets: Vec<String> = AgentSupervisorService::new()
+        .stalled_runs()
+        .await?
+        .iter()
+        .map(|run| run.ticket_reference().to_string())
+        .collect();
+    stalled_tickets.sort();
+    stalled_tickets.dedup();
+
     Ok(inertia::render(
         "Board",
         props! {
@@ -112,6 +131,7 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
             activeTag => filters.tag,
             todos => todos,
             dependencies => dependencies,
+            stalledTickets => stalled_tickets,
         },
     ))
 }

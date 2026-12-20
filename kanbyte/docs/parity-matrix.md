@@ -165,6 +165,26 @@ pinned contract both legs share.
   reverse-coverage table carry it; `tests/api_update_prompt.rs` carries the
   guards and `tests/contract.rs` the dual-path parity pilot.
 
+## Phase F-2 addendum — board page display props (no new endpoints)
+
+Phase F-2 (the interactive half) added NO endpoints — every control wires the
+forward-matrix rows above. Two additions ride the WEB Board page (outside the
+API surface, documented here so the matrix stays complete):
+
+- **Stall badge prop (F9).** The board page handler renders an additive
+  `stalledTickets` prop: the ticket references whose agent run the sweep has
+  marked stalled, read through the application supervisor service (one small
+  additive read method — no behavior change anywhere). This is the derived
+  display state the F9 forward row already pins (no dedicated endpoint); the
+  SSE stream's `stall_detected` / recovery events trigger the debounced board
+  reload that picks the badge up. Run liveness itself stays the agent-side
+  heartbeat endpoint above.
+- **Control wiring.** The F-2 card controls (green light, create spec/tasks,
+  go, update, brief, red X, review prompt, todo pause/resume/message) call
+  their forward-matrix endpoints exactly as mapped; errors (409/422/401/403)
+  surface the API's message through the board's toast channel. The UI never
+  pre-gates beyond the payload's stage/status display state.
+
 ## Manual verification (E gate)
 
 - Route surface parsed from `src/routes/api.rs`: 33 scoped routes +

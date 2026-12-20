@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { performAction } from '../../lib/boardActions';
 import { PlusIcon } from './icons';
 
 // The minimal "New Brief" creation affordance (Phase F-1; ticket-lifecycle
@@ -18,60 +19,45 @@ import { PlusIcon } from './icons';
 // have no ticket-level schema columns; F-2 may extend the form. On success
 // the board reloads (the TicketCreated event also arrives over SSE — the
 // explicit reload just makes the feedback immediate).
+//
+// Phase F-2: errors surface through the shared toast channel
+// (lib/boardActions) — the same surface every other control uses (one
+// consistent pattern); the dialog stays open with the typed text on failure.
 
 interface Props {
     /** Called after a successful creation (the page reloads the board). */
     onCreated: () => void;
 }
 
-function errorFrom(body: unknown, status: number): string {
-    if (body !== null && typeof body === 'object') {
-        const record = body as Record<string, unknown>;
-        if (typeof record['message'] === 'string') {
-            return record['message'];
-        }
-        const errors = record['errors'];
-        if (errors !== null && typeof errors === 'object') {
-            const first = Object.values(errors as Record<string, unknown>).find(
-                (messages) => Array.isArray(messages) && messages.length > 0,
-            );
-            if (first !== undefined) {
-                return String((first as unknown[])[0]);
-            }
-        }
-    }
-    return `Ticket creation failed (${status}).`;
-}
-
 export function NewBriefDialog({ onCreated }: Props) {
     const [open, setOpen] = useState(false);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
-    const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
     const submit = async (event: React.FormEvent) => {
         event.preventDefault();
+        if (submitting) {
+            return;
+        }
         setSubmitting(true);
-        setError(null);
-        try {
-            const response = await fetch('/api/tickets', {
+        const ok = await performAction(
+            '/api/tickets',
+            {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
                 body: JSON.stringify({ title, description }),
-            });
-            if (!response.ok) {
-                throw new Error(errorFrom(await response.json().catch(() => null), response.status));
-            }
+            },
+            'Ticket creation failed ({status}).',
+        );
+        setSubmitting(false);
+        if (ok) {
             setOpen(false);
             setTitle('');
             setDescription('');
             onCreated();
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Ticket creation failed.');
-        } finally {
-            setSubmitting(false);
         }
+        // Failure: the toast channel already reported the API's message —
+        // the dialog stays open with the typed text intact.
     };
 
     return (
@@ -109,7 +95,6 @@ export function NewBriefDialog({ onCreated }: Props) {
                         rows={3}
                         className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
                     />
-                    {error !== null && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
                     <div className="flex justify-end gap-2">
                         <button
                             type="button"
