@@ -42,6 +42,20 @@ The WebUI SHALL be covered by an automated browser test suite driving the app as
 - **WHEN** the suite exercises a card control (e.g. the delete-confirm popup, pause/resume icon swap)
 - **THEN** the rendered behaviour matches the board-ui spec and the resulting state matches the API-path result
 
+### Requirement: Host portability
+
+The application SHALL NOT depend on any specific host: it SHALL run in any Docker-capable environment, and all host-specific values (listen ports, OpenCode endpoint, herdr binary path, timeouts, data volume paths) SHALL come from environment/config. No hardcoded workstation paths or hosts; the Dockerfile SHALL be architecture-agnostic.
+
+#### Scenario: Deploy to a different host
+
+- **WHEN** the container image runs on another Docker host with its own env config
+- **THEN** the application starts and serves without any workstation-specific configuration
+
+#### Scenario: Architecture-agnostic build
+
+- **WHEN** the image is built for a different target architecture
+- **THEN** it builds and runs (multi-stage, arch-agnostic Dockerfile)
+
 ### Requirement: Maintained domain glossary
 
 A domain glossary SHALL be maintained in the repository and updated in the same change that introduces or renames a domain term, supporting domain-driven design.

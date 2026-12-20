@@ -8,6 +8,7 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 - [ ] 1.2 Scaffold Laravel Rust app (`laravel new app --rust`); pin exact crate versions in `Cargo.lock`; configure SQLite (WAL)
 - [ ] 1.3 Dockerfile + per-project compose with SQLite volume; network-only exposure, no login; nginx config serving static Inertia assets + reverse proxy to the app binary (SSE proxied with buffering off) under supervisord
 - [x] 1.4 Seed `GLOSSARY.md` with domain terms (done: GLOSSARY.md at repo root, seeded from spec + corrected terminology; builder maintains it per change)
+- [ ] 1.5 Config layer: env-driven config (ports, OpenCode endpoint, herdr path, timeouts, volume paths) + `.env.example`; arch-agnostic multi-stage Dockerfile; zero hardcoded workstation paths
 
 ## 2. Domain traits + trait tests (before any business logic)
 
