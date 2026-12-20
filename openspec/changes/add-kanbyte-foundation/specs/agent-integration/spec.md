@@ -19,15 +19,6 @@ Each stage ticket SHALL have an owning KanByte agent paired with the ticket thro
 
 The owning KanByte agent SHALL spawn a builder on default thinking and a reviewer on high thinking "if available", naming sub-agents "<REF> <ROLE-IN-CAPS> <name>", adding them to the herdr session just after itself, and iterating until the reviewer signs off. When high thinking is unavailable the reviewer SHALL fall back to the best available level and record the fallback as an event.
 
-### Requirement: Per-stage sub-agent roster
-
-Sub-agent names SHALL follow: BRIEF-REVIEWER (brief); SPEC-WRITER and SPEC-REVIEWER (spec); TASK-BUILDER and TASK-REVIEWER (tasks); TASK-EXECUTOR and TASK-EXECUTOR-REVIEWER (execute tasks); REVIEWER-BUILDER and REVIEWER-REVIEWER (execute review).
-
-#### Scenario: Stage roster naming
-
-- **WHEN** sub-agents are spawned for any stage ticket
-- **THEN** their session names use the stage's roster names in the "<REF> <ROLE-IN-CAPS> <name>" convention
-
 #### Scenario: Roster spawn and sign-off iteration
 
 - **WHEN** a stage ticket begins execution
@@ -37,6 +28,15 @@ Sub-agent names SHALL follow: BRIEF-REVIEWER (brief); SPEC-WRITER and SPEC-REVIE
 
 - **WHEN** high thinking is not available for the reviewer
 - **THEN** the reviewer runs at the best available level and the fallback is logged
+
+### Requirement: Per-stage sub-agent roster
+
+Sub-agent names SHALL follow: BRIEF-REVIEWER (brief); SPEC-WRITER and SPEC-REVIEWER (spec); TASK-BUILDER and TASK-REVIEWER (tasks); TASK-EXECUTOR and TASK-EXECUTOR-REVIEWER (execute tasks); REVIEWER-BUILDER and REVIEWER-REVIEWER (execute review).
+
+#### Scenario: Stage roster naming
+
+- **WHEN** sub-agents are spawned for any stage ticket
+- **THEN** their session names use the stage's roster names in the "<REF> <ROLE-IN-CAPS> <name>" convention
 
 ### Requirement: Previous-stage sub-agent archival
 
