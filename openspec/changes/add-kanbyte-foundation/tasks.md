@@ -12,14 +12,14 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 
 ## 2. Domain traits + trait tests (before any business logic)
 
-- [ ] 2.1 Trait `Ticket` (ref, status incl. inactive, tags, stage, db-id surfacing) + tests
-- [ ] 2.2 Trait `TicketChain` (generated/closed_by/origin edges, cycle-safe traversal) + tests
-- [ ] 2.3 Trait `Artifact` (versioned, immutable versions) + tests
-- [ ] 2.4 Trait `Todo` (unique id, status enum future/in-progress/complete/paused/record-only, assigned agent) + tests
-- [ ] 2.5 Trait `Dependency` (todo→todo, todo→ticket gating) + tests
-- [ ] 2.6 Trait `AgentRun` + `Roster` (owner, builder/reviewer naming, thinking fallback, herdr tab lifecycle) + tests
-- [ ] 2.7 Trait `EventLog` (append-only; actor channel; all capture categories) + tests
-- [ ] 2.8 Trait `Herdr` with stub adapter (archive/close tabs; no-op fallback) + adapter-swap test
+- [x] 2.1 Trait `Ticket` (ref, status incl. inactive, tags, stage, db-id surfacing) + tests
+- [x] 2.2 Trait `TicketChain` (generated/closed_by/origin edges, cycle-safe traversal) + tests
+- [x] 2.3 Trait `Artifact` (versioned, immutable versions) + tests
+- [x] 2.4 Trait `Todo` (unique id, status enum future/in-progress/complete/paused/record-only, assigned agent) + tests
+- [x] 2.5 Trait `Dependency` (todo→todo, todo→ticket gating) + tests
+- [x] 2.6 Trait `AgentRun` + `Roster` (owner, builder/reviewer naming, thinking fallback, herdr tab lifecycle) + tests
+- [x] 2.7 Trait `EventLog` (append-only; actor channel; all capture categories) + tests
+- [x] 2.8 Trait `Herdr` with stub adapter (archive/close tabs; no-op fallback) + adapter-swap test
 
 ## 3. Persistence
 

@@ -1,0 +1,364 @@
+//! Append-only event log: the single source of truth for History and audits
+//! (history-and-event-log R1; design decision 5).
+//!
+//! The trait deliberately exposes NO edit or delete path — events are append-only
+//! and never edited or deleted. Every event type from history-and-event-log R1
+//! is enumerated individually in [`EventKind`]: pause and resume are distinct
+//! events, and sub-agent spawn, archive, and rename are distinct events. The
+//! "14 categories" phrasing elsewhere is a documentation grouping convention only.
+
+use std::time::SystemTime;
+
+use super::ticket::Stage;
+
+/// Actor channel for an event (history-and-event-log R1; GLOSSARY "Event").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Actor {
+    HumanUi,
+    OverseerAgent,
+    KanByteAgent,
+    Auto,
+}
+
+impl Actor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Actor::HumanUi => "human-UI",
+            Actor::OverseerAgent => "Overseer-Agent",
+            Actor::KanByteAgent => "KanByte agent",
+            Actor::Auto => "auto",
+        }
+    }
+}
+
+/// Every captured event type, enumerated individually per history-and-event-log
+/// R1. Mapping from the R1 categories: ticket creation → `TicketCreated`; human
+/// green light → `HumanGreenLight`; every stage trigger with actor channel →
+/// `StageTriggered(Stage)` (the stage is carried per trigger); artifact version
+/// append → `ArtifactVersionAppended`; stage prompt version append →
+/// `StagePromptVersionAppended`; todo status change → `TodoStatusChanged`;
+/// pause/resume → `Paused` and `Resumed` (separate events); injected message →
+/// `MessageInjected`; sub-agent spawn/archive/rename → `SubAgentSpawned`,
+/// `SubAgentArchived`, `SubAgentRenamed` (separate events); reviewer sign-off
+/// iteration → `ReviewerSignoffIteration`; ticket close → `TicketClosed`;
+/// rework-ticket creation → `ReworkTicketCreated`; stall detection →
+/// `StallDetected`; stall-recovery attempt (nudge/retry/regenerate) →
+/// `StallRecoveryAttempted`. `ThinkingFallbackRecorded` covers the fallback
+/// event agent-integration R2 requires.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EventKind {
+    TicketCreated,
+    HumanGreenLight,
+    StageTriggered(Stage),
+    ArtifactVersionAppended,
+    StagePromptVersionAppended,
+    TodoStatusChanged,
+    Paused,
+    Resumed,
+    MessageInjected,
+    SubAgentSpawned,
+    SubAgentArchived,
+    SubAgentRenamed,
+    ReviewerSignoffIteration,
+    TicketClosed,
+    ReworkTicketCreated,
+    StallDetected,
+    StallRecoveryAttempted,
+    ThinkingFallbackRecorded,
+}
+
+/// An appended event. Private fields with read-only accessors: once appended,
+/// an event is never edited (history-and-event-log R1). The log assigns `seq`
+/// and `occurred_at` on append.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    seq: u64,
+    occurred_at: SystemTime,
+    ticket_reference: String,
+    kind: EventKind,
+    actor: Actor,
+    detail: String,
+}
+
+impl Event {
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+    pub fn occurred_at(&self) -> SystemTime {
+        self.occurred_at
+    }
+    pub fn ticket_reference(&self) -> &str {
+        &self.ticket_reference
+    }
+    pub fn kind(&self) -> EventKind {
+        self.kind
+    }
+    pub fn actor(&self) -> Actor {
+        self.actor
+    }
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+/// Caller-supplied event fields; `seq` and `occurred_at` are assigned by the log.
+#[derive(Clone, Debug)]
+pub struct NewEvent {
+    pub ticket_reference: String,
+    pub kind: EventKind,
+    pub actor: Actor,
+    pub detail: String,
+}
+
+impl NewEvent {
+    pub fn new(ticket_reference: impl Into<String>, kind: EventKind, actor: Actor, detail: impl Into<String>) -> Self {
+        Self {
+            ticket_reference: ticket_reference.into(),
+            kind,
+            actor,
+            detail: detail.into(),
+        }
+    }
+}
+
+pub trait EventLog {
+    /// Append an event, assigning the next sequence number and timestamp.
+    /// This is the ONLY write path on the trait — there is no update or
+    /// delete method, by design (history-and-event-log R1).
+    fn append(&mut self, event: NewEvent) -> Event;
+
+    /// One ticket's events in append order — the History dropdown timeline.
+    fn events_for(&self, ticket_reference: &str) -> Vec<&Event>;
+
+    /// Every event in append order.
+    fn all_events(&self) -> Vec<&Event>;
+
+    fn event_count(&self) -> usize {
+        self.all_events().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct InMemoryEventLog {
+        events: Vec<Event>,
+    }
+
+    impl InMemoryEventLog {
+        fn new() -> Self {
+            Self { events: Vec::new() }
+        }
+    }
+
+    impl EventLog for InMemoryEventLog {
+        fn append(&mut self, event: NewEvent) -> Event {
+            let stored = Event {
+                seq: self.events.len() as u64 + 1,
+                occurred_at: SystemTime::now(),
+                ticket_reference: event.ticket_reference,
+                kind: event.kind,
+                actor: event.actor,
+                detail: event.detail,
+            };
+            self.events.push(stored.clone());
+            stored
+        }
+
+        fn events_for(&self, ticket_reference: &str) -> Vec<&Event> {
+            self.events
+                .iter()
+                .filter(|event| event.ticket_reference == ticket_reference)
+                .collect()
+        }
+
+        fn all_events(&self) -> Vec<&Event> {
+            self.events.iter().collect()
+        }
+    }
+
+    /// Every event type from history-and-event-log R1, individually: the R1
+    /// categories mapped to their variants, with pause/resume and
+    /// spawn/archive/rename kept separate and every stage trigger covered.
+    fn all_r1_event_kinds() -> Vec<EventKind> {
+        vec![
+            EventKind::TicketCreated,
+            EventKind::HumanGreenLight,
+            EventKind::StageTriggered(Stage::Brief),
+            EventKind::StageTriggered(Stage::Spec),
+            EventKind::StageTriggered(Stage::Tasks),
+            EventKind::StageTriggered(Stage::Review),
+            EventKind::StageTriggered(Stage::Test),
+            EventKind::StageTriggered(Stage::Done),
+            EventKind::ArtifactVersionAppended,
+            EventKind::StagePromptVersionAppended,
+            EventKind::TodoStatusChanged,
+            EventKind::Paused,
+            EventKind::Resumed,
+            EventKind::MessageInjected,
+            EventKind::SubAgentSpawned,
+            EventKind::SubAgentArchived,
+            EventKind::SubAgentRenamed,
+            EventKind::ReviewerSignoffIteration,
+            EventKind::TicketClosed,
+            EventKind::ReworkTicketCreated,
+            EventKind::StallDetected,
+            EventKind::StallRecoveryAttempted,
+            EventKind::ThinkingFallbackRecorded,
+        ]
+    }
+
+    #[test]
+    fn appends_are_append_only_and_never_mutate_earlier_events() {
+        let mut log = InMemoryEventLog::new();
+
+        let first = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::TicketCreated,
+            Actor::KanByteAgent,
+            "brief",
+        ));
+        let snapshot_before = log.all_events();
+        assert_eq!(snapshot_before.len(), 1);
+
+        log.append(NewEvent::new("KB-1", EventKind::HumanGreenLight, Actor::HumanUi, ""));
+        log.append(NewEvent::new(
+            "KB-2",
+            EventKind::TicketCreated,
+            Actor::OverseerAgent,
+            "spec",
+        ));
+
+        assert_eq!(log.event_count(), 3);
+        assert_eq!(log.all_events()[0], &first);
+        let seqs: Vec<u64> = log.all_events().iter().map(|event| event.seq()).collect();
+        assert_eq!(seqs, [1, 2, 3]);
+
+        for pair in log.all_events().windows(2) {
+            assert!(pair[1].occurred_at() >= pair[0].occurred_at());
+        }
+    }
+
+    #[test]
+    fn history_filters_by_ticket_in_append_order() {
+        let mut log = InMemoryEventLog::new();
+        log.append(NewEvent::new("KB-1", EventKind::TicketCreated, Actor::KanByteAgent, ""));
+        log.append(NewEvent::new("KB-2", EventKind::TicketCreated, Actor::KanByteAgent, ""));
+        log.append(NewEvent::new("KB-1", EventKind::HumanGreenLight, Actor::HumanUi, ""));
+        log.append(NewEvent::new("KB-1", EventKind::TicketClosed, Actor::Auto, ""));
+
+        let kb1: Vec<EventKind> = log.events_for("KB-1").iter().map(|event| event.kind()).collect();
+        assert_eq!(
+            kb1,
+            [
+                EventKind::TicketCreated,
+                EventKind::HumanGreenLight,
+                EventKind::TicketClosed,
+            ]
+        );
+        assert_eq!(log.events_for("KB-9").len(), 0);
+    }
+
+    #[test]
+    fn every_r1_event_kind_is_individually_recordable() {
+        let mut log = InMemoryEventLog::new();
+
+        for (index, kind) in all_r1_event_kinds().into_iter().enumerate() {
+            let stored = log.append(NewEvent::new("KB-1", kind, Actor::Auto, ""));
+            assert_eq!(stored.kind(), kind);
+            assert_eq!(stored.seq(), index as u64 + 1);
+        }
+
+        let stored_kinds: Vec<EventKind> = log.all_events().iter().map(|event| event.kind()).collect();
+        assert_eq!(stored_kinds, all_r1_event_kinds());
+        assert_eq!(stored_kinds.len(), 23);
+    }
+
+    #[test]
+    fn pause_resume_and_sub_agent_lifecycle_are_distinct_events() {
+        assert_ne!(EventKind::Paused, EventKind::Resumed);
+        assert_ne!(EventKind::SubAgentSpawned, EventKind::SubAgentArchived);
+        assert_ne!(EventKind::SubAgentSpawned, EventKind::SubAgentRenamed);
+        assert_ne!(EventKind::SubAgentArchived, EventKind::SubAgentRenamed);
+
+        let mut log = InMemoryEventLog::new();
+        log.append(NewEvent::new("KB-1", EventKind::Paused, Actor::HumanUi, "todo-1"));
+        log.append(NewEvent::new("KB-1", EventKind::Resumed, Actor::HumanUi, "todo-1"));
+        log.append(NewEvent::new(
+            "KB-1",
+            EventKind::SubAgentSpawned,
+            Actor::KanByteAgent,
+            "TASK-EXECUTOR ada",
+        ));
+        log.append(NewEvent::new(
+            "KB-1",
+            EventKind::SubAgentRenamed,
+            Actor::KanByteAgent,
+            "TASK-EXECUTOR amy",
+        ));
+        log.append(NewEvent::new(
+            "KB-1",
+            EventKind::SubAgentArchived,
+            Actor::KanByteAgent,
+            "TASK-EXECUTOR amy",
+        ));
+
+        let kinds: Vec<EventKind> = log.events_for("KB-1").iter().map(|event| event.kind()).collect();
+        assert_eq!(kinds.len(), 5);
+        assert!(kinds.windows(2).all(|pair| pair[0] != pair[1]));
+    }
+
+    #[test]
+    fn stage_triggers_carry_the_stage_and_actor_channel() {
+        let mut log = InMemoryEventLog::new();
+
+        for (stage, actor) in [
+            (Stage::Spec, Actor::HumanUi),
+            (Stage::Tasks, Actor::OverseerAgent),
+            (Stage::Review, Actor::KanByteAgent),
+            (Stage::Test, Actor::Auto),
+        ] {
+            let stored = log.append(NewEvent::new("KB-1", EventKind::StageTriggered(stage), actor, ""));
+            assert_eq!(stored.kind(), EventKind::StageTriggered(stage));
+            assert_eq!(stored.actor(), actor);
+        }
+    }
+
+    #[test]
+    fn all_actor_channels_round_trip() {
+        let mut log = InMemoryEventLog::new();
+
+        for actor in [Actor::HumanUi, Actor::OverseerAgent, Actor::KanByteAgent, Actor::Auto] {
+            let stored = log.append(NewEvent::new("KB-1", EventKind::TicketCreated, actor, ""));
+            assert_eq!(stored.actor(), actor);
+        }
+
+        assert_eq!(Actor::HumanUi.as_str(), "human-UI");
+        assert_eq!(Actor::OverseerAgent.as_str(), "Overseer-Agent");
+        assert_eq!(Actor::KanByteAgent.as_str(), "KanByte agent");
+        assert_eq!(Actor::Auto.as_str(), "auto");
+    }
+
+    #[test]
+    fn event_details_and_references_are_preserved() {
+        let mut log = InMemoryEventLog::new();
+        log.append(NewEvent::new(
+            "KB-1",
+            EventKind::TodoStatusChanged,
+            Actor::Auto,
+            "todo-1 future -> in-progress",
+        ));
+        log.append(NewEvent::new(
+            "KB-1",
+            EventKind::ArtifactVersionAppended,
+            Actor::KanByteAgent,
+            "spec v2",
+        ));
+
+        let events = log.events_for("KB-1");
+        assert_eq!(events[0].detail(), "todo-1 future -> in-progress");
+        assert_eq!(events[1].detail(), "spec v2");
+        assert_eq!(events[0].ticket_reference(), "KB-1");
+    }
+}
