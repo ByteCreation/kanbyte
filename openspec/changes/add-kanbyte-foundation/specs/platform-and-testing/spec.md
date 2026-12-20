@@ -33,6 +33,15 @@ The app SHALL ship unit tests for domain logic and integration tests for API + p
 - **WHEN** changes are proposed
 - **THEN** unit and integration suites pass before merge
 
+### Requirement: WebUI browser test suite
+
+The WebUI SHALL be covered by an automated browser test suite driving the app as served (nginx front, no mocked backend), exercising every card control and board behaviour, and serving as the UI path for the dual-path contract tests required by api-parity.
+
+#### Scenario: Control click-through
+
+- **WHEN** the suite exercises a card control (e.g. the delete-confirm popup, pause/resume icon swap)
+- **THEN** the rendered behaviour matches the board-ui spec and the resulting state matches the API-path result
+
 ### Requirement: Maintained domain glossary
 
 A domain glossary SHALL be maintained in the repository and updated in the same change that introduces or renames a domain term, supporting domain-driven design.
