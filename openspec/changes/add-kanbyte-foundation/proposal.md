@@ -37,4 +37,4 @@ kanbyte is an agent-driven Kanban organizer: work items (tickets) progress throu
 
 - New codebase (no existing code affected). New dependencies: `laravel-rust` 0.x crates (breaking changes expected between minors — pin exact versions), Inertia React, SQLite driver.
 - New runtime: one Docker container per project; SQLite file volume; network-only security boundary.
-- External system: OpenCode (agent runtime and ticket entry point) — integration via its sessions/API; stage prompts seeded from `openspec/diagrams/Flow.drawio.png`.
+- External system: OpenCode (agent runtime and ticket entry point) — integration via its sessions/API; stage prompts seeded from `openspec/diagrams/Flow.drawio` (XML source of truth).

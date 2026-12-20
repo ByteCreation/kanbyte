@@ -45,7 +45,7 @@ The pipeline SHALL allow cycles, not just forward edges: a review outcome SHALL 
 
 ### Requirement: Ungated stages auto-advance
 
-When a stage completes and its transition is not gated, the system SHALL automatically trigger the next stage action, continuing until a gate or a terminal state is reached.
+When a stage completes and its transition is not gated, the system SHALL automatically trigger the next stage action, logging the trigger with actor `auto`, continuing until a gate or a terminal state is reached.
 
 #### Scenario: Auto-advance after tasks executed
 
@@ -54,7 +54,7 @@ When a stage completes and its transition is not gated, the system SHALL automat
 
 ### Requirement: Gates stop progression
 
-Gated actions (per the Flow diagram: the human green-light and any gated action) SHALL NOT auto-continue; only the explicit gate event releases progression, and gated stops are never recovered automatically.
+Gated actions SHALL NOT auto-continue; the gate set is the human green-light gate and the terminal Done state. Only the explicit gate event releases progression, and gated stops are never recovered automatically.
 
 #### Scenario: Green-light gate holds
 
