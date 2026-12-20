@@ -1,0 +1,9 @@
+# OS/editor
+.DS_Store
+*.swp
+*~
+
+# Environment/secrets
+.env
+.env.*
+!.env.example
