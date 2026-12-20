@@ -1,0 +1,83 @@
+# nginx front listener (design decision 10).
+#
+# Rendered by docker/entrypoint.sh via `envsubst '$NGINX_PORT $APP_PORT'` —
+# only those two env vars are substituted; everything else (nginx runtime
+# variables like $host, $uri) passes through untouched.
+#
+# Listens on ${NGINX_PORT} (env-driven, decision 12) and reverse-proxies
+# dynamic requests to the Laravel Rust binary on 127.0.0.1:${APP_PORT}.
+
+daemon off;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    access_log /dev/stdout;
+    sendfile on;
+    keepalive_timeout 65;
+
+    # Temp paths under /tmp: the container runs as a non-root user and the
+    # nginx prefix directory is not writable by it.
+    client_body_temp_path /tmp/nginx/client_body;
+    proxy_temp_path /tmp/nginx/proxy;
+    fastcgi_temp_path /tmp/nginx/fastcgi;
+    uwsgi_temp_path /tmp/nginx/uwsgi;
+    scgi_temp_path /tmp/nginx/scgi;
+
+    server {
+        listen ${NGINX_PORT};
+        server_name _;
+
+        # Built Inertia React assets and other static files are served
+        # straight from disk (decision 10).
+        root /app/public;
+
+        # Hashed production assets: immutable, cache forever.
+        location /build/ {
+            add_header Cache-Control "public, immutable";
+            try_files $uri =404;
+        }
+
+        # Everything else: static file from disk if it exists, otherwise the
+        # app binary renders it (Inertia root view, routes, /up health).
+        location / {
+            try_files $uri @app;
+        }
+
+        location @app {
+            proxy_pass http://127.0.0.1:${APP_PORT};
+            proxy_http_version 1.1;
+            # Pass the original Host through: the framework's TrustHosts
+            # middleware compares it against APP_URL and rejects mismatches
+            # with a 400.
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # SSE event streams (design decision 4): buffering disabled, HTTP/1.1,
+        # and a read timeout far above the EventStream's 15s keepalive so
+        # streams stay open. Skeleton location — the concrete /api/events
+        # route lands in phase E; the proxy settings here are what it needs.
+        location /api/events {
+            proxy_pass http://127.0.0.1:${APP_PORT};
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header Connection "";
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_buffering off;
+            proxy_cache off;
+            proxy_read_timeout 1h;
+        }
+    }
+}

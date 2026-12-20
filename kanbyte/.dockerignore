@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+node_modules
+target
+public/build
+public/hot
+storage
+bootstrap/ssr
+*.log
+Dockerfile
+.dockerignore
+docker-compose.yml
