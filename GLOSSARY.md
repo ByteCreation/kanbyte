@@ -73,5 +73,6 @@ Source of truth for terminology: `openspec/diagrams/*.drawio` (XML over PNG) and
 - **Parity matrix**: published mapping of UI control → endpoint → pre-state → state delta → events emitted.
 - **Dual-path contract test**: action performed via UI path (Playwright) and API path (cargo), asserting identical state + event shape with only the actor differing.
 - **Trait-first design**: domain traits written first with trait tests, then business logic; framework and external tools isolated behind traits.
+- **Module layers**: domain (traits) → application (services) → api → ui; infrastructure adapters (sqlite, opencode, herdr, sse) implement domain traits only — the dependency direction never inverts (design decision 13).
 - **Glossary discipline**: this file is updated in the same change that introduces or renames a term.
 - **Host portability**: the app runs in any Docker-capable environment; all host-specific values (ports, OpenCode endpoint, herdr path, timeouts, volume paths) come from env/config; no hardcoded workstation paths.
