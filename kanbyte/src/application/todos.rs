@@ -19,13 +19,20 @@
 //!   returns them to `in-progress` (the status they were paused from — the
 //!   schema keeps no pre-pause status, and a paused todo's work resumes as
 //!   in-progress).
-//! - **Dependency gating** (artifacts-and-todos R5) is not wired here in
-//!   E-1a: the resolver exists but no endpoint in this part's deliverable
-//!   list exposes dependency state; wiring `is_blocked` into status
-//!   transitions is a later part's decision.
+//! - **Dependency gating** (artifacts-and-todos R5; FLAG E-1b): every status
+//!   transition through [`TodoService::update_status`] and every
+//!   [`TodoService::resume`] checks the [`DependencyResolver`] BEFORE the
+//!   transition — a BLOCKED todo (a prerequisite unsatisfied in the live
+//!   snapshot) refuses with 422 carrying the blocking dependency detail.
+//!   [`TodoService::pause`] is EXEMPT: halting work is never execution-
+//!   relevant (a todo that became blocked mid-flight may still be paused;
+//!   resuming it then refuses until the prerequisite completes).
 
+use crate::application::dependencies::DependencyResolver;
 use crate::application::event_log::EventLogService;
-use crate::domain::{Actor, EventKind, Ticket as TicketTrait, TodoStatus};
+use crate::domain::{
+    Actor, DependencyStatuses, DependencyTarget, EventKind, Ticket as TicketTrait, TicketStatus, TodoId, TodoStatus,
+};
 use crate::infra::sqlite::artifacts::ArtifactRepository;
 use crate::infra::sqlite::tickets::TicketRepository;
 use crate::infra::sqlite::todos::{TodoRepository, TodoView};
@@ -64,6 +71,17 @@ fn status_word(status: TodoStatus) -> &'static str {
     }
 }
 
+fn ticket_status_word(status: TicketStatus) -> &'static str {
+    match status {
+        TicketStatus::Pending => "pending",
+        TicketStatus::GreenLit => "green-lit",
+        TicketStatus::InProgress => "in-progress",
+        TicketStatus::Closed => "closed",
+        TicketStatus::Done => "done",
+        TicketStatus::Inactive => "inactive",
+    }
+}
+
 /// The todo service: list, status transitions, pause/resume, and the
 /// send-message channel — every state change logged through the event hub.
 #[derive(Clone, Copy, Debug, Default)]
@@ -72,6 +90,7 @@ pub struct TodoService {
     artifacts: ArtifactRepository,
     tickets: TicketRepository,
     events: EventLogService,
+    dependencies: DependencyResolver,
 }
 
 impl TodoService {
@@ -95,9 +114,11 @@ impl TodoService {
 
     /// Sets a todo's status, logged as `TodoStatusChanged` (artifacts-and-
     /// todos R3). Record-only todos refuse every action (422); the ticket's
-    /// Done/inactive state guards apply (409/422).
+    /// Done/inactive state guards apply (409/422); dependency gating applies
+    /// (422 while a prerequisite is unsatisfied — see [`ensure_unblocked`]).
     pub async fn update_status(&self, todo_id: &str, status: TodoStatus, actor: Actor) -> laravel::Result<TodoView> {
         let (_, ticket_reference) = self.require_actionable(todo_id).await?;
+        self.ensure_unblocked(todo_id).await?;
         let todo = self.todos.set_status(todo_id, status).await?;
         self.events
             .record(
@@ -111,7 +132,10 @@ impl TodoService {
     }
 
     /// Pauses an in-progress todo (board-ui R6): status `paused`, logged as
-    /// `Paused`. Only an in-progress todo pauses (422 otherwise).
+    /// `Paused`. Only an in-progress todo pauses (422 otherwise). Dependency
+    /// gating does NOT apply here (module docs: halting work is never
+    /// execution-relevant) — a todo that became blocked mid-flight can still
+    /// pause; resuming it then refuses until the prerequisite completes.
     pub async fn pause(&self, todo_id: &str, actor: Actor) -> laravel::Result<TodoView> {
         let (todo, ticket_reference) = self.require_actionable(todo_id).await?;
         if todo.status != TodoStatus::InProgress {
@@ -136,7 +160,9 @@ impl TodoService {
     }
 
     /// Resumes a paused todo (board-ui R6): back to `in-progress`, logged as
-    /// `Resumed`. Only a paused todo resumes (422 otherwise).
+    /// `Resumed`. Only a paused todo resumes (422 otherwise); dependency
+    /// gating applies — resuming a blocked todo refuses (422) until its
+    /// prerequisite completes.
     pub async fn resume(&self, todo_id: &str, actor: Actor) -> laravel::Result<TodoView> {
         let (todo, ticket_reference) = self.require_actionable(todo_id).await?;
         if todo.status != TodoStatus::Paused {
@@ -148,6 +174,7 @@ impl TodoService {
                 ),
             ));
         }
+        self.ensure_unblocked(todo_id).await?;
         let todo = self.todos.set_status(todo_id, TodoStatus::InProgress).await?;
         self.events
             .record(
@@ -165,13 +192,14 @@ impl TodoService {
     /// ticket. Record-only todos refuse (422 — display-only); the ticket's
     /// Done/inactive state guards apply (409/422).
     ///
-    /// FLAG E1a (documented decision): live OpenCode session delivery is not
-    /// wired at this layer in E-1a (same rationale as the ticket review
-    /// prompt — no driver registration at the HTTP boundary within this
-    /// part's file boundaries). The event log records the prompt; the
-    /// run-level delivery path
+    /// FLAG E1a → E-1b (documented decisions): this service layer records the
+    /// event ONLY; Phase E-1b adds best-effort live delivery ABOVE this layer
+    /// — the handler calls
+    /// [`deliver_to_todo_owner`](crate::application::delivery::deliver_to_todo_owner)
+    /// after the event is recorded (fail-soft — the event log remains the
+    /// record; the run-level path
     /// ([`AgentSupervisorService::inject_message`](crate::application::agent_supervisor::AgentSupervisorService::inject_message))
-    /// remains the service-level capability.
+    /// remains the service-level capability).
     pub async fn send_message(&self, todo_id: &str, message: &str, actor: Actor) -> laravel::Result<TodoView> {
         let (todo, ticket_reference) = self.require_actionable(todo_id).await?;
         self.events
@@ -183,6 +211,32 @@ impl TodoService {
             )
             .await?;
         Ok(todo)
+    }
+
+    /// The dependency-gating enforcement point (artifacts-and-todos R5;
+    /// FLAG E-1b): refuses a status transition while ANY prerequisite of
+    /// `todo_id` is unsatisfied in the live status snapshot (the resolver's
+    /// fail-closed rule), with 422 carrying the blocking dependency detail.
+    /// No dependency edges ⇒ never blocked (the pre-E-1b behavior).
+    async fn ensure_unblocked(&self, todo_id: &str) -> laravel::Result<()> {
+        let id = TodoId::new(todo_id);
+        if !self.dependencies.is_blocked(&id).await? {
+            return Ok(());
+        }
+        let statuses = self.dependencies.statuses().await?;
+        let mut blockers = Vec::new();
+        for prerequisite in self.dependencies.prerequisites(&id).await? {
+            if !prerequisite.satisfied_by(&statuses) {
+                blockers.push(describe_prerequisite(&prerequisite, &statuses));
+            }
+        }
+        Err(laravel::abort_with(
+            422,
+            format!(
+                "todo {todo_id} is blocked — prerequisite(s) not satisfied: {}",
+                blockers.join("; ")
+            ),
+        ))
     }
 
     /// Loads a todo and the actionable guard chain: todo exists (404), is
@@ -225,5 +279,29 @@ impl TodoService {
             ));
         }
         Ok((todo, ticket_reference))
+    }
+}
+
+/// One blocking prerequisite in the 422 detail: what it is and the live status
+/// that fails the satisfaction rule (a todo prerequisite needs `Complete`; a
+/// ticket prerequisite needs `Closed` or `Done`). Unknown statuses describe
+/// themselves as unknown — the resolver's fail-closed rule treats them as
+/// unsatisfied, and the detail says why.
+fn describe_prerequisite(target: &DependencyTarget, statuses: &DependencyStatuses) -> String {
+    match target {
+        DependencyTarget::Todo(prerequisite) => {
+            let status = statuses
+                .todos
+                .get(prerequisite)
+                .map_or("unknown", |status| status_word(*status));
+            format!("todo {prerequisite} is {status} (needs complete)")
+        }
+        DependencyTarget::Ticket(reference) => {
+            let status = statuses
+                .tickets
+                .get(reference)
+                .map_or("unknown", |status| ticket_status_word(*status));
+            format!("ticket {reference} is {status} (needs closed or done)")
+        }
     }
 }

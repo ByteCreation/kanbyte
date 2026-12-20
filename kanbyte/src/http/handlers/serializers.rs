@@ -6,9 +6,15 @@
 use serde_json::{Value, json};
 
 use crate::application::todos::TodoListItem;
-use crate::domain::{Stage, TicketStatus, TodoStatus};
-use crate::infra::sqlite::events::StoredEvent;
+use crate::domain::{ArtifactVersion, RunStatus, Stage, SubAgentRole, TicketStatus, TodoStatus};
+use crate::infra::sqlite::runs::AgentRunView;
+use crate::infra::sqlite::stage_prompts::StagePromptView;
 use crate::infra::sqlite::tickets::TicketView;
+
+// The event-row wire shape lives with the SSE adapter (its canonical home —
+// the stream and the History timeline must never drift apart); the timeline
+// handler keeps importing it from here.
+pub use crate::infra::sse::event_json;
 
 pub fn stage_str(stage: Stage) -> &'static str {
     match stage {
@@ -69,16 +75,43 @@ pub fn todo_json(item: &TodoListItem) -> Value {
     })
 }
 
-/// One event-log row (the History timeline). The stored kind/stage strings
-/// pass through as-is — they ARE the canonical stored forms
-/// (`infra::sqlite::mapping`), so the timeline needs no re-parsing.
-pub fn event_json(event: &StoredEvent) -> Value {
+pub fn run_status_str(status: RunStatus) -> &'static str {
+    match status {
+        RunStatus::Active => "active",
+        RunStatus::Paused => "paused",
+        RunStatus::Stalled => "stalled",
+        RunStatus::Completed => "completed",
+    }
+}
+
+/// One agent run (the heartbeat endpoint's resource): the run's identity,
+/// pairing (ticket reference + role), session, liveness counters.
+pub fn run_json(run: &AgentRunView) -> Value {
     json!({
-        "seq": event.seq,
-        "kind": event.kind,
-        "stage": event.stage,
-        "actor": event.actor,
-        "detail": event.detail,
-        "occurred_at": event.occurred_at.to_string(),
+        "db_id": run.db_id,
+        "ticket_reference": run.ticket_reference,
+        "role": run.role.map(SubAgentRole::display_name),
+        "session_name": run.session_name,
+        "status": run_status_str(run.status),
+        "heartbeat_count": run.heartbeat_count,
+        "signoff_iterations": run.signoff_iterations,
+    })
+}
+
+/// One artifact version (artifacts-and-todos R1: immutable, append-only).
+pub fn artifact_version_json(version: &ArtifactVersion) -> Value {
+    json!({
+        "version": version.version(),
+        "content": version.content(),
+    })
+}
+
+/// One stage-prompt version (agent-integration R5: the current version or an
+/// entry of the version log).
+pub fn prompt_json(prompt: &StagePromptView) -> Value {
+    json!({
+        "stage": stage_str(prompt.stage),
+        "version": prompt.version,
+        "content": prompt.content,
     })
 }

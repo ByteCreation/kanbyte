@@ -3,6 +3,10 @@
 //! 9: the UI is a thin client over the API; there is no privileged
 //! human-only path).
 //!
+//! Phase E-1b completes the surface (task 5.1): the stage-outcome endpoints
+//! (review/test outcome + execution-complete), artifact reads, stage-prompt
+//! reads, the agent heartbeat, and the SSE event stream.
+//!
 //! Auth (scoped-token middleware, task 5.3): every route below the group
 //! runs [`authenticate_scoped_token`] — no bearer token ⇒ the HumanUi
 //! channel (single user, no login — gap G5); a valid scoped token ⇒ its
@@ -17,7 +21,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::application::tokens::Scope;
-use crate::http::handlers::{board, history, pipeline, tickets, todos, tokens};
+use crate::http::handlers::{agent_runs, artifacts, board, events, history, pipeline, prompts, tickets, todos, tokens};
 use crate::http::middleware::{authenticate_scoped_token, require_scope};
 
 pub fn routes(route: &mut Router) {
@@ -76,6 +80,48 @@ pub fn routes(route: &mut Router) {
         route
             .post("/tickets/{reference}/brief-restart", pipeline::brief_restart)
             .middleware(require_scope(Scope::PipelineTrigger));
+        // Stage-outcome endpoints (Phase E-1b; pipeline-orchestration R3/R4):
+        // the agent API drives the pipeline past Review/Test to Done.
+        route
+            .post("/tickets/{reference}/review-outcome", pipeline::review_outcome)
+            .middleware(require_scope(Scope::PipelineTrigger));
+        route
+            .post("/tickets/{reference}/test-outcome", pipeline::test_outcome)
+            .middleware(require_scope(Scope::PipelineTrigger));
+        route
+            .post("/tickets/{reference}/execution-complete", pipeline::execution_complete)
+            .middleware(require_scope(Scope::PipelineTrigger));
+
+        // --- Artifacts (Phase E-1b; task 5.1; artifacts-and-todos R1) ------
+        route
+            .get("/tickets/{reference}/artifact", artifacts::show)
+            .middleware(require_scope(Scope::TicketsRead));
+        route
+            .get("/tickets/{reference}/artifact/versions", artifacts::versions)
+            .middleware(require_scope(Scope::TicketsRead));
+
+        // --- Stage prompts (Phase E-1b; task 5.1; agent-integration R5) ----
+        route
+            .get("/prompts", prompts::index)
+            .middleware(require_scope(Scope::PromptsRead));
+        route
+            .get("/prompts/{stage}", prompts::show)
+            .middleware(require_scope(Scope::PromptsRead));
+        route
+            .get("/prompts/{stage}/versions", prompts::versions)
+            .middleware(require_scope(Scope::PromptsRead));
+
+        // --- Agent runs (Phase E-1b; task 5.1; agent-integration R6) -------
+        route
+            .post("/agent-runs/{id}/heartbeat", agent_runs::heartbeat)
+            .middleware(require_scope(Scope::RunsWrite));
+
+        // --- SSE event stream (Phase E-1b; task 5.1; design decision 4) ----
+        // tickets:read: the stream IS the History timeline as push — the
+        // timeline endpoint already reads under this scope (api-parity R4).
+        route
+            .get("/events/stream", events::stream)
+            .middleware(require_scope(Scope::TicketsRead));
 
         // --- Todos (task 5.1; artifacts-and-todos R2/R3; board-ui R6) -----
         route

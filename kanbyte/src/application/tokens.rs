@@ -12,7 +12,9 @@
 //!
 //! - **Resource scopes** grant endpoint groups: `tickets:read`,
 //!   `tickets:write`, `pipeline:trigger`, `todos:read`, `todos:write`,
-//!   `tokens:admin`. The wildcard `*` grants every resource scope.
+//!   `tokens:admin`, `prompts:read`, `runs:write`. The wildcard `*` grants
+//!   every resource scope. (`prompts:read` and `runs:write` are additive —
+//!   Phase E-1b: the stage-prompt reads and the agent heartbeat endpoint.)
 //! - **Channel declarations** attribute the token's actor channel (the
 //!   schema has no actor column): `actor:overseer-agent` ⇒
 //!   [`Actor::OverseerAgent`], `actor:kanbyte-agent` ⇒
@@ -47,6 +49,10 @@ pub enum Scope {
     TodosWrite,
     /// Issue, revoke, and list tokens.
     TokensAdmin,
+    /// Read stage prompts: the current version per stage and the version log.
+    PromptsRead,
+    /// Write agent-run state: the heartbeat endpoint (agent-integration R6).
+    RunsWrite,
 }
 
 impl Scope {
@@ -59,13 +65,15 @@ impl Scope {
     pub const ACTOR_KANBYTE_AGENT: &'static str = "actor:kanbyte-agent";
 
     /// Every resource scope.
-    pub const ALL: [Scope; 6] = [
+    pub const ALL: [Scope; 8] = [
         Scope::TicketsRead,
         Scope::TicketsWrite,
         Scope::PipelineTrigger,
         Scope::TodosRead,
         Scope::TodosWrite,
         Scope::TokensAdmin,
+        Scope::PromptsRead,
+        Scope::RunsWrite,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -76,6 +84,8 @@ impl Scope {
             Scope::TodosRead => "todos:read",
             Scope::TodosWrite => "todos:write",
             Scope::TokensAdmin => "tokens:admin",
+            Scope::PromptsRead => "prompts:read",
+            Scope::RunsWrite => "runs:write",
         }
     }
 

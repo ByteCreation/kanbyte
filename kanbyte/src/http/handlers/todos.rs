@@ -76,15 +76,18 @@ pub async fn resume(Params(todo_id): Params<String>) -> laravel::Result<Json<Val
     Ok(Json(json!({ "todo": todo_ref_json(&todo) })))
 }
 
-/// `POST /api/todos/{todo_id}/message` — the send-message channel: the
-/// typed prompt is logged as `MessageInjected` for the agent executing the
-/// ticket (the flag on [`TodoService::send_message`] documents the E-1a
-/// delivery boundary). 422 on record-only todos.
+/// `POST /api/todos/{todo_id}/message` — the send-message channel: the typed
+/// prompt is logged as `MessageInjected` for the agent executing the ticket.
+/// Phase E-1b: after the event is recorded, the message is ALSO delivered to
+/// the owning agent's OpenCode session when there is one to deliver to
+/// (best-effort, fail-soft — [`deliver_to_todo_owner`]). 422 on record-only
+/// todos.
 pub async fn send_message(
     Params(todo_id): Params<String>,
     Valid(input): Valid<SendMessage>,
 ) -> laravel::Result<Json<Value>> {
     let actor = authenticated_actor()?;
     let todo = TodoService::new().send_message(&todo_id, &input.message, actor).await?;
+    crate::application::delivery::deliver_to_todo_owner(&todo_id, &input.message).await;
     Ok(Json(json!({ "todo": todo_ref_json(&todo) })))
 }

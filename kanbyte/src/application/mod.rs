@@ -45,6 +45,9 @@
 //!   record-only todos refuse every action).
 //! - [`tokens`] — scoped-token issuance/revocation/listing + the scope model
 //!   the auth middleware checks (task 5.3; api-parity R4).
+//! - [`delivery`] — best-effort live message delivery to the owning agent's
+//!   OpenCode session (Phase E-1b glue; fail-soft — the event log remains the
+//!   parity source of truth).
 //!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
@@ -58,6 +61,7 @@
 pub mod agent_integration;
 pub mod agent_supervisor;
 pub mod artifacts;
+pub mod delivery;
 pub mod dependencies;
 pub mod event_log;
 pub mod pipeline;

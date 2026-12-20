@@ -110,9 +110,11 @@ pub async fn restore(Params(reference): Params<String>) -> laravel::Result<Json<
 
 /// `POST /api/tickets/{reference}/review-prompt` — the review-link channel
 /// (board-ui R4/F8): a central prompt to the owning KanByte agent to review
-/// and edit the ticket; the submitted text is logged as an event (the flag
-/// on [`TicketService::review_prompt`](crate::application::tickets::TicketService::review_prompt)
-/// documents the E-1a delivery boundary).
+/// and edit the ticket; the submitted text is logged as an event. Phase
+/// E-1b: after the event is recorded, the message is ALSO delivered to the
+/// owning agent's OpenCode session when there is one to deliver to
+/// (best-effort, fail-soft — [`deliver_to_owning_agent`]; the event log
+/// remains the parity source of truth).
 pub async fn review_prompt(
     Params(reference): Params<String>,
     Valid(input): Valid<ReviewPrompt>,
@@ -121,5 +123,6 @@ pub async fn review_prompt(
     let ticket = TicketService::new()
         .review_prompt(&reference, &input.message, actor)
         .await?;
+    crate::application::delivery::deliver_to_owning_agent(&reference, &input.message).await;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }

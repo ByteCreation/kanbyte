@@ -121,13 +121,13 @@ impl TicketService {
     /// text is logged as a `MessageInjected` event on the ticket — the
     /// parity surface both paths share (design decision 9).
     ///
-    /// FLAG E1a (documented decision): live OpenCode session delivery is NOT
-    /// wired at this layer in E-1a — the HTTP boundary has no container
-    /// registration for the session driver (out of this part's file
-    /// boundaries), and handlers must not construct infra adapters
-    /// (decision 13). The event log is the ticket's source of truth
-    /// (history-and-event-log); the owning agent reads its prompts from the
-    /// ticket history, and the run-level delivery path
+    /// FLAG E1a → E-1b (documented decisions): this service layer records
+    /// the event ONLY — the parity surface both paths share (design decision
+    /// 9) and the ticket's source of truth (history-and-event-log). Phase
+    /// E-1b adds best-effort live delivery ABOVE this layer: the handler
+    /// calls [`deliver_to_owning_agent`](crate::application::delivery::deliver_to_owning_agent)
+    /// after the event is recorded (fail-soft — the event log remains the
+    /// record). The run-level delivery path
     /// ([`AgentSupervisorService::inject_message`](crate::application::agent_supervisor::AgentSupervisorService::inject_message))
     /// remains the service-level capability. Both paths (UI and API) hit
     /// this same method, so the parity invariant holds.
