@@ -14,6 +14,12 @@ pub fn configure() -> ApplicationBuilder {
             ("APP_DEBUG", "true"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
+            // Isolated test database: `refresh_database()` builds numbered slot copies from the
+            // migrations, so tests never read or write the development database.
+            (
+                "DATABASE_URL",
+                "sqlite://storage/app/testing.sqlite?mode=rwc&journal_mode=wal&synchronous=normal",
+            ),
             ("CACHE_STORE", "memory"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
