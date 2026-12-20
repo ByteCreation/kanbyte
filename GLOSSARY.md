@@ -71,6 +71,7 @@ Source of truth for terminology: `openspec/diagrams/*.drawio` (XML over PNG) and
 ## Engineering
 
 - **Parity matrix**: published mapping of UI control → endpoint → pre-state → state delta → events emitted.
+- **Agent token**: scoped credential for agent API access (api-parity R4); never seeded or committed with real values — configured from env/gitignored config (reviewer N2).
 - **Dual-path contract test**: action performed via UI path (Playwright) and API path (cargo), asserting identical state + event shape with only the actor differing.
 - **Trait-first design**: domain traits written first with trait tests, then business logic; framework and external tools isolated behind traits.
 - **Module layers**: domain (traits) → application (services) → api → ui; infrastructure adapters (sqlite, opencode, herdr, sse) implement domain traits only — the dependency direction never inverts (design decision 13).

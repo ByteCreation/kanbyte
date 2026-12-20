@@ -23,9 +23,9 @@ Trait-first order per owner directive: glossary → domain traits → trait test
 
 ## 3. Persistence
 
-- [ ] 3.1 Migrations + models implementing traits: tickets, ticket_edges, artifacts, artifact_versions, todos, dependencies, agent_runs, sub_agents, events
-- [ ] 3.2 Unique-id scheme (stable refs, never-reused todo ids) with DB constraints
-- [ ] 3.3 Soft-delete/restore repository methods (no hard delete)
+- [x] 3.1 Migrations + models implementing traits: tickets, ticket_edges, artifacts, artifact_versions, todos, dependencies, agent_runs, sub_agents, events
+- [x] 3.2 Unique-id scheme (stable refs, never-reused todo ids) with DB constraints
+- [x] 3.3 Soft-delete/restore repository methods (no hard delete)
 
 ## 4. Services
 

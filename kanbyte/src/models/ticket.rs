@@ -1,0 +1,61 @@
+use laravel::Enum;
+use laravel::db::Json;
+use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+/// Pipeline stage a ticket belongs to (DB column form; maps to `domain::Stage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum TicketStage {
+    Brief,
+    Spec,
+    Tasks,
+    Review,
+    Test,
+    Done,
+}
+
+/// Ticket lifecycle status (DB column form; maps to `domain::TicketStatus`).
+/// `Inactive` is the soft-deleted state — tickets are never hard-deleted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "kebab-case")]
+pub enum TicketStatus {
+    Pending,
+    GreenLit,
+    InProgress,
+    Closed,
+    Done,
+    Inactive,
+}
+
+#[model]
+pub struct Ticket {
+    pub id: i64,
+    /// Stable human-readable reference (`<REF>`), unique across all tickets.
+    pub reference: String,
+    pub title: String,
+    pub description: String,
+    pub stage: TicketStage,
+    #[default]
+    pub status: TicketStatus,
+    #[default]
+    pub tags: Json<Vec<String>>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+#[factory(Ticket)]
+pub struct TicketFactory;
+
+impl TicketFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Ticket> {
+        create!(Ticket {
+            reference: format!("KB-{}", fake.unique().number(1..=999_999_999)),
+            title: fake.sentence(),
+            description: fake.paragraph(),
+            stage: TicketStage::Brief,
+            tags: vec![],
+        })
+    }
+}
