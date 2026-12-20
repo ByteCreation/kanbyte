@@ -1,8 +1,11 @@
 mod app;
+pub mod application;
 pub mod config;
 mod console;
+pub mod domain;
 pub mod events;
 pub mod http;
+pub mod infra;
 pub mod listeners;
 pub mod models;
 pub mod routes;
