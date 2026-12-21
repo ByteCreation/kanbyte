@@ -137,10 +137,7 @@ export async function todoSnapshots(
  *  are identical in shape — kind, stage, normalized detail — AND differ ONLY
  *  in the recorded actor. */
 export function assertDualPathParity(sideA: EventRow[], actorA: string, sideB: EventRow[], actorB: string): void {
-    expect(
-        toFrames(sideA),
-        'dual-path contract violated: the event-log shapes differ',
-    ).toEqual(toFrames(sideB));
+    expect(toFrames(sideA), 'dual-path contract violated: the event-log shapes differ').toEqual(toFrames(sideB));
     const wrongA = sideA.filter((event) => event.actor !== actorA);
     expect(wrongA, `dual-path contract violated: side A events do not all record ${actorA}`).toHaveLength(0);
     const wrongB = sideB.filter((event) => event.actor !== actorB);

@@ -6,53 +6,53 @@
 # directory's gitignored dev `.env`, which must NOT drive the container;
 # deployment overrides use KANBYTE_-prefixed variables only.
 services:
-  kanbyte:
-    build:
-      context: .
-    image: kanbyte:latest
-    restart: unless-stopped
-    ports:
-      # Network-only exposure: nginx is the front listener; no TLS is
-      # terminated in-container (decision 10). Default binds the published
-      # port to loopback; set KANBYTE_BIND=0.0.0.0 to reach it from the
-      # network.
-      - "${KANBYTE_BIND:-127.0.0.1}:${KANBYTE_PORT:-8080}:8080"
-    environment:
-      # PRODUCTION-CORRECT LITERALS (reviewer diff-review): compose
-      # interpolates `${VAR}` from this directory's `.env` — which is the
-      # app's DEV config (APP_ENV=local, APP_DEBUG=true, APP_URL=:8000) and
-      # must NOT leak into the container. Everything production-critical is
-      # therefore a literal; deployment overrides use KANBYTE_-prefixed
-      # variables that the dev .env does not define.
-      APP_ENV: production
-      APP_DEBUG: "false"
-      # Gotcha 1 (reviewer): TrustHosts rejects a request whose Host header
-      # does not match APP_URL's host with a 400 in production (the port is
-      # ignored). The default matches the loopback-published address. Set
-      # KANBYTE_APP_URL to the hostname/IP the container is actually reached
-      # at (e.g. http://192.168.1.50:8080) and access it by that host.
-      APP_URL: ${KANBYTE_APP_URL:-http://127.0.0.1:8080}
-      # Empty by default: the entrypoint generates a key once and persists it
-      # on the storage volume (never committed, never baked into the image).
-      # Set KANBYTE_APP_KEY (or run key:generate) to supply a specific key.
-      APP_KEY: ${KANBYTE_APP_KEY:-}
-      # Gotcha 4 (reviewer): the binary must listen on all interfaces inside
-      # the container; nginx proxies to it on loopback (127.0.0.1:8000).
-      SERVER_HOST: 0.0.0.0
-      SERVER_PORT: 8000
-      # nginx front listener port inside the container (env-driven, rendered
-      # into the nginx config by docker/entrypoint.sh).
-      NGINX_PORT: 8080
-      # Portable SQLite: relative path resolved against APP_BASE_PATH=/app,
-      # i.e. the mounted volume below. WAL + normal synchronous per A1.
-      DB_CONNECTION: sqlite
-      DATABASE_URL: ${KANBYTE_DATABASE_URL:-sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal}
-      LOG_CHANNEL: stderr
-    volumes:
-      # Portable SQLite volume (decision 12): database + WAL sidecars,
-      # sessions, cache, and logs all live here and survive container
-      # replacement.
-      - kanbyte-data:/app/storage
+    kanbyte:
+        build:
+            context: .
+        image: kanbyte:latest
+        restart: unless-stopped
+        ports:
+            # Network-only exposure: nginx is the front listener; no TLS is
+            # terminated in-container (decision 10). Default binds the published
+            # port to loopback; set KANBYTE_BIND=0.0.0.0 to reach it from the
+            # network.
+            - '${KANBYTE_BIND:-127.0.0.1}:${KANBYTE_PORT:-8080}:8080'
+        environment:
+            # PRODUCTION-CORRECT LITERALS (reviewer diff-review): compose
+            # interpolates `${VAR}` from this directory's `.env` — which is the
+            # app's DEV config (APP_ENV=local, APP_DEBUG=true, APP_URL=:8000) and
+            # must NOT leak into the container. Everything production-critical is
+            # therefore a literal; deployment overrides use KANBYTE_-prefixed
+            # variables that the dev .env does not define.
+            APP_ENV: production
+            APP_DEBUG: 'false'
+            # Gotcha 1 (reviewer): TrustHosts rejects a request whose Host header
+            # does not match APP_URL's host with a 400 in production (the port is
+            # ignored). The default matches the loopback-published address. Set
+            # KANBYTE_APP_URL to the hostname/IP the container is actually reached
+            # at (e.g. http://192.168.1.50:8080) and access it by that host.
+            APP_URL: ${KANBYTE_APP_URL:-http://127.0.0.1:8080}
+            # Empty by default: the entrypoint generates a key once and persists it
+            # on the storage volume (never committed, never baked into the image).
+            # Set KANBYTE_APP_KEY (or run key:generate) to supply a specific key.
+            APP_KEY: ${KANBYTE_APP_KEY:-}
+            # Gotcha 4 (reviewer): the binary must listen on all interfaces inside
+            # the container; nginx proxies to it on loopback (127.0.0.1:8000).
+            SERVER_HOST: 0.0.0.0
+            SERVER_PORT: 8000
+            # nginx front listener port inside the container (env-driven, rendered
+            # into the nginx config by docker/entrypoint.sh).
+            NGINX_PORT: 8080
+            # Portable SQLite: relative path resolved against APP_BASE_PATH=/app,
+            # i.e. the mounted volume below. WAL + normal synchronous per A1.
+            DB_CONNECTION: sqlite
+            DATABASE_URL: ${KANBYTE_DATABASE_URL:-sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal}
+            LOG_CHANNEL: stderr
+        volumes:
+            # Portable SQLite volume (decision 12): database + WAL sidecars,
+            # sessions, cache, and logs all live here and survive container
+            # replacement.
+            - kanbyte-data:/app/storage
 
 volumes:
-  kanbyte-data:
+    kanbyte-data:

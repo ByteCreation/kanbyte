@@ -11,14 +11,15 @@
 import { expect, test } from '@playwright/test';
 
 import { apiPost, type TicketResource } from './helpers/api';
+import { assertDualPathParity, chainEvents, ticketSnapshots, todoSnapshots, toFrames } from './helpers/parity';
 import {
-    assertDualPathParity,
-    chainEvents,
-    ticketSnapshots,
-    todoSnapshots,
-    toFrames,
-} from './helpers/parity';
-import { clickControl, createBriefViaDialog, driveToStartedTasks, issueScopedToken, seedTodos, uniqueTitle } from './helpers/fixtures';
+    clickControl,
+    createBriefViaDialog,
+    driveToStartedTasks,
+    issueScopedToken,
+    seedTodos,
+    uniqueTitle,
+} from './helpers/fixtures';
 
 // The pilot tokens carry tickets:read ON TOP of the write scopes: the cargo
 // harness reads the event log directly (EventLogService), while this leg
@@ -63,9 +64,10 @@ test('contract: the stage trigger via both paths differs only in actor (api-pari
     expect(specB.ticket.stage).toBe('spec');
 
     // Rule 3 — identical resulting state (references normalized).
-    expect(await ticketSnapshots(request, [briefA, specA.ticket.reference]), 'the stage trigger produced different state on the two paths').toEqual(
-        await ticketSnapshots(request, [briefB.ticket.reference, specB.ticket.reference]),
-    );
+    expect(
+        await ticketSnapshots(request, [briefA, specA.ticket.reference]),
+        'the stage trigger produced different state on the two paths',
+    ).toEqual(await ticketSnapshots(request, [briefB.ticket.reference, specB.ticket.reference]));
 
     // Rule 4 — identical event-log shape; side A all human-UI, side B all its
     // agent channel; the kind shape pinned (cargo pilot 1's pin).
@@ -83,7 +85,11 @@ test('contract: the stage trigger via both paths differs only in actor (api-pari
 
 test('contract: the todo pause via both paths differs only in actor (api-parity R2)', async ({ page, request }) => {
     const title = uniqueTitle('parity todo pause');
-    const token = await issueScopedToken(request, 'contract-agent', [...PILOT_SCOPES, 'todos:write', 'actor:kanbyte-agent']);
+    const token = await issueScopedToken(request, 'contract-agent', [
+        ...PILOT_SCOPES,
+        'todos:write',
+        'actor:kanbyte-agent',
+    ]);
 
     // Equivalent-state pre-state: the chain Brief → Spec → Tasks on BOTH sides
     // through the parity endpoints (side A untokenized ⇒ HumanUi, side B
@@ -92,8 +98,16 @@ test('contract: the todo pause via both paths differs only in actor (api-parity 
     // in-progress (the popup lives on in-progress rows, board-ui R6).
     const chainA = await driveToStartedTasks(request, title);
     const chainB = await driveToStartedTasks(request, title, token);
-    const { todoIds: todosA } = seedTodos(chainA.tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
-    const { todoIds: todosB } = seedTodos(chainB.tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const { todoIds: todosA } = seedTodos(chainA.tasksReference, {
+        count: 1,
+        statuses: ['in-progress'],
+        agent: 'Executor One',
+    });
+    const { todoIds: todosB } = seedTodos(chainB.tasksReference, {
+        count: 1,
+        statuses: ['in-progress'],
+        agent: 'Executor One',
+    });
     const [todoA] = todosA;
     const [todoB] = todosB;
     const chainARefs = [chainA.briefReference, chainA.specReference, chainA.tasksReference];

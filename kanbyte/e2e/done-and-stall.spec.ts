@@ -71,10 +71,7 @@ test('the stall badge rides a seeded stalled run and a heartbeat clears it (row 
         `/api/agent-runs/${runId}/heartbeat`,
     );
     expect(heartbeat.run.status).toBe('active');
-    const history = await apiGet<{ history: { events: EventRow[] } }>(
-        request,
-        `/api/tickets/${reference}/history`,
-    );
+    const history = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${reference}/history`);
     const recovery = history.history.events.find((event) => event.kind === 'stall_recovery_attempted');
     expect(recovery, 'the heartbeat logged no stall_recovery_attempted event').toBeDefined();
     expect(recovery?.detail).toContain('resolved');

@@ -101,7 +101,10 @@ test('card anatomy: dependency edges render on the card (row 5)', async ({ page,
     await expect(card).toContainText(`deps: ${todoIds[1]} → ${todoIds[0]}`);
 });
 
-test('artifact rows render with assigned-agent icons; record-only rows greyed (rows 9, 25)', async ({ page, request }) => {
+test('artifact rows render with assigned-agent icons; record-only rows greyed (rows 9, 25)', async ({
+    page,
+    request,
+}) => {
     const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('artifact rows'));
     const { todoIds } = seedTodos(tasksReference, {
         count: 3,
@@ -148,7 +151,9 @@ test('the New Brief dialog creates the opening Brief (row 13)', async ({ page, r
 
     // The dialog closes and the board reloads with the new Brief card.
     await expect(page.getByPlaceholder('Title')).toHaveCount(0);
-    await expect(page.locator('section[aria-label="Brief column"]').getByRole('heading', { name: title })).toBeVisible();
+    await expect(
+        page.locator('section[aria-label="Brief column"]').getByRole('heading', { name: title }),
+    ).toBeVisible();
 
     // The ticket really exists through the parity endpoint (HumanUi channel).
     const body = await apiGet<{ tickets: TicketResource[] }>(request, '/api/tickets');

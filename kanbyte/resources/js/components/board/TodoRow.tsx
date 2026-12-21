@@ -130,7 +130,10 @@ export function TodoRow({ item, index, canAction }: Props) {
     };
 
     return (
-        <li data-testid={`todo-row-${item.id}`} className={`flex items-center gap-2 ${greyed ? 'text-zinc-400 dark:text-zinc-500' : ''}`}>
+        <li
+            data-testid={`todo-row-${item.id}`}
+            className={`flex items-center gap-2 ${greyed ? 'text-zinc-400 dark:text-zinc-500' : ''}`}
+        >
             <div className="relative shrink-0" ref={container}>
                 {item.status === 'in-progress' && canAction ? (
                     // The edit control: opens the pause/message popup.

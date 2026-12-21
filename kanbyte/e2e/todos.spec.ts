@@ -18,7 +18,10 @@ async function todoStatus(request: APIRequestContext, todoId: string): Promise<s
     return todo?.status ?? '';
 }
 
-test('the todo popup pauses an in-progress todo and the pause icon resumes it (rows 22, 23)', async ({ page, request }) => {
+test('the todo popup pauses an in-progress todo and the pause icon resumes it (rows 22, 23)', async ({
+    page,
+    request,
+}) => {
     const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('todo popup'));
     const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
     const todoId = todoIds[0];
@@ -75,7 +78,10 @@ test('the todo popup sends a message to the executing agent (row 24)', async ({ 
     expect(injected?.actor).toBe('human-UI');
 });
 
-test('resuming a dependency-blocked todo is refused and the refusal toasts (rows 23, 28)', async ({ page, request }) => {
+test('resuming a dependency-blocked todo is refused and the refusal toasts (rows 23, 28)', async ({
+    page,
+    request,
+}) => {
     const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('blocked resume'));
     const { todoIds } = seedTodos(tasksReference, { count: 2, statuses: ['in-progress', 'paused'] });
     const [blockerId, blockedId] = todoIds;
@@ -99,7 +105,10 @@ test('resuming a dependency-blocked todo is refused and the refusal toasts (rows
     expect(await todoStatus(request, blockedId)).toBe('paused');
 });
 
-test('record-only and future rows carry no triggers; complete rows stay display-only (row 25)', async ({ page, request }) => {
+test('record-only and future rows carry no triggers; complete rows stay display-only (row 25)', async ({
+    page,
+    request,
+}) => {
     const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('display-only rows'));
     const { todoIds } = seedTodos(tasksReference, { count: 3, statuses: ['record-only', 'future', 'complete'] });
 
@@ -118,7 +127,10 @@ test('record-only and future rows carry no triggers; complete rows stay display-
     await expect(card.getByTestId(`todo-row-${todoIds[2]}`)).not.toHaveClass(/text-zinc-400/);
 });
 
-test('a status transition through the API is visible on the board (agent-path fixture leg)', async ({ page, request }) => {
+test('a status transition through the API is visible on the board (agent-path fixture leg)', async ({
+    page,
+    request,
+}) => {
     // The executing agents drive todo lifecycle through PATCH status (the
     // agent-API-only endpoint); the UI must show the result on reload — the
     // dual-channel visibility api-parity R4 pins (agent write visible to UI).

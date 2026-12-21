@@ -52,7 +52,8 @@ export default defineConfig({
             E2E_DB_FILE: DB_FILE,
             // The app reads DATABASE_URL from the process environment (it
             // wins over .env); APP_URL must match the incoming Host header.
-            DATABASE_URL: process.env['E2E_DATABASE_URL'] ?? `sqlite://${DB_FILE}?mode=rwc&journal_mode=wal&synchronous=normal`,
+            DATABASE_URL:
+                process.env['E2E_DATABASE_URL'] ?? `sqlite://${DB_FILE}?mode=rwc&journal_mode=wal&synchronous=normal`,
             APP_URL: BASE_URL,
         },
     },

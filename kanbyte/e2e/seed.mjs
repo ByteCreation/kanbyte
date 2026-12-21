@@ -36,22 +36,59 @@ if (!dbPath) {
 
 function parseArgs(argv) {
     const [command, ...rest] = argv;
-    const parsed = { command, ticket: null, stage: 'tasks', statuses: [], count: 1, agent: null, lineage: null, runStatus: 'stalled', role: null, blocked: null, targetKind: 'todo', target: null };
+    const parsed = {
+        command,
+        ticket: null,
+        stage: 'tasks',
+        statuses: [],
+        count: 1,
+        agent: null,
+        lineage: null,
+        runStatus: 'stalled',
+        role: null,
+        blocked: null,
+        targetKind: 'todo',
+        target: null,
+    };
     for (let i = 0; i < rest.length; i += 1) {
         const arg = rest[i];
         switch (arg) {
-            case '--ticket': parsed.ticket = rest[++i]; break;
-            case '--stage': parsed.stage = rest[++i]; break;
-            case '--status': parsed.statuses.push(rest[++i]); break;
-            case '--count': parsed.count = Number(rest[++i]); break;
-            case '--agent': parsed.agent = rest[++i]; break;
-            case '--lineage': parsed.lineage = rest[++i]; break;
-            case '--run-status': parsed.runStatus = rest[++i]; break;
-            case '--role': parsed.role = rest[++i]; break;
-            case '--blocked': parsed.blocked = rest[++i]; break;
-            case '--target-kind': parsed.targetKind = rest[++i]; break;
-            case '--target': parsed.target = rest[++i]; break;
-            default: console.error(`seed.mjs: unknown argument ${arg}`); process.exit(1);
+            case '--ticket':
+                parsed.ticket = rest[++i];
+                break;
+            case '--stage':
+                parsed.stage = rest[++i];
+                break;
+            case '--status':
+                parsed.statuses.push(rest[++i]);
+                break;
+            case '--count':
+                parsed.count = Number(rest[++i]);
+                break;
+            case '--agent':
+                parsed.agent = rest[++i];
+                break;
+            case '--lineage':
+                parsed.lineage = rest[++i];
+                break;
+            case '--run-status':
+                parsed.runStatus = rest[++i];
+                break;
+            case '--role':
+                parsed.role = rest[++i];
+                break;
+            case '--blocked':
+                parsed.blocked = rest[++i];
+                break;
+            case '--target-kind':
+                parsed.targetKind = rest[++i];
+                break;
+            case '--target':
+                parsed.target = rest[++i];
+                break;
+            default:
+                console.error(`seed.mjs: unknown argument ${arg}`);
+                process.exit(1);
         }
     }
     return parsed;

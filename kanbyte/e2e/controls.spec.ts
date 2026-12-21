@@ -12,7 +12,10 @@ async function historyKinds(request: APIRequestContext, reference: string): Prom
     return body.history.events.map((event) => event.kind);
 }
 
-test('green light appears on a pending Brief, disappears once green-lit, Create Spec is then offered (rows 14, 15)', async ({ page, request }) => {
+test('green light appears on a pending Brief, disappears once green-lit, Create Spec is then offered (rows 14, 15)', async ({
+    page,
+    request,
+}) => {
     const title = uniqueTitle('green light');
     const created = await apiPost<{ ticket: TicketResource }>(request, '/api/tickets', {
         title,
@@ -109,10 +112,7 @@ test('the Update control prompts the executing agent and logs the message (row 1
     await clickControl(page, card.getByRole('button', { name: 'Send update', exact: true }), /\/update-prompt$/);
 
     // The channel is event-only: the update-specific detail on the ticket.
-    const body = await apiGet<{ history: { events: EventRow[] } }>(
-        request,
-        `/api/tickets/${tasksReference}/history`,
-    );
+    const body = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${tasksReference}/history`);
     const injected = body.history.events.find((event) => event.kind === 'message_injected');
     expect(injected, 'the update prompt logged no message_injected event').toBeDefined();
     expect(injected?.detail).toBe(`update prompt to the executing agent: ${message}`);
@@ -141,7 +141,9 @@ test('the Brief action restarts the chain from learnings (row 19)', async ({ pag
     // ALL existing tickets preserved; the new Brief renders on the board.
     const tasks = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${tasksReference}`);
     expect(tasks.ticket.status).toBe('in-progress');
-    await expect(page.locator('section[aria-label="Brief column"]').getByTestId(`card-${restartReference}`)).toBeVisible();
+    await expect(
+        page.locator('section[aria-label="Brief column"]').getByTestId(`card-${restartReference}`),
+    ).toBeVisible();
 
     // The trigger + creation events ride the source ticket's timeline.
     const kinds = await historyKinds(request, tasksReference);
@@ -167,7 +169,11 @@ test('the Review link prompts the owning KanByte agent (row 21)', async ({ page,
     await reviewSlot
         .getByPlaceholder('What should the owning agent review or edit on this ticket?')
         .fill('please review the acceptance criteria');
-    await clickControl(page, reviewSlot.getByRole('button', { name: 'Send review prompt', exact: true }), /\/review-prompt$/);
+    await clickControl(
+        page,
+        reviewSlot.getByRole('button', { name: 'Send review prompt', exact: true }),
+        /\/review-prompt$/,
+    );
 
     const body = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${reference}/history`);
     const injected = body.history.events.find((event) => event.kind === 'message_injected');
@@ -208,7 +214,10 @@ test('delete confirmation DISMISSAL makes no call and emits no event (row 20)', 
     await expect(card).toBeVisible();
 });
 
-test('confirmed delete soft-deletes the ticket, logs the event, and leaves the board (row 20)', async ({ page, request }) => {
+test('confirmed delete soft-deletes the ticket, logs the event, and leaves the board (row 20)', async ({
+    page,
+    request,
+}) => {
     const title = uniqueTitle('delete confirm');
     const created = await apiPost<{ ticket: TicketResource }>(request, '/api/tickets', {
         title,
