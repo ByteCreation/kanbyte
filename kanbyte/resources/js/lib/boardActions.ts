@@ -57,6 +57,32 @@ export function extractErrorMessage(body: unknown, status: number, fallback: str
 }
 
 /**
+ * Merges caller-supplied headers over the JSON defaults. `RequestInit`
+ * headers may be a `Headers` instance, a `[name, value][]` list, or a plain
+ * record — a blind spread would turn the first two into numeric index keys,
+ * so each shape is normalized into a record first.
+ */
+function mergeHeaders(init?: RequestInit): Record<string, string> {
+    const merged: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+    };
+    const incoming = init?.headers;
+    if (incoming instanceof Headers) {
+        incoming.forEach((value, key) => {
+            merged[key] = value;
+        });
+    } else if (Array.isArray(incoming)) {
+        for (const [key, value] of incoming) {
+            merged[key] = value;
+        }
+    } else if (incoming !== undefined) {
+        Object.assign(merged, incoming);
+    }
+    return merged;
+}
+
+/**
  * Performs one control action against a parity endpoint (plain fetch — the
  * API group is CSRF-exempt and no bearer token ⇒ the HumanUi channel, the
  * same path the agent API uses; decision 9). Returns true on success; on
@@ -72,7 +98,7 @@ export async function performAction(
     try {
         const response = await fetch(url, {
             ...init,
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...init?.headers },
+            headers: mergeHeaders(init),
         });
         if (!response.ok) {
             const body = await response.json().catch(() => null);
