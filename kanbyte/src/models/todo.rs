@@ -24,6 +24,12 @@ pub struct Todo {
     #[default]
     pub status: TodoStatus,
     pub assigned_agent: Option<String>,
+    /// The todo's own content (add-todo-creation D1; migration
+    /// `2026_12_21_120000`): the builder-generated task text, or the blocker
+    /// note recorded mid-flight. Nullable — a todo can be minted and refined;
+    /// the card renders whatever is present. NOT an artifact version: a
+    /// description edit never forks the artifact version.
+    pub description: Option<String>,
     pub artifact_id: i64,
     /// Rework lineage (artifacts-and-todos R7; FLAG — additive column from
     /// migration `2026_12_20_120011`): the never-reused id of the record-only

@@ -34,7 +34,7 @@ impl ArtifactService {
         content: &str,
         actor: Actor,
     ) -> laravel::Result<ArtifactView> {
-        let artifact = self.artifact_for(ticket_reference, stage).await?;
+        let artifact = self.ensure_for(ticket_reference, stage).await?;
         let view = self.artifacts.append_version(artifact.db_id, content).await?;
 
         // Exactly one event per append, through the hub (task 4.1).
@@ -61,7 +61,13 @@ impl ArtifactService {
             .unwrap_or_default())
     }
 
-    async fn artifact_for(&self, ticket_reference: &str, stage: Stage) -> laravel::Result<ArtifactView> {
+    /// The ticket's artifact, find-or-create (add-todo-creation D2): the
+    /// public form of the helper `append_version` always used — todo
+    /// creation ensures the ticket's artifact exists before attaching the
+    /// todo (`todos.artifact_id` is NOT NULL). Same semantics as before:
+    /// the unique index keeps one artifact per ticket, so repeat calls never
+    /// duplicate the artifact row.
+    pub async fn ensure_for(&self, ticket_reference: &str, stage: Stage) -> laravel::Result<ArtifactView> {
         match self.artifacts.find_by_ticket(ticket_reference).await? {
             Some(artifact) => Ok(artifact),
             None => self.artifacts.create(ticket_reference, stage).await,

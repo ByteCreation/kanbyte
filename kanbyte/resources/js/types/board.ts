@@ -31,6 +31,10 @@ export interface TodoResource {
     db_id: number;
     id: string;
     status: TodoStatus;
+    /** The todo's own content (add-todo-creation): the builder-generated
+     * task text or a blocker note recorded mid-flight; null when the todo
+     * carries no description yet. */
+    description: string | null;
     assigned_agent: string | null;
     artifact_id: number;
     ticket_reference: string | null;

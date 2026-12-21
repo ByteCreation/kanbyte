@@ -9,11 +9,12 @@
 //! harness now owns the normalization rules, and the pilots assert FULL-chain
 //! event parity + normalized state snapshots rather than spot checks.
 //!
-//! Pre-state fixtures: todos hang off artifacts, and artifacts are written by
-//! the stage execution side (there is no API endpoint that creates todos), so
-//! the pilots seed artifact+todo rows repository-level (the established test
-//! pattern — see tests/api_pipeline_outcomes.rs). Every ACTION under test goes
-//! through the API on both channels.
+//! Pre-state fixtures: todos hang off artifacts, and the pilots seed
+//! artifact+todo rows repository-level (the established test pattern — see
+//! tests/api_pipeline_outcomes.rs) to establish their pre-state; the
+//! agent-driven creation endpoint (`POST /api/tickets/{reference}/todos`,
+//! add-todo-creation) is exercised in tests/api_todo_creation.rs instead.
+//! Every ACTION under test goes through the API on both channels.
 //!
 //! Token fixtures are fake placeholders — never real credentials (N2).
 

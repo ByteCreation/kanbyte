@@ -1,6 +1,7 @@
 //! Todo service (Phase E-1a): the application glue the todo endpoints need —
-//! list with ticket context, status update, pause/resume, and the
-//! send-message channel (artifacts-and-todos R2/R3; board-ui R6).
+//! list with ticket context, status update, pause/resume, the
+//! send-message channel (artifacts-and-todos R2/R3; board-ui R6), and the
+//! creation/description-edit write path (add-todo-creation).
 //!
 //! FLAG E1a: additive application module — no Phase D service covered
 //! todo-level transitions (the todos repository's `set_status` docs name the
@@ -28,6 +29,7 @@
 //!   relevant (a todo that became blocked mid-flight may still be paused;
 //!   resuming it then refuses until the prerequisite completes).
 
+use crate::application::artifacts::ArtifactService;
 use crate::application::dependencies::DependencyResolver;
 use crate::application::event_log::EventLogService;
 use crate::domain::{
@@ -35,7 +37,7 @@ use crate::domain::{
 };
 use crate::infra::sqlite::artifacts::ArtifactRepository;
 use crate::infra::sqlite::tickets::TicketRepository;
-use crate::infra::sqlite::todos::{TodoRepository, TodoView};
+use crate::infra::sqlite::todos::{NewTodo, TodoRepository, TodoView};
 
 /// One todo with its owning ticket reference (the list payload): todos hang
 /// off artifacts, artifacts off tickets — the board's card rows need the
@@ -82,8 +84,20 @@ fn ticket_status_word(status: TicketStatus) -> &'static str {
     }
 }
 
-/// The todo service: list, status transitions, pause/resume, and the
-/// send-message channel — every state change logged through the event hub.
+/// Input for [`TodoService::create`] (add-todo-creation D2/D3): the
+/// caller's optional content. `status` defaults to `future` when absent
+/// (creation accepts `future` / `in-progress` only — the lifecycle's other
+/// statuses are transitions, set through the status endpoint).
+#[derive(Clone, Debug, Default)]
+pub struct CreateTodoInput {
+    pub description: Option<String>,
+    pub assigned_agent: Option<String>,
+    pub status: Option<TodoStatus>,
+}
+
+/// The todo service: list, status transitions, pause/resume, the
+/// send-message channel, and the creation/description-edit write path —
+/// every state change logged through the event hub.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TodoService {
     todos: TodoRepository,
@@ -110,6 +124,107 @@ impl TodoService {
             items.push(TodoListItem { todo, ticket_reference });
         }
         Ok(items)
+    }
+
+    /// Creates a todo on the ticket (add-todo-creation D2/D6): ensures the
+    /// ticket's artifact exists (find-or-create — `todos.artifact_id` is NOT
+    /// NULL, and a retried create never orphans or duplicates an artifact),
+    /// mints the never-reused `todo-{n}` id with the caller's content applied
+    /// in the repository's mint transaction, and appends the `TodoCreated`
+    /// event on the ticket. Creation is AGENT-DRIVEN (the UI has no "add
+    /// todo" control — agents populate todos, matching the flow); every call
+    /// mints a NEW todo (not idempotent — a retry duplicates by design).
+    ///
+    /// Guards: 404 unknown ticket; 409 Done (terminal — no action accepted);
+    /// 422 inactive (restore first) — the ticket-state guard family every
+    /// ticket action carries. No dependency gating (a fresh todo has no
+    /// edges).
+    pub async fn create(
+        &self,
+        ticket_reference: &str,
+        input: CreateTodoInput,
+        actor: Actor,
+    ) -> laravel::Result<TodoView> {
+        let ticket = self
+            .tickets
+            .find_by_reference(ticket_reference)
+            .await?
+            .ok_or_else(|| laravel::abort_with(404, format!("ticket {ticket_reference} does not exist")))?;
+        if ticket.is_terminal() {
+            return Err(laravel::abort_with(
+                409,
+                format!("ticket {ticket_reference} is Done — Done is terminal, no further action is accepted"),
+            ));
+        }
+        if ticket.is_inactive() {
+            return Err(laravel::abort_with(
+                422,
+                format!("ticket {ticket_reference} is inactive (soft-deleted); restore it before creating todos on it"),
+            ));
+        }
+        let artifact = ArtifactService::new()
+            .ensure_for(ticket_reference, ticket.stage)
+            .await?;
+        let todo = self
+            .todos
+            .create_with_content(
+                artifact.db_id,
+                NewTodo {
+                    description: input.description,
+                    assigned_agent: input.assigned_agent,
+                    status: input.status.unwrap_or(TodoStatus::Future),
+                },
+            )
+            .await?;
+        self.events
+            .record(
+                ticket_reference,
+                EventKind::TodoCreated,
+                actor,
+                format!("todo {} created", todo.id),
+            )
+            .await?;
+        Ok(todo)
+    }
+
+    /// Records a description edit on the todo (add-todo-creation D3): the
+    /// flow's "blockers … updated on the todo item" path — a blocker or
+    /// refinement is recorded on the todo WITHOUT forking the artifact
+    /// version (D1). Logged as `TodoDescriptionUpdated` on the owning ticket.
+    /// 422 on an unknown todo (the spec delta's refusal for this path).
+    ///
+    /// Deliberately NOT guarded by the record-only/Done family: the
+    /// Review/Test stages record findings and blockers ON todo items, and
+    /// findings are record-only todos — the description edit is the one
+    /// write a record-only todo accepts.
+    pub async fn update_description(
+        &self,
+        todo_id: &str,
+        description: &str,
+        actor: Actor,
+    ) -> laravel::Result<TodoView> {
+        self.todos.find_by_todo_id(todo_id).await?.ok_or_else(|| {
+            laravel::abort_with(
+                422,
+                format!("todo {todo_id} does not exist — description update refused"),
+            )
+        })?;
+        let todo = self.todos.set_description(todo_id, description).await?;
+        let ticket_reference = self
+            .artifacts
+            .find(todo.artifact_id)
+            .await?
+            .map(|artifact| artifact.ticket_reference)
+            .ok_or_else(|| laravel::abort_with(404, format!("todo {todo_id}'s artifact does not exist")))?;
+        self.events
+            .record(
+                &ticket_reference,
+                EventKind::TodoDescriptionUpdated,
+                actor,
+                format!("todo {todo_id} description updated: {description}"),
+            )
+            .await?;
+        Ok(todo)
     }
 
     /// Sets a todo's status, logged as `TodoStatusChanged` (artifacts-and-

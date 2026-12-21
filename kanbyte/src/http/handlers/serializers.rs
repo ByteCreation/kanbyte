@@ -104,6 +104,7 @@ pub fn todo_json(item: &TodoListItem) -> Value {
         "db_id": item.todo.db_id,
         "id": item.todo.id.as_str(),
         "status": todo_status_str(item.todo.status),
+        "description": item.todo.description,
         "assigned_agent": item.todo.assigned_agent,
         "artifact_id": item.todo.artifact_id,
         "ticket_reference": item.ticket_reference,

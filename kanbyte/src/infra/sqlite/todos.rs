@@ -22,6 +22,10 @@ pub struct TodoView {
     pub id: TodoId,
     pub status: domain::TodoStatus,
     pub assigned_agent: Option<String>,
+    /// The todo's own content (add-todo-creation D1): the builder-generated
+    /// task text or the blocker note recorded mid-flight; `None` when the
+    /// todo carries no description yet.
+    pub description: Option<String>,
     pub artifact_id: i64,
     /// Rework lineage (artifacts-and-todos R7): the finding todo id this todo
     /// traces back to, when it was created on a rework ticket.
@@ -56,9 +60,21 @@ fn from_model(row: &TodoModel) -> TodoView {
         id: TodoId::new(row.todo_id.clone()),
         status: mapping::todo_status_from_db(row.status),
         assigned_agent: row.assigned_agent.clone(),
+        description: row.description.clone(),
         artifact_id: row.artifact_id,
         lineage_todo_id: row.lineage_todo_id.clone(),
     }
+}
+
+/// Input for [`TodoRepository::create_with_content`]: the initial content
+/// applied atomically with the mint (add-todo-creation D2). The never-reused
+/// `todo-{n}` id and the transaction are the repository's (as with every
+/// mint); the caller supplies the todo's starting content.
+#[derive(Clone, Debug)]
+pub struct NewTodo {
+    pub description: Option<String>,
+    pub assigned_agent: Option<String>,
+    pub status: domain::TodoStatus,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -100,6 +116,26 @@ impl TodoRepository {
         Ok(TodoModel::find(db_id).await?.as_ref().map(from_model))
     }
 
+    /// Creates a todo with its initial content (add-todo-creation D2): the
+    /// mint and the content application happen in ONE transaction, so a
+    /// failed insert never leaves a half-written todo behind. Carries no
+    /// rework lineage (the rework engine keeps using [`Self::create_with_lineage`]).
+    pub async fn create_with_content(&self, artifact_db_id: i64, content: NewTodo) -> laravel::Result<TodoView> {
+        db::transaction(async |_| {
+            let next = TodoModel::query().max(TodoModel::id).await?.unwrap_or(0) + 1;
+            let row = create!(TodoModel {
+                todo_id: format!("todo-{next}"),
+                artifact_id: artifact_db_id,
+                description: content.description,
+                assigned_agent: content.assigned_agent,
+                status: mapping::todo_status_to_db(content.status),
+            })
+            .await?;
+            Ok(from_model(&row))
+        })
+        .await
+    }
+
     pub async fn find_by_todo_id(&self, todo_id: &str) -> laravel::Result<Option<TodoView>> {
         let row = TodoModel::query()
             .filter(TodoModel::todo_id.eq(todo_id))
@@ -135,6 +171,22 @@ impl TodoRepository {
             .await?;
         update!(row {
             assigned_agent: Some(agent.to_string())
+        })
+        .await?;
+        Ok(from_model(&row))
+    }
+
+    /// Persists a description edit (add-todo-creation D3): the todo's own
+    /// content — never an artifact version (D1: a blocker note must not fork
+    /// the artifact version). The `TodoDescriptionUpdated` event and the
+    /// unknown-todo refusal are service concerns.
+    pub async fn set_description(&self, todo_id: &str, description: &str) -> laravel::Result<TodoView> {
+        let mut row = TodoModel::query()
+            .filter(TodoModel::todo_id.eq(todo_id))
+            .first_or_fail()
+            .await?;
+        update!(row {
+            description: Some(description.to_string())
         })
         .await?;
         Ok(from_model(&row))

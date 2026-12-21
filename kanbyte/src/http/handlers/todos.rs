@@ -1,12 +1,17 @@
 //! Todo handlers (Phase E-1a; task 5.1; artifacts-and-todos R2/R3;
-//! board-ui R6): list, update-status, pause, resume, send-message.
+//! board-ui R6): list, update-status, pause, resume, send-message, plus the
+//! add-todo-creation write path (create on a ticket, description edit).
 //! Record-only todos (review findings) are display-only and refuse every
-//! action with 422; actions on Done tickets refuse with 409.
+//! action with 422; actions on Done tickets refuse with 409. The description
+//! edit is the one write a record-only todo accepts (Review/Test record
+//! findings and blockers ON todo items).
 
+use laravel::http::Created;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::application::todos::{TodoService, parse_todo_status};
+use crate::application::todos::{CreateTodoInput, TodoListItem, TodoService, parse_todo_status};
+use crate::domain::TodoStatus;
 use crate::http::handlers::serializers::{todo_json, todo_status_str};
 use crate::http::middleware::authenticated_actor;
 use crate::infra::sqlite::todos::TodoView;
@@ -39,12 +44,95 @@ pub struct SendMessage {
     pub message: String,
 }
 
+/// Todo creation input (add-todo-creation D3): every field optional —
+/// description, assigned agent, and the initial status. Creation accepts
+/// `future` / `in-progress` only (the lifecycle's other statuses are
+/// transitions, set through the status endpoint); the default is `future`.
+#[laravel::input]
+#[validate(anyone)]
+pub struct CreateTodo {
+    pub description: Option<String>,
+    pub assigned_agent: Option<String>,
+    pub status: Option<String>,
+}
+
+/// Description edit input (add-todo-creation D3): the todo's new content —
+/// the flow's blocker/refinement path. Required: an empty description
+/// refuses with 422 (the edit must carry text).
+#[laravel::input]
+#[validate(anyone)]
+pub struct UpdateDescription {
+    #[validate(required)]
+    pub description: String,
+}
+
 /// `GET /api/todos` — every todo with its owning ticket context.
 pub async fn index() -> laravel::Result<Json<Value>> {
     let todos = TodoService::new().list().await?;
     Ok(Json(json!({
         "todos": todos.iter().map(todo_json).collect::<Vec<_>>(),
     })))
+}
+
+/// `POST /api/tickets/{reference}/todos` — creates a todo on the ticket
+/// (add-todo-creation D3): nested under the ticket because creation is
+/// ABOUT the ticket (the flow populates the ticket's todo items). Ensures
+/// the ticket's artifact, mints the never-reused id, applies the optional
+/// content, logs `TodoCreated`. Agent-driven: the UI has no "add todo"
+/// control. 404 unknown ticket; 409 Done; 422 inactive ticket or
+/// unsupported status.
+pub async fn store(
+    Params(reference): Params<String>,
+    Valid(input): Valid<CreateTodo>,
+) -> laravel::Result<Created<Value>> {
+    let actor = authenticated_actor()?;
+    let status = match input.status.as_deref() {
+        None => TodoStatus::Future,
+        Some(value) => {
+            let parsed = parse_todo_status(value)
+                .ok_or_else(|| laravel::abort_with(422, format!("unknown todo status {value}")))?;
+            if !matches!(parsed, TodoStatus::Future | TodoStatus::InProgress) {
+                return Err(laravel::abort_with(
+                    422,
+                    format!("todo creation status {value} is not accepted — creation takes future or in-progress only"),
+                ));
+            }
+            parsed
+        }
+    };
+    let todo = TodoService::new()
+        .create(
+            &reference,
+            CreateTodoInput {
+                description: input.description,
+                assigned_agent: input.assigned_agent,
+                status: Some(status),
+            },
+            actor,
+        )
+        .await?;
+    Ok(Created(json!({
+        "todo": todo_json(&TodoListItem {
+            todo,
+            ticket_reference: Some(reference),
+        }),
+    })))
+}
+
+/// `PATCH /api/todos/{todo_id}` — the description edit (add-todo-creation
+/// D3): flat, because the update is about the todo's OWN resource (like
+/// `/todos/{id}/status`). The flow's "blockers … updated on the todo item"
+/// path; the artifact versions are untouched (D1). Logged as
+/// `TodoDescriptionUpdated`. 422 on an unknown todo.
+pub async fn update(
+    Params(todo_id): Params<String>,
+    Valid(input): Valid<UpdateDescription>,
+) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    let todo = TodoService::new()
+        .update_description(&todo_id, &input.description, actor)
+        .await?;
+    Ok(Json(json!({ "todo": todo_ref_json(&todo) })))
 }
 
 /// `PATCH /api/todos/{todo_id}/status` — status transition, logged as

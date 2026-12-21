@@ -1,0 +1,33 @@
+# Tasks
+
+## 1. Migration + model
+
+- [x] 1.1 Forward-only migration `add_description_to_todos`: nullable `text` column `description` on `todos` (done: `database/migrations/2026_12_21_120000_add_description_to_todos_table.rs` — `alter("todos")` + `string("description").nullable()`, additive-only, matching the 120011 lineage migration pattern)
+- [x] 1.2 `Todo` model + `TodoView` + factory gain `description: Option<String>`; mapping reads/writes it (done: model field + `TodoView.description` + `from_model` read; the factory needs no change — `create!` fills the `Option` field with `None` by default; writes go through the new `TodoRepository::create_with_content` / `set_description`)
+- [x] 1.3 `todo_json` serializer surfaces `description` (done: `src/http/handlers/serializers.rs` — `description` after `status`; flows to `GET /api/todos`, the create response, and the board page's todos prop, which shares `todo_json`)
+
+## 2. Services
+
+- [x] 2.1 `ArtifactService::ensure_for(ticket_reference, stage)` — public find-or-create (wraps the private `artifact_for`) (done: `artifact_for` renamed to public `ensure_for` with identical semantics; `append_version` updated to the new name — one find-or-create path, no indirection)
+- [x] 2.2 `TodoService::create(ticket_reference, CreateTodoInput{description, assigned_agent, status}, actor)` — ensure artifact, mint todo (never-reused ULID), apply input atomically, append `TodoCreated` event (done: guards 404 unknown / 409 Done / 422 inactive; mint via the new transactional `TodoRepository::create_with_content` (content applied IN the mint transaction — D6); `TodoCreated` event on the owning ticket; note: the repository mints `todo-{n}` (the factory mints ULIDs — design.md's "ULID" phrasing is loose; the never-reuse guarantee is the repository mint + unique index, per the module docs))
+- [x] 2.3 `TodoService::update_description(todo_id, description, actor)` — append `TodoDescriptionUpdated` event; 422 on unknown todo (done: 422 unknown todo per the spec delta; event detail carries the new text; NOT guarded by the record-only/Done family on purpose — Review/Test record findings and blockers ON todo items and findings are record-only, so the edit is the one write a record-only todo accepts; documented in the method docs + GLOSSARY)
+- [x] 2.4 Event kinds `TodoCreated` + `TodoDescriptionUpdated` (additive; mapping + parity matrix rows) (done: `domain::EventKind` variants + stored forms `todo_created` / `todo_description_updated` in `src/infra/sqlite/mapping.rs` (both directions) + a domain recordability test; parity matrix reverse-coverage rows + the todo-creation addendum. NOTE: `src/infra/sqlite/mapping.rs` was not on the change's ownership list — edited because task 2.4 names the mapping explicitly and the exhaustive matches fail to compile without it; additive arms only)
+
+## 3. HTTP
+
+- [x] 3.1 `POST /api/tickets/{reference}/todos` (TodosWrite) — `todos::store`; 404 unknown ticket; typed `Valid<CreateTodo>` body (done: nested under the ticket per D3; body `{description?, assigned_agent?, status?}` — status restricted to `future`/`in-progress` (422 otherwise, D3), default `future`; 201 with the full todo resource; not idempotent — every call mints a NEW todo, documented)
+- [x] 3.2 `PATCH /api/todos/{todo_id}` (TodosWrite) — `todos::update`; typed `Valid<UpdateDescription>` body (done: flat per D3; body `{description}` required non-empty; compact `{todo}` response; 422 unknown todo per the spec delta)
+- [x] 3.3 Routes registered under the scoped-token group; scopes enforced (done: `src/routes/api.rs` — both under `authenticate_scoped_token` + `require_scope(Scope::TodosWrite)`; parity-matrix coverage check green: 36 routes, 15 agent-API-only)
+
+## 4. Card UI
+
+- [x] 4.1 `types/board.ts` `TodoResource` gains `description: string | null` (done: with the D1 doc comment; the board page prop is server-assembled so no page change was needed — `tsc --noEmit` green)
+- [x] 4.2 `TodoRow` renders the description under the id (truncated + `title`; light/dark aware; greyed for record-only/future like the row) (done: id + description column; description `truncate` + `title` tooltip; `text-zinc-500 dark:text-zinc-400` on active rows, inherited grey on record-only/future rows; renders nothing when `description` is null)
+
+## 5. Tests + docs
+
+- [x] 5.1 Feature test: create a todo on a ticket → row exists with the description + `TodoCreated` event on History; artifact ensured (done: `tests/api_todo_creation.rs::creating_a_todo_ensures_the_artifact_and_logs_todo_created` (+ `description_and_status_are_optional_at_creation`, `creation_guards_refuse_unknown_done_and_inactive_tickets`))
+- [x] 5.2 Feature test: update a todo's description → `TodoDescriptionUpdated` event; unknown todo → 422 (done: `a_description_edit_logs_the_event_and_touches_no_artifact_version` (artifact version count unchanged — D1), `record_only_todos_accept_description_edits`, `an_unknown_todo_description_update_refuses_with_422` (no event logged))
+- [x] 5.3 Dual-path/parity: create-todo case in the contract harness (or parity-matrix note that creation is agent-driven) (done: BOTH — the parity matrix carries the agent-driven note + a todo-creation addendum (no forward row: the UI has no "add todo" control), AND a self-contained dual-path leg in `tests/api_todo_creation.rs::the_ui_and_agent_paths_differ_only_in_actor_on_todo_creation` (identical state + event shape, only the actor differing — api-parity R2). `tests/contract.rs` left untouched (additive); its pre-state comment "there is no API endpoint that creates todos" is now stale — flagged for the owner, not edited (existing test file, outside this change's ownership))
+- [x] 5.4 `AGENT_API.md` (both endpoints + conventions) + `GLOSSARY.md` (todo description / TodoCreated) (done: AGENT_API — route tally 36, `todos:write` scope row, §3.5 endpoint rows + full-todo shape + description, §4 event-category rows, §5 step-6 walkthrough, §6 parity note, error-contract rows qualified; GLOSSARY — new "Todo creation (add-todo-creation)" section: Todo description / Todo creation / TodoCreated / TodoDescriptionUpdated)
+- [x] 5.5 Gates: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run types:check`, `openspec validate add-todo-creation --strict` (done: fmt clean, clippy clean (-D warnings), 251 tests passed / 0 failed, tsc clean, openspec strict validation green)

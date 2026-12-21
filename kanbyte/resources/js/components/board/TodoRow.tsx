@@ -219,9 +219,23 @@ export function TodoRow({ item, index, canAction }: Props) {
                 )}
             </div>
 
-            <span className="min-w-0 flex-1 truncate text-xs font-medium" title={item.id}>
-                {item.id}
-            </span>
+            <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-medium" title={item.id}>
+                    {item.id}
+                </div>
+                {/* The todo's own content (add-todo-creation D5): the
+                    builder-generated task text / blocker note under the id —
+                    truncated, full text on hover; greyed with the row for
+                    record-only/future like the rest. */}
+                {item.description !== null && (
+                    <p
+                        className={`truncate text-[11px] ${greyed ? '' : 'text-zinc-500 dark:text-zinc-400'}`}
+                        title={item.description}
+                    >
+                        {item.description}
+                    </p>
+                )}
+            </div>
             {/* The assigned-agent identity (artifacts-and-todos R4: the
                 agent-chosen icon). Avatar source per gap G4 — see
                 AgentAvatar for the documented fallback. */}

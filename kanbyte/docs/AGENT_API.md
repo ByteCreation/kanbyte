@@ -17,7 +17,7 @@ path (api-parity R4).
 
 - **Parity matrix** (control → endpoint → pre-state → delta → events →
   actor → contract-test): [`parity-matrix.md`](parity-matrix.md)
-- **Route surface**: `src/routes/api.rs` (34 routes: 33 scoped + the
+- **Route surface**: `src/routes/api.rs` (36 routes: 35 scoped + the
   framework demo `GET /api/version`)
 - **Base URL**: `http://<host>:<port>/api` (dev: `:8000`; container
   deployments: the `KANBYTE_PORT` published port — see
@@ -115,7 +115,7 @@ Resource scopes (the `require_scope` vocabulary,
 | `tickets:write` | ticket create/update/soft-delete/restore, green light, the review-prompt and update-prompt channels |
 | `pipeline:trigger` | create-spec, create-tasks, go, brief-restart, review-outcome, test-outcome, execution-complete |
 | `todos:read` | the todo list |
-| `todos:write` | todo update-status, pause, resume, send-message |
+| `todos:write` | todo creation, description update, update-status, pause, resume, send-message |
 | `tokens:admin` | token issuance, listing, revocation |
 | `prompts:read` | stage-prompt reads (current version + version log) |
 | `runs:write` | the agent heartbeat endpoint |
@@ -193,9 +193,9 @@ instead of guessing. Config: `OPENCODE_API_URL` /
 | --- | --- |
 | 401 | invalid or revoked token; request not authenticated |
 | 403 | the token lacks the route's scope |
-| 404 | unknown ticket / todo / run / prompt stage / artifact |
+| 404 | unknown ticket / todo / run / prompt stage / artifact — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
 | 409 | **Done is terminal** — no action is accepted on a Done ticket (ticket-lifecycle R5); also state conflicts (restore of an active ticket, green light on a non-Pending Brief) |
-| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
+| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
 
 ## 3. Endpoint reference
 
@@ -271,12 +271,17 @@ changes.
 
 ### 3.5 Todos
 
-The full todo (list) is `{db_id, id, status, assigned_agent, artifact_id,
-ticket_reference, lineage_todo_id}`.
+The full todo (list) is `{db_id, id, status, description, assigned_agent,
+artifact_id, ticket_reference, lineage_todo_id}` — `description` is the
+todo's OWN content (the builder-generated task text or a blocker note
+recorded mid-flight; `null` when the todo carries none; an edit never forks
+the artifact version).
 
 | | |
 | --- | --- |
 | `GET /api/todos` | **todos:read** — every todo with its owning ticket context. → `{todos: [...]}` |
+| `POST /api/tickets/{reference}/todos` | **todos:write** — agent-API-only (agent-driven: the UI has no "add todo" control — agents populate todos, matching the flow): creates a todo on the ticket. Ensures the ticket's artifact exists (find-or-create — no orphan), mints the never-reused `todo-{n}` id, and applies the optional content in the mint transaction. Body `{description?, assigned_agent?, status? ("future" \| "in-progress"; default `future`)}`. **NOT idempotent** — every call mints a NEW todo. → **201** `{todo}` (the full resource); logs `todo_created` on the ticket. 404 unknown ticket; 409 Done; 422 inactive ticket / unsupported status. |
+| `PATCH /api/todos/{todo_id}` | **todos:write** — agent-API-only: the description edit — the flow's "blockers … updated on the todo item" path. The artifact versions are NEVER touched (a blocker note must not fork the artifact version). Body `{description (required, non-empty)}`. → `{todo}` (compact); logs `todo_description_updated` on the owning ticket. **422 unknown todo** (this path's refusal — distinct from the 404 the action endpoints carry). Record-only todos (findings) ACCEPT the edit: Review/Test record findings and blockers on todo items, and findings are record-only. |
 | `PATCH /api/todos/{todo_id}/status` | **todos:write** — agent-API-only: the status lifecycle (artifacts-and-todos R2/R3 — executing agents drive it). Body `{status (required: "future" \| "in-progress" \| "complete" \| "paused" \| "record-only")}`. → `{todo}` (compact); logs `todo_status_changed` on the OWNING ticket. 422 unknown status / record-only todo / dependency-blocked todo; 409 Done ticket; 404 unknown todo. |
 | `POST /api/todos/{todo_id}/pause` | **todos:write** — the popup pause (board-ui R6): in-progress → `paused`. → `{todo}`; logs `paused`. 422 other statuses / record-only; 409 Done ticket. (Dependency gating does NOT apply — halting work is never execution-relevant.) |
 | `POST /api/todos/{todo_id}/resume` | **todos:write** — the popup resume: paused → `in-progress`. → `{todo}`; logs `resumed`. 422 other statuses / dependency-blocked (until the prerequisite completes); 409 Done ticket. |
@@ -318,6 +323,8 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `artifact_version_appended` | an artifact version append (immutable, append-only) |
 | `stage_prompt_version_appended` | a stage-prompt version append (ticketless — system-scoped audit) |
 | `todo_status_changed` | a todo status transition (logged on the owning ticket) |
+| `todo_created` | a todo minted on the ticket's artifact (add-todo-creation — the detail carries the new todo id) |
+| `todo_description_updated` | a todo description edit — a blocker or refinement recorded on the todo item; distinct from `todo_status_changed` so History separates an edit from a status move |
 | `paused` / `resumed` | todo pause / resume (distinct events) |
 | `message_injected` | an injected message (review prompt, todo message) |
 | `sub_agent_spawned` / `sub_agent_archived` / `sub_agent_renamed` | sub-agent lifecycle (distinct events) |
@@ -382,12 +389,20 @@ curl -s -X POST "$API/tickets/KB-3/go" -H "$AUTH"
 ```
 
 **6. Drive the todos** (todos:read/todos:write — the executing agents' work;
-the Overseer supervises or drives it): list, then transition each todo:
+the Overseer supervises or drives it): populate the ticket's todos
+(agent-driven — the UI has no "add todo" control), then list and transition
+each todo:
 
 ```sh
+# task out the spec — each call mints a NEW todo (creation is not
+# idempotent; description/assigned_agent/status are optional):
+curl -s -X POST "$API/tickets/KB-3/todos" -H "$AUTH" -H "$JSON" -d '{"description":"Implement the ingest endpoint"}'
 curl -s "$API/todos" -H "$AUTH"
 curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":"in-progress"}'
 curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":"complete"}'
+# record a blocker / refinement on a todo item (the todo's own content —
+# the artifact versions stay untouched; record-only todos accept it too):
+curl -s -X PATCH "$API/todos/todo-1" -H "$AUTH" -H "$JSON" -d '{"description":"BLOCKED: the upstream schema is missing"}'
 # mid-flight steering: pause / resume / send a message to the executing agent
 curl -s -X POST "$API/todos/todo-1/pause" -H "$AUTH"
 curl -s -X POST "$API/todos/todo-1/resume" -H "$AUTH"
@@ -484,7 +499,9 @@ curl -s -X DELETE "$API/tokens/1" -H "$AUTH"
 The API path is proven equivalent to the UI path by the dual-path contract
 harness (`tests/contract/parity.rs` + the three pilots in `tests/contract.rs`):
 identical resulting state + identical event-log shape, **ONLY the actor
-field differing** (api-parity R2). The normalization rules (refs/todo-ids →
+field differing** (api-parity R2). Todo creation + the description edit
+(agent-driven — no UI control) carry their own dual-path leg in
+`tests/api_todo_creation.rs`. The normalization rules (refs/todo-ids →
 placeholders; event kind + stage + normalized detail compared; actor checked
 per side) are the contract G4's Playwright leg reimplements against the same
 endpoints — pinned in

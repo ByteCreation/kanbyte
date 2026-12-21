@@ -45,7 +45,8 @@ pub enum Scope {
     PipelineTrigger,
     /// Read todos.
     TodosRead,
-    /// Mutate todos: update-status, pause, resume, send-message.
+    /// Mutate todos: create, update-status, update-description, pause,
+    /// resume, send-message.
     TodosWrite,
     /// Issue, revoke, and list tokens.
     TokensAdmin,

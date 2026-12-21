@@ -98,6 +98,8 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `POST /api/agent-runs/{id}/heartbeat` | runs:write | agent-API-only — run liveness (agent-integration R6; the F9 stall badge derives from it) |
 | `GET /api/events/stream` | tickets:read | UI SSE live updates (F7 / decision 4) + agent tail (dual) |
 | `GET /api/todos` | todos:read | card anatomy todo rows (board-ui R2) + agent listing (dual) |
+| `POST /api/tickets/{reference}/todos` | todos:write | agent-API-only — todo creation is AGENT-DRIVEN: the UI has no "add todo" control (agents populate todos, matching the flow; add-todo-creation D4); the dual-path parity leg is `api_todo_creation::the_ui_and_agent_paths_differ_only_in_actor_on_todo_creation` |
+| `PATCH /api/todos/{todo_id}` | todos:write | agent-API-only — the description edit (blockers/refinements recorded on todo items; Review/Test record findings there — record-only todos accept it); the same dual-path parity leg as the create endpoint above |
 | `PATCH /api/todos/{todo_id}/status` | todos:write | agent-API-only — the todo status lifecycle (artifacts-and-todos R2/R3; executing agents drive it; record-only marking by review agents) |
 | `POST /api/todos/{todo_id}/pause` | todos:write | todo popup pause (board-ui R6 / F4) |
 | `POST /api/todos/{todo_id}/resume` | todos:write | todo popup resume (board-ui R6 / F4) |
@@ -105,7 +107,7 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `GET /api/tickets/{reference}/history` | tickets:read | History dropdown (board-ui R2 / F6) |
 | `GET /api/board` | tickets:read | board view + tag filter (board-ui R1 / F1) |
 
-**Agent-API-only endpoints (13)** — legitimate: they serve an agent
+**Agent-API-only endpoints (15)** — legitimate: they serve an agent
 capability, not a board control: `GET /api/tokens`, `POST /api/tokens`,
 `DELETE /api/tokens/{id}` (credential administration),
 `PATCH /api/tickets/{reference}` (content maintenance),
@@ -117,9 +119,10 @@ pipeline past Review/Test to Done), `GET /api/prompts`,
 `GET /api/prompts/{stage}`, `GET /api/prompts/{stage}/versions` (the
 stage-prompt resource), `POST /api/agent-runs/{id}/heartbeat` (liveness /
 F9), `PATCH /api/todos/{todo_id}/status` (the executing agents drive todo
-lifecycle). `POST /api/tickets` has no board-ui control either but is NOT
-agent-only in spirit (ticket-lifecycle R1: the Web UI/Overseer creates the
-opening Brief) — its trigger is documented above.
+lifecycle), `POST /api/tickets/{reference}/todos` +
+`PATCH /api/todos/{todo_id}` (todo creation + the description edit —
+agent-driven, add-todo-creation; see the addendum below). `POST /api/tickets`
+has no board-ui control either but is NOT agent-only in spirit (ticket-lifecycle R1: the Web UI/Overseer creates the opening Brief) — its trigger is documented above.
 
 ## Contract harness (the dual-path comparison)
 
@@ -190,11 +193,29 @@ API surface, documented here so the matrix stays complete):
   surface the API's message through the board's toast channel. The UI never
   pre-gates beyond the payload's stage/status display state.
 
+## Todo-creation addendum (add-todo-creation)
+
+Todo creation and description editing landed as two agent-API-only
+endpoints — `POST /api/tickets/{reference}/todos` (create: ensures the
+ticket's artifact, mints the never-reused todo id, logs `todo_created`) and
+`PATCH /api/todos/{todo_id}` (description edit: logs
+`todo_description_updated`; the artifact versions stay untouched) — both
+todos:write. The UI has NO "add todo" control: the agents populate todos (the
+Tasks stage tasks out the spec; Review/Test record findings and blockers on
+the todo items), matching the flow — so the forward matrix carries no new row
+(there is no board-ui control to map) and the reverse-coverage rows carry the
+trigger. The dual-path parity leg (identical state + event shape via the
+no-token HumanUi path and the scoped-token agent path, only the actor
+differing — api-parity R2) lives in
+`tests/api_todo_creation.rs::the_ui_and_agent_paths_differ_only_in_actor_on_todo_creation`;
+the contract-harness pilots in `tests/contract.rs` are untouched (the change
+is additive).
+
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 33 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 35 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 34
+- Verified route count: 36
 - Forward matrix: 17 rows — every control mapped to ≥1 endpoint (the Update
   control's dedicated endpoint landed in the adjudicated E2-FLAG-1
   follow-up). Control families mapped: board-ui R1 (board view), R2 (card
@@ -202,7 +223,7 @@ API surface, documented here so the matrix stays complete):
   Brief action, Red X delete), R4 (Review link), R5 (Green Light), R6 (todo
   pause/resume/send-message), R7 (Done card), F9 (stall badge); plus F7 (SSE
   live updates).
-- Reverse coverage: all 34 endpoints mapped to a trigger (13 agent-API-only,
+- Reverse coverage: all 36 endpoints mapped to a trigger (15 agent-API-only,
   listed above; 1 framework route).
 - Automated check: `cargo test --test parity_matrix_coverage` (five tests:
   routes documented, no phantoms, controls mapped, reverse triggers, tally).

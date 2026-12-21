@@ -51,6 +51,10 @@ impl Actor {
 /// refusal event) and the engine's auto-advance precondition refusals.
 /// `AgentSpawnFailed` is beyond R1 too: the live-spawn fail-soft audit
 /// (add-live-agent-spawn L7) — it audits an attempted spawn effect.
+/// `TodoCreated` and `TodoDescriptionUpdated` are beyond R1 as well
+/// (add-todo-creation): todo creation and description edits are distinct
+/// logged events, so History separates a todo being minted, an edit being
+/// recorded on it, and a status move on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     TicketCreated,
@@ -59,6 +63,17 @@ pub enum EventKind {
     ArtifactVersionAppended,
     StagePromptVersionAppended,
     TodoStatusChanged,
+    /// Todo creation (add-todo-creation) — a todo minted on the ticket's
+    /// artifact with its initial content; logged on the OWNING ticket with
+    /// the new todo id. Beyond history-and-event-log R1, additive (like
+    /// `TicketSoftDeleted`).
+    TodoCreated,
+    /// Todo description edit (add-todo-creation D3) — a blocker or
+    /// refinement recorded on the todo item WITHOUT forking the artifact
+    /// version (D1); distinct from `TodoStatusChanged` so History separates
+    /// an edit from a status move. Beyond history-and-event-log R1,
+    /// additive.
+    TodoDescriptionUpdated,
     Paused,
     Resumed,
     MessageInjected,
@@ -460,6 +475,40 @@ mod tests {
                 .map(|event| event.kind())
                 .collect::<Vec<_>>(),
             [EventKind::StageActionRefused]
+        );
+    }
+
+    #[test]
+    fn todo_creation_and_description_edits_are_distinct_recordable_events() {
+        // add-todo-creation: creation and description edits are distinct
+        // events, and neither is a status change (History separates a todo
+        // being minted, an edit recorded on it, and a status move on it).
+        assert_ne!(EventKind::TodoCreated, EventKind::TodoDescriptionUpdated);
+        assert_ne!(EventKind::TodoCreated, EventKind::TodoStatusChanged);
+        assert_ne!(EventKind::TodoDescriptionUpdated, EventKind::TodoStatusChanged);
+
+        let mut log = InMemoryEventLog::new();
+        let created = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::TodoCreated,
+            Actor::KanByteAgent,
+            "todo todo-1 created",
+        ));
+        let edited = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::TodoDescriptionUpdated,
+            Actor::KanByteAgent,
+            "todo todo-1 description updated: BLOCKED: the schema is missing",
+        ));
+
+        assert_eq!(created.kind(), EventKind::TodoCreated);
+        assert_eq!(edited.kind(), EventKind::TodoDescriptionUpdated);
+        assert_eq!(
+            log.events_for("KB-1")
+                .iter()
+                .map(|event| event.kind())
+                .collect::<Vec<_>>(),
+            [EventKind::TodoCreated, EventKind::TodoDescriptionUpdated]
         );
     }
 

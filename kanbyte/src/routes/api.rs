@@ -139,6 +139,17 @@ pub fn routes(route: &mut Router) {
         route
             .get("/todos", todos::index)
             .middleware(require_scope(Scope::TodosRead));
+        // Todo creation (add-todo-creation D3): nested under the ticket —
+        // creation is ABOUT the ticket (the flow populates the ticket's todo
+        // items). Agent-driven: the UI has no "add todo" control.
+        route
+            .post("/tickets/{reference}/todos", todos::store)
+            .middleware(require_scope(Scope::TodosWrite));
+        // Description edit (add-todo-creation D3): flat — about the todo's
+        // own resource (like /todos/{id}/status).
+        route
+            .patch("/todos/{todo_id}", todos::update)
+            .middleware(require_scope(Scope::TodosWrite));
         route
             .patch("/todos/{todo_id}/status", todos::update_status)
             .middleware(require_scope(Scope::TodosWrite));
