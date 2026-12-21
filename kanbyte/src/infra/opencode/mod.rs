@@ -51,6 +51,7 @@ pub struct OpenCodeAdapter {
     client: reqwest::Client,
     api_url: String,
     password: Option<String>,
+    model: Option<String>,
 }
 
 impl std::fmt::Debug for OpenCodeAdapter {
@@ -59,13 +60,14 @@ impl std::fmt::Debug for OpenCodeAdapter {
         f.debug_struct("OpenCodeAdapter")
             .field("api_url", &self.api_url)
             .field("password", &self.password.as_ref().map(|_| "[redacted]"))
+            .field("model", &self.model)
             .finish()
     }
 }
 
 impl OpenCodeAdapter {
     /// Explicit construction (tests, custom wiring).
-    pub fn new(api_url: impl Into<String>, timeout: Duration, password: Option<String>) -> Self {
+    pub fn new(api_url: impl Into<String>, timeout: Duration, password: Option<String>, model: Option<String>) -> Self {
         let client = reqwest::Client::builder()
             .timeout(timeout)
             .build()
@@ -74,16 +76,30 @@ impl OpenCodeAdapter {
             client,
             api_url: api_url.into(),
             password,
+            model,
         }
     }
 
-    /// Production construction: api_url + timeout from the `OpenCode` config
-    /// section (OPENCODE_API_URL / OPENCODE_TIMEOUT_SECONDS), password from the
-    /// env vars above.
+    /// Production construction: api_url + timeout + model from the `OpenCode`
+    /// config section (OPENCODE_API_URL / OPENCODE_TIMEOUT_SECONDS /
+    /// OPENCODE_MODEL), password from the env vars above.
     pub fn from_config() -> Self {
         let config = laravel::config();
         let section = config.section::<OpenCode>();
-        Self::new(section.api_url.clone(), *section.timeout, password_from_env())
+        Self::new(
+            section.api_url.clone(),
+            *section.timeout,
+            password_from_env(),
+            section.model.clone(),
+        )
+    }
+
+    /// The `model` override for session creation (add-live-agent-spawn): the
+    /// configured `providerID/modelID` in OpenCode's payload shape. Unset →
+    /// no override (the server's default applies); set but unparseable →
+    /// warned, no override.
+    fn model_override(&self) -> Option<Value> {
+        parse_model_override(self.model.as_deref())
     }
 
     /// Sends one API request, mapping the spike-verified response shapes onto
@@ -165,9 +181,11 @@ fn thinking_tag(level: ThinkingLevel) -> &'static str {
 
 impl SessionDriver for OpenCodeAdapter {
     async fn create_session(&mut self, title: &str) -> Result<SessionId, SessionDriverError> {
-        let response = self
-            .request(reqwest::Method::POST, "/session", Some(json!({ "title": title })))
-            .await?;
+        let mut body = json!({ "title": title });
+        if let Some(model) = self.model_override() {
+            body["model"] = model;
+        }
+        let response = self.request(reqwest::Method::POST, "/session", Some(body)).await?;
         Self::session_id_from(&response, "create_session")
     }
 
@@ -212,25 +230,67 @@ impl SessionDriver for OpenCodeAdapter {
         // No dedicated spawn endpoint exists (spike): a sub-agent is a child
         // session. The thinking level rides in the session metadata because
         // OpenCode has no first-class spawn-time thinking parameter; the
-        // AgentRun record stays authoritative.
-        let response = self
-            .request(
-                reqwest::Method::POST,
-                "/session",
-                Some(json!({
-                    "parentID": parent.as_str(),
-                    "title": title,
-                    "metadata": { "kanbyte.thinking": thinking_tag(thinking) },
-                })),
-            )
-            .await?;
+        // AgentRun record stays authoritative. The model override pins roster
+        // sessions to the same model as the owning session (add-live-agent-
+        // spawn): children do not inherit the parent's model.
+        let mut body = json!({
+            "parentID": parent.as_str(),
+            "title": title,
+            "metadata": { "kanbyte.thinking": thinking_tag(thinking) },
+        });
+        if let Some(model) = self.model_override() {
+            body["model"] = model;
+        }
+        let response = self.request(reqwest::Method::POST, "/session", Some(body)).await?;
         Self::session_id_from(&response, "spawn_sub_agent")
     }
+}
+
+/// The `model` override parse (add-live-agent-spawn): `providerID/modelID` →
+/// OpenCode's `{"providerID": ..., "id": ...}` payload shape. Unset or
+/// malformed (no slash, empty side) → `None` (the server's default applies),
+/// malformed warned. Pure so the unit tests never build an HTTP client (the
+/// lib-test env has no rustls crypto provider; the app installs one at boot).
+fn parse_model_override(model: Option<&str>) -> Option<Value> {
+    let model = model?;
+    let (provider_id, id) = model.split_once('/').unwrap_or(("", ""));
+    if provider_id.is_empty() || id.is_empty() {
+        tracing::warn!(
+            model,
+            "OPENCODE_MODEL is not providerID/modelID — spawned sessions fall back to the server default"
+        );
+        return None;
+    }
+    Some(json!({ "providerID": provider_id, "id": id }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_override_parses_provider_and_id() {
+        assert_eq!(
+            parse_model_override(Some("llama-local/qwen4-35b-a3b-strata")),
+            Some(json!({ "providerID": "llama-local", "id": "qwen4-35b-a3b-strata" }))
+        );
+    }
+
+    #[test]
+    fn the_model_override_keeps_slash_bearing_ids_intact() {
+        assert_eq!(
+            parse_model_override(Some("openai/gpt-4:variant")),
+            Some(json!({ "providerID": "openai", "id": "gpt-4:variant" }))
+        );
+    }
+
+    #[test]
+    fn an_unset_or_malformed_model_yields_no_override() {
+        assert_eq!(parse_model_override(None), None);
+        assert_eq!(parse_model_override(Some("no-slash")), None);
+        assert_eq!(parse_model_override(Some("/leading")), None);
+        assert_eq!(parse_model_override(Some("trailing/")), None);
+    }
 
     #[test]
     fn the_api_prefix_helper_handles_both_path_shapes() {

@@ -17,6 +17,14 @@ pub struct OpenCode {
     /// Per-request timeout for OpenCode API calls.
     #[env("OPENCODE_TIMEOUT_SECONDS", seconds, default = 30)]
     pub timeout: ExactDuration,
+
+    /// The model freshly spawned sessions run on (add-live-agent-spawn):
+    /// `providerID/modelID` (e.g. `llama-local/qwen4-35b-a3b-strata`).
+    /// Unset, the OpenCode server's own default applies — on a node whose
+    /// server default points at an unreachable provider that would leave
+    /// spawned agents unable to think, so kanbyte pins the model explicitly.
+    #[env("OPENCODE_MODEL")]
+    pub model: Option<String>,
 }
 
 /// Scoped-token auth bootstrap (Phase E-1a; task 5.3; gap G5 — single user,
