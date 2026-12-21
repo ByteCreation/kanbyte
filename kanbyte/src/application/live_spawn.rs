@@ -22,6 +22,12 @@
 //! `tracing::warn` — the Go request never fails (the transition already
 //! committed; [`delivery`](crate::application::delivery) is the precedent).
 //!
+//! The terminal lifecycle's archive half (add-agent-lifecycle-archive): at the
+//! chain-close transition (`PipelineEngine::record_test_outcome` Advance —
+//! the only Done-generation site), `archive_chain_owning_sessions_with`
+//! soft-archives every owning agent run's OpenCode session recorded for the
+//! chain's executed tickets — idempotent, fail-soft per session, warned.
+//!
 //! Decisions taken here (each documented at its step):
 //!
 //! - Stage → [`RosterKey`] mapping (L3, the agent-integration R3 table):
@@ -47,9 +53,12 @@ use crate::application::event_log::EventLogService;
 use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::StagePromptStore;
 use crate::config::services::KanbyteAuth;
-use crate::domain::{Actor, EventKind, Herdr, Roster, RosterKey, SessionDriver, Stage, StandardRoster};
+use crate::domain::{
+    Actor, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage, StandardRoster, TicketChain,
+};
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
+use crate::infra::sqlite::chain::ChainRepository;
 use crate::infra::sqlite::runs::AgentRunRepository;
 use crate::infra::sqlite::tickets::TicketRepository;
 
@@ -73,6 +82,7 @@ pub struct LiveSpawnService {
     integration: AgentIntegrationService,
     prompts: StagePromptStore,
     tickets: TicketRepository,
+    chains: ChainRepository,
 }
 
 impl LiveSpawnService {
@@ -111,9 +121,10 @@ impl LiveSpawnService {
             )
         })?;
 
-        // 1. R4 — the predecessor's live sub-agents archive first (idempotent).
+        // 1. R4 — the predecessor's live sub-agents archive first (idempotent):
+        //    herdr tabs AND OpenCode sessions (add-agent-lifecycle-archive).
         self.integration
-            .archive_previous_stage(herdr, ticket_ref, actor)
+            .archive_previous_stage(driver, herdr, ticket_ref, actor)
             .await?;
 
         // 2. The owning KanByte agent's OpenCode session.
@@ -235,6 +246,121 @@ impl LiveSpawnService {
             tracing::warn!(
                 ticket = ticket_ref,
                 "the failed spawn could not be audited: {record_error}"
+            );
+        }
+    }
+
+    /// Terminal lifecycle (add-agent-lifecycle-archive task 3): chain-close
+    /// archival, generic over the session driver (the B8 swap pattern). Each
+    /// stage ticket's Go creates its OWN owning agent session, and R4
+    /// deliberately preserves predecessor owning agents through stage advance
+    /// — so when the chain closes (the Done ticket born terminal at
+    /// `record_test_outcome` Advance, the only Done-generation site), EVERY
+    /// owning agent run's OpenCode session recorded for the chain's executed
+    /// tickets is soft-archived through the documented OpenAPI. Each archived
+    /// session logs one [`EventKind::OwningSessionArchived`] event on THAT
+    /// ticket's History, with the transition's actor.
+    ///
+    /// Idempotent via the local record (D3): an archived run is stamped
+    /// `Completed`, so a retried chain close never re-archives it. Fail-soft
+    /// PER SESSION (D4): a driver failure is warned, the remaining sessions
+    /// are still attempted, and the committed transition stands — no failure
+    /// event (archival is cleanup, not the transition's payload). Returns the
+    /// number of sessions archived.
+    pub async fn archive_chain_owning_sessions_with<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        test_ticket_reference: &str,
+        actor: Actor,
+    ) -> laravel::Result<usize> {
+        let graph = self.chains.graph().await?;
+        let root = graph
+            .origin(test_ticket_reference)
+            .unwrap_or_else(|| test_ticket_reference.to_string());
+        let mut archived = 0;
+        for reference in graph.traverse(&root) {
+            // The ticket's owning run (role `None`), when one exists — the
+            // chain's EXECUTED tickets are exactly those with runs.
+            let Some(run) = self
+                .runs
+                .for_ticket(&reference)
+                .await?
+                .into_iter()
+                .find(|run| run.role.is_none())
+            else {
+                continue;
+            };
+            // D3 — the local record: a `Completed` owning run's session is
+            // already archived; a retried chain close skips it.
+            if run.status == RunStatus::Completed {
+                continue;
+            }
+            let Some(session_id) = run.opencode_session_id.clone() else {
+                tracing::debug!(
+                    ticket = %reference,
+                    run = run.db_id,
+                    "owning run carries no OpenCode session — nothing to archive at chain close"
+                );
+                continue;
+            };
+            if let Err(error) = driver.archive_session(&SessionId::new(session_id.clone())).await {
+                // D4 — per-session fail-soft: warned, the rest still attempted.
+                tracing::warn!(
+                    ticket = %reference,
+                    run = run.db_id,
+                    session = %session_id,
+                    "chain-close archive of the owning session failed — the Done transition stands: {error}"
+                );
+                continue;
+            }
+            self.runs.set_status(run.db_id, RunStatus::Completed).await?;
+            self.events
+                .record(
+                    &reference,
+                    EventKind::OwningSessionArchived,
+                    actor,
+                    format!(
+                        "owning session {} archived — the {reference} chain closed at Done",
+                        run.session_name
+                    ),
+                )
+                .await?;
+            archived += 1;
+        }
+        Ok(archived)
+    }
+
+    /// The chain-close entry point (the test-outcome handler's fail-soft glue,
+    /// the [`delivery`](crate::application::delivery) pattern): the adapter
+    /// resolves through the settings service (task 3.3), and NO failure fails
+    /// the committed Done transition — the transition's own events are the
+    /// record (D4).
+    pub async fn archive_chain_owning_sessions(&self, test_ticket_reference: &str, actor: Actor) {
+        let settings = SettingsService::new();
+        let resolved = async {
+            let api_url = settings.opencode_api_url().await?;
+            let model = settings.opencode_model().await?;
+            Ok::<_, laravel::Error>((api_url, model))
+        }
+        .await;
+        let (api_url, model) = match resolved {
+            Ok(pair) => pair,
+            Err(error) => {
+                tracing::warn!(
+                    ticket = test_ticket_reference,
+                    "settings resolution failed — chain-close archival skipped: {error}"
+                );
+                return;
+            }
+        };
+        let mut driver = OpenCodeAdapter::from_resolved(api_url, model);
+        if let Err(error) = self
+            .archive_chain_owning_sessions_with(&mut driver, test_ticket_reference, actor)
+            .await
+        {
+            tracing::warn!(
+                ticket = test_ticket_reference,
+                "chain-close session archival failed — the Done transition stands: {error}"
             );
         }
     }

@@ -15,8 +15,8 @@ use app::domain::{
     SubAgentRole, ThinkingFallback, ThinkingLevel,
 };
 use app::infra::sqlite::chain::ChainRepository;
-use app::infra::sqlite::runs::AgentRunRepository;
-use app::infra::sqlite::sub_agents::SubAgentRepository;
+use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
+use app::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository};
 
 /// Recording [`SessionDriver`] fake: stands in for the real reqwest adapter
 /// and proves what the service drove (the B8 pattern).
@@ -97,6 +97,42 @@ impl SessionDriver for MinimalDriver {
         _thinking: ThinkingLevel,
     ) -> Result<SessionId, SessionDriverError> {
         Ok(SessionId::new("ses_min_sub"))
+    }
+}
+
+/// Session driver whose archive ALWAYS fails (the fail-soft test double,
+/// add-agent-lifecycle-archive D4): records every attempt; every other
+/// method succeeds.
+#[derive(Default)]
+struct FailingArchiveDriver {
+    attempts: Vec<String>,
+}
+
+impl SessionDriver for FailingArchiveDriver {
+    async fn create_session(&mut self, _title: &str) -> Result<SessionId, SessionDriverError> {
+        Ok(SessionId::new("ses_fail"))
+    }
+
+    async fn rename_session(&mut self, _session: &SessionId, _title: &str) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn send_prompt(&mut self, _session: &SessionId, _prompt: &str) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
+        self.attempts.push(session.as_str().to_string());
+        Err(SessionDriverError::Unreachable("test double: server down".to_string()))
+    }
+
+    async fn spawn_sub_agent(
+        &mut self,
+        _parent: &SessionId,
+        _title: &str,
+        _thinking: ThinkingLevel,
+    ) -> Result<SessionId, SessionDriverError> {
+        Ok(SessionId::new("ses_fail_sub"))
     }
 }
 
@@ -465,9 +501,10 @@ async fn signoff_iterations_log_on_the_reviewer_only(_app: Application) {
 
 /// R4 — starting a stage ticket archives the PREVIOUS stage's sub-agents:
 /// herdr session archived + tab closed, run tab cleared, `archived_at` stamped,
-/// one `SubAgentArchived` event per sub-agent on the predecessor's history.
-/// The owning agent's tab and runs survive; a chain root is a no-op; retries
-/// never duplicate archival.
+/// the sub-agent's OpenCode session soft-archived through the driver
+/// (add-agent-lifecycle-archive), one `SubAgentArchived` event per sub-agent
+/// on the predecessor's history. The owning agent's tab and runs survive; a
+/// chain root is a no-op; retries never duplicate archival or driver calls.
 #[laravel::test]
 async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application) {
     let service = AgentIntegrationService::new();
@@ -510,7 +547,7 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
         .unwrap();
 
     let archived = service
-        .archive_previous_stage(&mut herdr, "KB-10", Actor::Auto)
+        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
         .await
         .unwrap();
     assert_eq!(archived, 2, "both KB-9 sub-agents archive");
@@ -519,6 +556,11 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
         herdr.archived,
         ["KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
         "only sub-agent sessions archive"
+    );
+    assert_eq!(
+        driver.archived,
+        ["ses_1".to_string(), "ses_2".to_string()],
+        "each sub-agent's OpenCode session soft-archives with its herdr close (the roster's spawn ids)"
     );
     assert_eq!(herdr.closed.len(), 2, "each sub-agent's herdr tab closes with it");
     assert!(
@@ -550,12 +592,18 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
         "one archival event per sub-agent, on the predecessor's history"
     );
 
-    // Idempotent: a retried stage start archives nothing new.
+    // Idempotent: a retried stage start archives nothing new — neither
+    // KanByte-side nor on the OpenCode server.
     let again = service
-        .archive_previous_stage(&mut herdr, "KB-10", Actor::Auto)
+        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
         .await
         .unwrap();
     assert_eq!(again, 0);
+    assert_eq!(
+        driver.archived.len(),
+        2,
+        "the retried start re-archives no OpenCode session"
+    );
     assert_eq!(
         events
             .events_for("KB-9")
@@ -569,10 +617,112 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
 
     // A chain root has no predecessor: the call is a no-op.
     let root = service
-        .archive_previous_stage(&mut herdr, "KB-9", Actor::Auto)
+        .archive_previous_stage(&mut driver, &mut herdr, "KB-9", Actor::Auto)
         .await
         .unwrap();
     assert_eq!(root, 0);
+}
+
+/// add-agent-lifecycle-archive task 2 — fail-soft (D4): an OpenCode archive
+/// failure NEVER fails the stage start. The driver IS called, the failure is
+/// swallowed (warned), and the KanByte-side archival stands in full: herdr
+/// close, `archived_at` stamp, and the `SubAgentArchived` events.
+#[laravel::test]
+async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let sub_agents = SubAgentRepository;
+    let mut driver = FailingArchiveDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    ChainRepository
+        .link(EdgeKind::Generated, "KB-9", "KB-10")
+        .await
+        .unwrap();
+    // The roster-spawn shape: a sub-agent run carrying its session id.
+    AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: "KB-9".to_string(),
+            role: Some(SubAgentRole::SpecWriter),
+            session_name: "KB-9 SPEC-WRITER ada".to_string(),
+            opencode_session_id: Some("ses_9a".to_string()),
+        })
+        .await
+        .unwrap();
+    sub_agents
+        .create(NewSubAgent {
+            ticket_reference: "KB-9".to_string(),
+            role: SubAgentRole::SpecWriter,
+            name: "ada".to_string(),
+            session_name: "KB-9 SPEC-WRITER ada".to_string(),
+        })
+        .await
+        .unwrap();
+
+    let archived = service
+        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(archived, 1, "the stage start stands despite the driver failure");
+    assert_eq!(driver.attempts, ["ses_9a".to_string()], "the driver WAS called");
+    assert_eq!(herdr.archived, ["KB-9 SPEC-WRITER ada"], "the herdr side stands");
+    assert!(
+        sub_agents.live_for_ticket("KB-9").await.unwrap().is_empty(),
+        "the archival is stamped"
+    );
+    assert_eq!(
+        events
+            .events_for("KB-9")
+            .await
+            .unwrap()
+            .iter()
+            .filter(|e| e.event_kind() == Some(EventKind::SubAgentArchived))
+            .count(),
+        1,
+        "the event audit stands"
+    );
+}
+
+/// A pre-D-part-3b sub-agent run carries no session id: the herdr side
+/// archives as before, and the OpenCode side is never touched (nothing to
+/// archive — no speculative call).
+#[laravel::test]
+async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let sub_agents = SubAgentRepository;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    ChainRepository
+        .link(EdgeKind::Generated, "KB-9", "KB-10")
+        .await
+        .unwrap();
+    AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: "KB-9".to_string(),
+            role: Some(SubAgentRole::SpecReviewer),
+            session_name: "KB-9 SPEC-REVIEWER bo".to_string(),
+            opencode_session_id: None,
+        })
+        .await
+        .unwrap();
+    sub_agents
+        .create(NewSubAgent {
+            ticket_reference: "KB-9".to_string(),
+            role: SubAgentRole::SpecReviewer,
+            name: "bo".to_string(),
+            session_name: "KB-9 SPEC-REVIEWER bo".to_string(),
+        })
+        .await
+        .unwrap();
+
+    let archived = service
+        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(archived, 1, "the KanByte-side archival completes");
+    assert!(driver.archived.is_empty(), "no session id — no driver call");
+    assert_eq!(herdr.archived, ["KB-9 SPEC-REVIEWER bo"]);
 }
 
 /// B8 swap pattern at the service level: the same generic service code drives

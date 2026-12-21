@@ -12,7 +12,10 @@ use laravel::testing::prelude::*;
 
 use app::application::live_spawn::LiveSpawnService;
 use app::application::stage_prompts::StagePromptStore;
-use app::domain::{Actor, Herdr, HerdrTabId, SessionDriver, SessionDriverError, SessionId, ThinkingLevel};
+use app::domain::{
+    Actor, EdgeKind, Herdr, HerdrTabId, RunStatus, SessionDriver, SessionDriverError, SessionId, Stage, ThinkingLevel,
+};
+use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
@@ -21,6 +24,7 @@ use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 struct RecordingDriver {
     renamed: Vec<(String, String)>,
     prompted: Vec<(String, String)>,
+    archived: Vec<String>,
     spawned: Vec<(String, String, ThinkingLevel)>,
     next_id: u32,
 }
@@ -40,7 +44,8 @@ impl SessionDriver for RecordingDriver {
         Ok(())
     }
 
-    async fn archive_session(&mut self, _session: &SessionId) -> Result<(), SessionDriverError> {
+    async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
+        self.archived.push(session.as_str().to_string());
         Ok(())
     }
 
@@ -61,6 +66,99 @@ impl RecordingDriver {
         self.next_id += 1;
         SessionId::new(format!("ses_{}", self.next_id))
     }
+}
+
+/// Driver that rejects archiving the listed sessions and succeeds on the rest
+/// (the per-session fail-soft double, add-agent-lifecycle-archive D4); records
+/// every attempt.
+#[derive(Default)]
+struct SelectiveFailDriver {
+    fail_on: Vec<String>,
+    attempts: Vec<String>,
+    archived: Vec<String>,
+}
+
+impl SessionDriver for SelectiveFailDriver {
+    async fn create_session(&mut self, _title: &str) -> Result<SessionId, SessionDriverError> {
+        Ok(SessionId::new("ses_sel"))
+    }
+
+    async fn rename_session(&mut self, _session: &SessionId, _title: &str) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn send_prompt(&mut self, _session: &SessionId, _prompt: &str) -> Result<(), SessionDriverError> {
+        Ok(())
+    }
+
+    async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
+        let id = session.as_str().to_string();
+        self.attempts.push(id.clone());
+        if self.fail_on.contains(&id) {
+            Err(SessionDriverError::Unreachable("test double: server down".to_string()))
+        } else {
+            self.archived.push(id);
+            Ok(())
+        }
+    }
+
+    async fn spawn_sub_agent(
+        &mut self,
+        _parent: &SessionId,
+        _title: &str,
+        _thinking: ThinkingLevel,
+    ) -> Result<SessionId, SessionDriverError> {
+        Ok(SessionId::new("ses_sel_sub"))
+    }
+}
+
+/// A linear chain over `stages` (references are deterministic: KB-1 first),
+/// with the chain edges the traversal needs (Generated + ClosedBy + Origin).
+async fn chain_of(stages: Vec<Stage>) -> Vec<String> {
+    let mut references = Vec::new();
+    for stage in stages {
+        let ticket = TicketRepository
+            .create(NewTicket {
+                title: format!("{stage:?} ticket"),
+                description: "the chain-close test's ticket".to_string(),
+                stage,
+                tags: vec![],
+            })
+            .await
+            .unwrap();
+        references.push(ticket.reference);
+    }
+    for window in references.windows(2) {
+        let (predecessor, successor) = (&window[0], &window[1]);
+        ChainRepository
+            .link(EdgeKind::Generated, predecessor, successor)
+            .await
+            .unwrap();
+        ChainRepository
+            .link(EdgeKind::ClosedBy, successor, predecessor)
+            .await
+            .unwrap();
+        ChainRepository
+            .link(EdgeKind::Origin, successor, &references[0])
+            .await
+            .unwrap();
+    }
+    references
+}
+
+/// An owning run (role `None`) for `reference` — the chain-close archival's
+/// target shape; `session_id` `None` mirrors the pre-D-part-3b runs.
+async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
+    AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: reference.to_string(),
+            role: None,
+            session_name: format!("{reference} owning agent"),
+            opencode_session_id: session_id.map(str::to_string),
+        })
+        .await
+        .unwrap()
+        .db_id
 }
 
 /// Recording [`Herdr`] fake (mirrors tests/agent_integration.rs).
@@ -461,5 +559,265 @@ async fn go_without_the_flag_is_state_machine_only(app: Application) {
             .iter()
             .any(|event| event.kind == "sub_agent_spawned" || event.kind == "agent_spawn_failed"),
         "no spawn was attempted"
+    );
+}
+
+/// add-agent-lifecycle-archive task 3 — chain close archives EVERY executed
+/// ticket's owning session (the spec's revision of the brief's singular
+/// phrasing: each stage's Go mints its OWN owning session, and R4 deliberately
+/// preserves predecessor owning agents through stage advance). One
+/// `owning_session_archived` event per archived session on THAT ticket's
+/// History, with the transition's actor; the run is stamped `Completed` (the
+/// D3 local record).
+#[laravel::test]
+async fn chain_close_archives_every_executed_tickets_owning_session(_app: Application) {
+    let references = chain_of(vec![
+        Stage::Brief,
+        Stage::Spec,
+        Stage::Tasks,
+        Stage::Review,
+        Stage::Test,
+    ])
+    .await;
+    assert_eq!(references, ["KB-1", "KB-2", "KB-3", "KB-4", "KB-5"]);
+    owning_run("KB-3", Some("ses_owner_3")).await;
+    owning_run("KB-4", Some("ses_owner_4")).await;
+    owning_run("KB-5", Some("ses_owner_5")).await;
+    let mut driver = RecordingDriver::default();
+
+    let archived = LiveSpawnService::new()
+        .archive_chain_owning_sessions_with(&mut driver, "KB-5", Actor::OverseerAgent)
+        .await
+        .unwrap();
+
+    assert_eq!(archived, 3, "the Tasks + Review + Test owning sessions archive");
+    assert_eq!(
+        driver.archived,
+        [
+            "ses_owner_3".to_string(),
+            "ses_owner_4".to_string(),
+            "ses_owner_5".to_string()
+        ],
+        "chain order — every executed ticket's owning session, not just the last"
+    );
+    let events = app::application::event_log::EventLogService::new();
+    for reference in ["KB-3", "KB-4", "KB-5"] {
+        let run = AgentRunRepository
+            .for_ticket(reference)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|run| run.role.is_none())
+            .unwrap();
+        assert_eq!(
+            run.status,
+            RunStatus::Completed,
+            "the local record stamps {reference}'s run (D3)"
+        );
+        let recorded = events.events_for(reference).await.unwrap();
+        let owning: Vec<_> = recorded
+            .iter()
+            .filter(|event| event.kind == "owning_session_archived")
+            .collect();
+        assert_eq!(
+            owning.len(),
+            1,
+            "one owning_session_archived event on {reference}'s History"
+        );
+        assert_eq!(
+            owning[0].actor_channel(),
+            Some(Actor::OverseerAgent),
+            "the transition's actor is recorded"
+        );
+        assert!(
+            owning[0].detail.contains(&format!("{reference} owning agent")),
+            "the detail carries the session identity: {}",
+            owning[0].detail
+        );
+    }
+}
+
+/// No owning runs (the flag-off / unspawned chain): chain close is a no-op —
+/// no driver call, no stamp, no event.
+#[laravel::test]
+async fn chain_close_without_owning_runs_is_a_noop(_app: Application) {
+    chain_of(vec![
+        Stage::Brief,
+        Stage::Spec,
+        Stage::Tasks,
+        Stage::Review,
+        Stage::Test,
+    ])
+    .await;
+    let mut driver = RecordingDriver::default();
+
+    let archived = LiveSpawnService::new()
+        .archive_chain_owning_sessions_with(&mut driver, "KB-5", Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(archived, 0);
+    assert!(driver.archived.is_empty());
+    let events = app::application::event_log::EventLogService::new();
+    for reference in ["KB-3", "KB-4", "KB-5"] {
+        assert!(
+            events
+                .events_for(reference)
+                .await
+                .unwrap()
+                .iter()
+                .all(|event| event.kind != "owning_session_archived"),
+            "nothing was archived on {reference}"
+        );
+    }
+}
+
+/// D4 per-session fail-soft + D3 idempotency: a failed archive is warned and
+/// the REMAINING sessions are still attempted; the failed run stays un-stamped
+/// (a retry re-attempts it), the archived run is `Completed` (a retry never
+/// re-archives it), and the events stand exactly once — no failure event.
+#[laravel::test]
+async fn chain_close_is_fail_soft_per_session_and_retries_never_re_archive(_app: Application) {
+    chain_of(vec![Stage::Tasks, Stage::Review, Stage::Test]).await;
+    owning_run("KB-2", Some("ses_a")).await;
+    owning_run("KB-3", Some("ses_b")).await;
+    let mut driver = SelectiveFailDriver {
+        fail_on: vec!["ses_a".to_string()],
+        ..Default::default()
+    };
+    let service = LiveSpawnService::new();
+    let events = app::application::event_log::EventLogService::new();
+
+    let archived = service
+        .archive_chain_owning_sessions_with(&mut driver, "KB-3", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(archived, 1, "the failed session doesn't block the rest");
+    assert_eq!(
+        driver.attempts,
+        ["ses_a".to_string(), "ses_b".to_string()],
+        "the remaining session is still attempted"
+    );
+    assert_eq!(driver.archived, ["ses_b".to_string()]);
+
+    let runs = AgentRunRepository.for_ticket("KB-2").await.unwrap();
+    assert_eq!(
+        runs[0].status,
+        RunStatus::Active,
+        "the failed archive left the run un-stamped"
+    );
+    let runs = AgentRunRepository.for_ticket("KB-3").await.unwrap();
+    assert_eq!(runs[0].status, RunStatus::Completed);
+    assert_eq!(
+        events
+            .events_for("KB-3")
+            .await
+            .unwrap()
+            .iter()
+            .filter(|event| event.kind == "owning_session_archived")
+            .count(),
+        1
+    );
+    assert!(
+        events
+            .events_for("KB-2")
+            .await
+            .unwrap()
+            .iter()
+            .all(|event| event.kind != "owning_session_archived"),
+        "no event for the failed archive (D4 — no failure event)"
+    );
+
+    // The retried chain close: only the un-stamped run is re-attempted; the
+    // archived one is skipped (D3), and no event duplicates.
+    let archived = service
+        .archive_chain_owning_sessions_with(&mut driver, "KB-3", Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(archived, 0);
+    assert_eq!(
+        driver.attempts,
+        ["ses_a".to_string(), "ses_b".to_string(), "ses_a".to_string()],
+        "the retry re-attempts only the un-stamped run"
+    );
+    assert_eq!(
+        events
+            .events_for("KB-3")
+            .await
+            .unwrap()
+            .iter()
+            .filter(|event| event.kind == "owning_session_archived")
+            .count(),
+        1,
+        "no duplicate event"
+    );
+}
+
+/// A pre-D-part-3b owning run (no session id): skipped quietly — no driver
+/// call, no stamp, no event.
+#[laravel::test]
+async fn an_owning_run_without_a_session_is_skipped_quietly(_app: Application) {
+    chain_of(vec![Stage::Tasks, Stage::Test]).await;
+    owning_run("KB-2", None).await;
+    let mut driver = RecordingDriver::default();
+
+    let archived = LiveSpawnService::new()
+        .archive_chain_owning_sessions_with(&mut driver, "KB-2", Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(archived, 0);
+    assert!(driver.archived.is_empty());
+    let runs = AgentRunRepository.for_ticket("KB-2").await.unwrap();
+    assert_eq!(
+        runs[0].status,
+        RunStatus::Active,
+        "nothing was archived — nothing stamped"
+    );
+}
+
+/// The chain-close glue never fails the committed test-outcome transition
+/// (D4 at the HTTP layer): with the OpenCode server down, the Done ticket is
+/// still born and the request stands — the failure is warned, never raised,
+/// and no failure event is recorded (archival is cleanup, not the
+/// transition's payload).
+#[laravel::test(app = app_live_spawn)]
+async fn test_outcome_advance_stands_when_the_chain_close_archive_fails(app: Application) {
+    let test_ref = TicketRepository
+        .create(NewTicket {
+            title: "final test".to_string(),
+            description: "the chain-close fail-soft test".to_string(),
+            stage: Stage::Test,
+            tags: vec![],
+        })
+        .await
+        .unwrap()
+        .reference;
+    owning_run(&test_ref, Some("ses_dead_port")).await;
+
+    app.post(format!("/api/tickets/{test_ref}/test-outcome"))
+        .json(serde_json::json!({ "outcome": "advance" }))
+        .await
+        .assert_ok()
+        .assert_json(serde_json::json!({ "ticket": { "stage": "done", "status": "done" } }));
+
+    let runs = AgentRunRepository.for_ticket(&test_ref).await.unwrap();
+    let run = runs.into_iter().find(|run| run.role.is_none()).unwrap();
+    assert_eq!(
+        run.status,
+        RunStatus::Active,
+        "the failed archive left the run un-stamped (a retry re-attempts it)"
+    );
+    let events = app::application::event_log::EventLogService::new()
+        .events_for(&test_ref)
+        .await
+        .unwrap();
+    assert!(
+        !events.iter().any(|event| event.kind == "agent_spawn_failed"),
+        "no failure event — archival is cleanup, not the transition's payload (D4)"
+    );
+    assert!(
+        events.iter().any(|event| event.kind == "ticket_closed"),
+        "the transition's own events stand"
     );
 }

@@ -51,6 +51,9 @@ impl Actor {
 /// refusal event) and the engine's auto-advance precondition refusals.
 /// `AgentSpawnFailed` is beyond R1 too: the live-spawn fail-soft audit
 /// (add-live-agent-spawn L7) — it audits an attempted spawn effect.
+/// `OwningSessionArchived` is beyond R1 as well (add-agent-lifecycle-
+/// archive): the chain-close terminal archival — one event per owning
+/// agent session soft-archived when the chain reaches Done.
 /// `TodoCreated` and `TodoDescriptionUpdated` are beyond R1 as well
 /// (add-todo-creation): todo creation and description edits are distinct
 /// logged events, so History separates a todo being minted, an edit being
@@ -110,6 +113,15 @@ pub enum EventKind {
     /// old_source, new_source}` in the detail. Beyond history-and-event-log
     /// R1: configuration history is settings-scoped, not ticket history.
     ConfigChanged,
+    /// Chain-close owning-session archival (add-agent-lifecycle-archive D5) —
+    /// logged on the History of each ticket whose OWNING agent's OpenCode
+    /// session was soft-archived when the chain closed (the Done ticket born
+    /// terminal), carrying the session identity + ticket reference in the
+    /// detail with the transition's actor. Beyond history-and-event-log R1:
+    /// it audits the terminal archival effect on the OpenCode server. The
+    /// previous-stage sub-agent archival keeps using `SubAgentArchived` —
+    /// one act, one kind.
+    OwningSessionArchived,
 }
 
 /// An appended event. Private fields with read-only accessors: once appended,

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::application::live_spawn::LiveSpawnService;
 use crate::application::pipeline::{PipelineEngine, StageOutcome};
-use crate::domain::TodoId;
+use crate::domain::{Stage, TodoId};
 use crate::http::handlers::serializers::ticket_json;
 use crate::http::middleware::authenticated_actor;
 
@@ -147,6 +147,11 @@ pub async fn review_outcome(
 /// terminal (ticket-lifecycle R5) — and closes the Test ticket; `rework`
 /// generates a rework Tasks ticket carrying the failed-test findings. 409 on
 /// Done; 422 on a non-Test ticket or an invalid outcome.
+///
+/// Chain close (add-agent-lifecycle-archive): when the Done ticket is born,
+/// the chain's owning agent sessions soft-archive through the OpenCode
+/// OpenAPI — fail-soft by contract (the transition's own response and events
+/// stand either way).
 pub async fn test_outcome(
     Params(reference): Params<String>,
     Valid(input): Valid<StageOutcomeInput>,
@@ -156,6 +161,11 @@ pub async fn test_outcome(
     let ticket = PipelineEngine::new()
         .record_test_outcome(&reference, outcome, actor)
         .await?;
+    if ticket.stage == Stage::Done {
+        LiveSpawnService::new()
+            .archive_chain_owning_sessions(&reference, actor)
+            .await;
+    }
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }
 
