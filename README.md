@@ -40,7 +40,7 @@ Generating a stage's ticket closes the previous one; the chain may loop (rework)
 
 ## The board
 
-Each card shows its stage, title, agent-generated tags, references/dependencies, a truncated summary, its artifact rows (tasks/reviews/tests with the assigned agent's icon), a History dropdown, and the controls for its stage:
+Each card shows its stage, title, agent-generated tags, references/dependencies, a truncated summary, its artifact rows (tasks/reviews/tests with the assigned agent's icon and their descriptions), a History dropdown, and the controls for its stage:
 
 ![Card states: Brief, Spec, Tasks, Review, Test, Done](openspec/diagrams/overall.drawio.png)
 
@@ -52,7 +52,7 @@ Each card shows its stage, title, agent-generated tags, references/dependencies,
 | any card | **Review link** (prompt the agent to review/edit), **History**, per-todo **pause / send-message** |
 | Done | none — database id shown instead |
 
-Deleting is soft (`inactive` status) behind a confirmation popup, and an agent can restore accidental deletions. In-progress todos can be **paused** (icon swaps; press again to resume) or sent a **prompt message** mid-flight.
+Deleting is soft (`inactive` status) behind a confirmation popup, and an agent can restore accidental deletions. In-progress todos can be **paused** (icon swaps; press again to resume) or sent a **prompt message** mid-flight. The board header carries a **light/dark theme toggle** — the choice persists across reloads and defaults to the OS preference when unset.
 
 ## The flow, end to end
 
@@ -74,7 +74,7 @@ Throughout: a **supervisor sweep** heartbeats every run, detects stalls, and *re
 ## How to use it
 
 - **As a human:** open the board in a browser, watch cards advance, press the controls above, use History to see everything that happened, and query the database by id when you need the raw truth.
-- **As an agent / Overseer:** authenticate with a scoped token and drive the same API (`POST /api/tickets`, stage triggers, todo status updates, heartbeats…). The agent-facing docs ([`kanbyte/docs/AGENT_API.md`](kanbyte/docs/AGENT_API.md), built with the API) teach the conventions; the [parity matrix](kanbyte/docs/parity-matrix.md) maps every control to its endpoint.
+- **As an agent / Overseer:** authenticate with a scoped token and drive the same API (`POST /api/tickets`, stage triggers, todo creation + status updates, heartbeats…). The agent-facing docs ([`kanbyte/docs/AGENT_API.md`](kanbyte/docs/AGENT_API.md), built with the API) teach the conventions; the [parity matrix](kanbyte/docs/parity-matrix.md) maps every control to its endpoint.
 
 ### Running it
 
