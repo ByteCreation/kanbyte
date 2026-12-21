@@ -14,6 +14,7 @@
 
 - [ ] 3.1 `SettingsService`: resolution order (db → env → default), validation dispatch per registry, `config_changed` emission (actor = request channel), secret keys refused structurally (never read/stored/served — D5)
 - [ ] 3.2 Unit tests: resolution order incl. clear-falls-back-to-env; per-key validation (theme enum, booleans, positive-integer seconds, http(s) URLs, non-empty strings); event detail shape
+- [ ] 3.3 Rewire existing consumers to SettingsService resolution (db → env → default), read per use — today they read boot-time config (`config.section::<Kanbyte>()` in `src/application/live_spawn.rs`, `src/application/agent_supervisor.rs`, herdr adapter, model pinning): Go spawn gate (`live_spawn`), roster high-thinking (`high_thinking`), model pinning (`opencode_model`), api base connection header (`kanbyte_api_base`), herdr bin invocation (`herdr_bin`), heartbeat/stall sweep timeouts (`heartbeat_timeout_seconds`/`stall_timeout_seconds`). Feature/unit test proving a db override takes effect WITHOUT restart — at minimum: live_spawn flip on Go, and one sweep timeout. Without this, the spec's live-effect requirement is unbuilt by construction
 
 ## 4. Parity API
 
