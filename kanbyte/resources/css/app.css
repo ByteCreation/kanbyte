@@ -1,5 +1,9 @@
 @import 'tailwindcss';
 
+/* Class-based dark mode (add-theme-toggle D1): `dark:` keys off a `.dark`
+   class on <html> (applied by lib/theme) instead of the OS media query. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @source '../js';
 
 @source not '../../src';

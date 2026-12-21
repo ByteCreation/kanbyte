@@ -1,0 +1,23 @@
+# Tasks
+
+## 1. Class-based dark mode
+
+- [x] 1.1 `resources/css/app.css`: add `@custom-variant dark (&:where(.dark, .dark *));` so `dark:` keys off a `.dark` class, not the media query (done: added after the tailwind import; `npm run build` output confirms — compiled CSS emits `.dark\:…:where(.dark, .dark *)` selectors and zero `prefers-color-scheme` queries)
+- [x] 1.2 Verify the existing light-base + `dark:` variants render correctly in both modes (spot-check Board, TicketCard, TodoRow, NewBriefDialog) (done: static read — all four pair a light base with `dark:` variants (surfaces, borders, text, popups, inputs); no restyling needed; no light-mode problems found in TodoRow.tsx or types/board.ts. Browser spot-check not run — this change is frontend-only with no server started; the Playwright leg is 4.2)
+
+## 2. Theme module
+
+- [x] 2.1 New `resources/js/lib/theme.ts`: `Theme = 'light' | 'dark'`, `resolveInitialTheme()` (localStorage → prefers-color-scheme → light), `applyTheme(theme)` (toggle `.dark` on `<html>` + persist), `useTheme()` hook (state + toggle + current) (done: `applyTheme` is the explicit-toggle path — the ONLY writer to localStorage, so an OS-derived value never pins the theme (D2 "thereafter" + spec "no stored choice follows the OS"); `resolveInitialTheme()` is mirrored EXACTLY by the blocking head script in 2.2, cross-referenced comment on both sides. The interim `initTheme()` (module-eval, non-persisting) was REMOVED once the head script landed — owner decision: the head script is the single source of truth for initial application)
+- [x] 2.2 FOUC-safe init: inline head script (Inertia layout/`Head`) applies the stored theme before first paint (done: blocking inline `<script>` in `resources/views/app.html` `<head>` (before the vite entry) applies the stored (or OS) theme to `<html>` BEFORE any body paint — try/catch for restricted contexts, intentionally does NOT persist. The empty `<body>` carries `bg-zinc-50 dark:bg-zinc-950` (the board's own surfaces) so the pre-mount canvas paints themed too — body bg propagates to the CSS canvas, covering the viewport. The former `app.tsx` module-eval `initTheme()` was removed (deferred bundle paints the empty body first → white flash for dark users; head script strictly earlier). Note: an Inertia `<Head>` script commits from `useEffect` through a debounced Renderer — AFTER first paint — so Head cannot prevent the flash; `resources/views/app.html` was added to this change's ownership for exactly this)
+- [x] 2.3 `useTheme()` hydrates from the applied class (DOM + localStorage single source of truth) (done: initial state reads `document.documentElement.classList.contains('dark')`; `toggle()` calls `applyTheme` (DOM + localStorage) then updates state)
+
+## 3. Toggle control
+
+- [x] 3.1 Sun/moon icon in `resources/js/components/board/icons.tsx` (inline SVG, existing style) (done: `SunIcon`/`MoonIcon` — Heroicons v2 outline paths, `stroke="currentColor"`, strokeWidth 1.8 matching ClockIcon/AgentIcon, default `h-4 w-4`)
+- [x] 3.2 `Board.tsx` header toggle button: icon flips with theme, `aria-label`/`title`/`aria-pressed`, calls `useTheme().toggle()` (done: button next to the KanByte title — sun when dark (→ light), moon when light (→ dark); aria-label/title name the TARGET action ("Switch to light/dark theme"); `aria-pressed` is the dark state; native `<button>` so it is keyboard-operable)
+
+## 4. Gates + docs
+
+- [x] 4.1 `npm run types:check` clean; `npm run check` (lint/format) clean (done: re-run after the head-script change — types:check exit 0; `npm run build` exit 0 with the compiled CSS still emitting `.dark\:…:where(.dark, .dark *)` selectors, zero `prefers-color-scheme` queries, and the `bg-zinc-50` / `dark\:bg-zinc-950` utilities the themed `<body>` needs; all five owned code files pass scoped `vp check` (format+lint+type-aware; `resources/views/**` is fmt-ignored per vite.config.ts). The Vite build emits no HTML — the Rust app serves `resources/views/app.html` at runtime, so the inline script needs no build step. Full `npm run check` still fails on 15 PRE-EXISTING files with zero diff vs HEAD (docker-compose.yml, e2e/**, playwright.config.ts, ActionToasts.tsx, HistoryDropdown.tsx, TodoRow.tsx) — owner is handling that debt separately, outside this change)
+- [ ] 4.2 Optional Playwright: toggle click flips `.dark` on `<html>` + persists across reload (skipped: optional; parallel-change file-ownership)
+- [x] 4.3 `GLOSSARY.md` theme-toggle term (if the board-ui delta warrants); `openspec validate add-theme-toggle --strict` (done: GLOSSARY skipped — the parallel change owns GLOSSARY.md, and the theme toggle is a UI affordance, not a domain term; `openspec validate add-theme-toggle --strict` passes)

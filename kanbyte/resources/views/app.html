@@ -6,11 +6,35 @@
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
 
+        <!-- Theme init (add-theme-toggle D3): blocking inline script — applies
+             the stored (or OS) theme to <html> BEFORE the body paints, so there
+             is no flash of the wrong theme. MUST mirror resolveInitialTheme()
+             in resources/js/lib/theme.ts EXACTLY (same key, same fallback
+             order, same light default) — it cannot import the module.
+             Intentionally does NOT persist: only the explicit toggle stores a
+             choice (applyTheme), so an OS-derived value never pins the theme
+             (D2 / board-ui: "no stored choice follows the OS"). -->
+        <script>
+            (function () {
+                try {
+                    var stored = localStorage.getItem('kanbyte-theme');
+                    var theme = stored;
+                    if (theme !== 'light' && theme !== 'dark') {
+                        theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                    }
+                    document.documentElement.classList.toggle('dark', theme === 'dark');
+                } catch (e) {
+                    // Restricted contexts can throw on localStorage — the light
+                    // default (no class) stands.
+                }
+            })();
+        </script>
+
         {{ vite_react_refresh() }}
         {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
         {{ inertia_head }}
     </head>
-    <body class="antialiased">
+    <body class="antialiased bg-zinc-50 dark:bg-zinc-950">
         {{ inertia }}
     </body>
 </html>

@@ -5,7 +5,9 @@ import { ActionToasts } from '../components/board/ActionToasts';
 import { BoardColumn } from '../components/board/BoardColumn';
 import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
+import { MoonIcon, SunIcon } from '../components/board/icons';
 import { useEventStream } from '../hooks/useEventStream';
+import { useTheme } from '../lib/theme';
 import type { BoardColumn as BoardColumnData, DependencyEdge, EventRow, TodoResource } from '../types/board';
 
 // The Board page (Phase F-1; task 6.1; board-ui R1): six stage columns
@@ -41,6 +43,8 @@ const RELOAD_DEBOUNCE_MS = 250;
 
 export default function Board({ board, tags, activeTag, todos, dependencies, stalledTickets }: Props) {
     const reloadTimer = useRef<number | null>(null);
+    const { theme, toggle } = useTheme();
+    const isDark = theme === 'dark';
 
     const handleEvent = useCallback((_event: EventRow) => {
         if (reloadTimer.current !== null) {
@@ -73,6 +77,20 @@ export default function Board({ board, tags, activeTag, todos, dependencies, sta
             <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
                 <header className="flex flex-wrap items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
                     <h1 className="text-lg font-semibold">KanByte</h1>
+
+                    {/* Theme toggle (add-theme-toggle D4): the icon shows the
+                        TARGET — sun → light, moon → dark; aria-pressed IS the
+                        dark state (spec: assistive technology). */}
+                    <button
+                        type="button"
+                        onClick={toggle}
+                        aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                        title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                        aria-pressed={isDark}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                    >
+                        {isDark ? <SunIcon /> : <MoonIcon />}
+                    </button>
 
                     <TagFilter tags={tags} activeTag={activeTag} />
 
