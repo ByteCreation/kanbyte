@@ -4,6 +4,10 @@
 //! harness in `tests/contract/parity.rs`, asserting identical resulting state
 //! + identical event-log shape with ONLY the actor differing.
 //!
+//! Add-settings-page (task 7.1) stacks the settings pilot on the same
+//! harness: the theme set/clear via both channels — ticketless
+//! `config_changed` events split by actor, identical GET snapshots.
+//!
 //! These pilots formalize the comparison the ad-hoc parity tests in the api_*
 //! suites carried by hand (those stay green, untouched — additive): the
 //! harness now owns the normalization rules, and the pilots assert FULL-chain
@@ -316,5 +320,112 @@ async fn the_update_prompt_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
             .iter()
             .any(|frame| frame.detail == "update prompt to the executing agent: wrap the migration in a transaction"),
         "the update-specific event detail is missing from the pilot chain"
+    );
+}
+
+/// The add-settings-page dual-path pilot (task 7.1) — the settings write
+/// (theme set + clear) via both paths: identical resulting state (GET
+/// snapshot) + identical `config_changed` frame sequences, only the actor
+/// differing (api-parity R2).
+///
+/// Settings events are TICKETLESS (system-scoped, like
+/// `stage_prompt_version_appended`), so `chain_events` (which filters by
+/// ticket reference) does not apply: both sides run the SAME self-contained
+/// sequence (PUT theme=dark → DELETE theme) on the shared store, and the
+/// sides are split by their recorded actor — the harness's frame rules
+/// (kind + stage + normalized detail; the actor checked separately) still
+/// own the comparison. The Playwright UI leg (e2e/settings.spec.ts) mirrors
+/// these rules against the same endpoints.
+#[laravel::test]
+async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token(
+        "contract-agent",
+        AGENT_TOKEN,
+        &["settings:read", "settings:write", "actor:overseer-agent"],
+    )
+    .await;
+
+    // The baseline snapshot: every item resolved from the env/default tiers.
+    let baseline = app.get("/api/settings").await.assert_ok().json();
+
+    // Side A — the UI path (no bearer token ⇒ HumanUi, gap G5): the same
+    // self-contained sequence the settings page's controls drive.
+    app.put("/api/settings/theme")
+        .json(json!({ "value": "dark" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "setting": { "key": "theme", "value": "dark", "source": "db" } }));
+    app.delete("/api/settings/theme").await.assert_ok();
+
+    let after_ui = app.get("/api/settings").await.assert_ok().json();
+    assert_eq!(after_ui, baseline, "the UI path left different settings state");
+
+    // Side B — the agent API path (scoped token ⇒ Overseer-Agent): the
+    // identical sequence on the shared store.
+    app.put("/api/settings/theme")
+        .token(AGENT_TOKEN)
+        .json(json!({ "value": "dark" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "setting": { "key": "theme", "value": "dark", "source": "db" } }));
+    app.delete("/api/settings/theme").token(AGENT_TOKEN).await.assert_ok();
+
+    let after_agent = app.get("/api/settings").await.assert_ok().json();
+    assert_eq!(after_agent, baseline, "the agent path left different settings state");
+    assert_eq!(after_agent, after_ui, "the two paths converged on different state");
+
+    // Identical event-log shape, only the actor differing (api-parity R2):
+    // the ticketless config_changed events, split by their recorded actor.
+    let all = EventLogService::new().all_events().await.unwrap();
+    let changes: Vec<_> = all
+        .iter()
+        .filter(|event| event.kind == "config_changed")
+        .cloned()
+        .collect();
+    let ui_events: Vec<_> = changes
+        .iter()
+        .filter(|event| event.actor == "human-UI")
+        .cloned()
+        .collect();
+    let agent_events: Vec<_> = changes
+        .iter()
+        .filter(|event| event.actor == "Overseer-Agent")
+        .cloned()
+        .collect();
+    assert_eq!(changes.len(), 4, "two audited changes per path, none missing");
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "Overseer-Agent");
+
+    // The pinned D9 frame shape: set (default → db) then clear (db → env
+    // tier's absence → default — theme has no env tier, D3).
+    let ui_frames = parity::frames(&ui_events);
+    let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["config_changed", "config_changed"],
+        "the settings pilot's event shape drifted from the pinned contract"
+    );
+    let set_detail: serde_json::Value = serde_json::from_str(&ui_frames[0].detail).expect("the detail is JSON");
+    assert_eq!(
+        set_detail,
+        json!({
+            "key": "theme",
+            "old_value": null,
+            "new_value": "dark",
+            "old_source": "default",
+            "new_source": "db",
+        }),
+        "the set's audit detail drifted from the D9 wire shape"
+    );
+    let clear_detail: serde_json::Value = serde_json::from_str(&ui_frames[1].detail).expect("the detail is JSON");
+    assert_eq!(
+        clear_detail,
+        json!({
+            "key": "theme",
+            "old_value": "dark",
+            "new_value": null,
+            "old_source": "db",
+            "new_source": "default",
+        }),
+        "the clear's audit detail drifted from the D9 wire shape"
     );
 }

@@ -56,6 +56,14 @@
 //!   header) behind the `KANBYTE_LIVE_SPAWN` flag, idempotent on existing
 //!   runs, fail-soft with the `AgentSpawnFailed` audit event.
 //!
+//! Settings (add-settings-page):
+//!
+//! - [`settings`] — the settings service: the db → env → default resolution
+//!   (read per use, D1/D4), per-key validation dispatch, secret refusal (D5),
+//!   and the `config_changed` audit emission (D9). The page and the parity
+//!   API both resolve and write through it; every consumer reads settings
+//!   through it (task 3.3).
+//!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
 //! and blocking on async DB work inside a sync trait method is unsound on an
@@ -73,6 +81,7 @@ pub mod dependencies;
 pub mod event_log;
 pub mod live_spawn;
 pub mod pipeline;
+pub mod settings;
 pub mod stage_prompts;
 pub mod tickets;
 pub mod todos;

@@ -1,41 +1,32 @@
 import { useCallback, useState } from 'react';
 
-// Theme (add-theme-toggle): class-based light/dark — the `.dark` class on
-// <html> flips every `dark:` utility (app.css @custom-variant, D1). Pure
-// client state (D5): no endpoint, no event — the choice lives in localStorage.
+import { performAction } from './boardActions';
+
+// Theme (add-theme-toggle D3; migrated to the settings store by
+// add-settings-page D3): class-based light/dark — the `.dark` class on
+// <html> flips every `dark:` utility (app.css @custom-variant, D1).
 //
-// Resolution (D2): an explicit toggle STICKS (applyTheme persists, overriding
-// the OS preference thereafter); with no stored choice the board follows
-// `prefers-color-scheme`. The initial application is NOT in this module: the
-// blocking inline script in resources/views/app.html mirrors
-// resolveInitialTheme() and does NOT persist — an OS-derived value must not
-// pin the theme (board-ui: "default to the OS prefers-color-scheme when no
-// choice has been made").
+// The choice lives in the SERVER-SIDE SETTINGS STORE, not client storage:
+// the toggle writes through `PUT /api/settings/theme` (optimistic DOM flip,
+// then the request; on failure, revert + surface the error — board-ui
+// add-settings-page). The initial application is NOT in this module: the
+// blocking inline script in resources/views/app.html renders the
+// server-side value (db override → prefers-color-scheme → light) before
+// first paint — FOUC-safe (D3). `localStorage['kanbyte-theme']` is no
+// longer read or written: a previously stored choice falls back to the OS
+// preference until re-toggled (single-user dev tool — documented, not
+// migrated).
 //
-// FOUC (D3): that head script sets `.dark` before the body paints (and the
-// empty <body> carries the matching bg utilities, so the pre-mount canvas
-// paints themed too). useTheme hydrates from the applied class: the DOM +
-// localStorage are the single source of truth. (An Inertia <Head> script
-// would be committed from useEffect AFTER the first paint — too late.)
+// useTheme hydrates from the applied class: the DOM is the single source of
+// truth. (An Inertia <Head> script would be committed from useEffect AFTER
+// the first paint — too late.)
 
 export type Theme = 'light' | 'dark';
 
-const STORAGE_KEY = 'kanbyte-theme';
-
-/** The stored choice → the OS preference → light (D2). Mirrored EXACTLY by
- *  the blocking head script in resources/views/app.html — keep both in sync. */
-export function resolveInitialTheme(): Theme {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark') {
-        return stored;
-    }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-/** Applies `theme` to <html> AND stores it — the explicit-toggle path (D2). */
+/** Applies `theme` to <html> — the DOM flip ONLY, no persistence (the store
+ *  is the persistence; this is the optimistic half of the toggle). */
 export function applyTheme(theme: Theme): void {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem(STORAGE_KEY, theme);
 }
 
 export interface ThemeState {
@@ -43,16 +34,34 @@ export interface ThemeState {
     toggle: () => void;
 }
 
-/** The board's theme state, hydrated from the already-applied class (D3). */
+/** The theme state, hydrated from the already-applied class (the head script
+ *  set it pre-paint). The toggle is OPTIMISTIC: flip the DOM + state, then
+ *  write the setting; on failure, revert to the last known theme and surface
+ *  the error through the shared action-toast channel (boardActions). */
 export function useTheme(): ThemeState {
     const [theme, setTheme] = useState<Theme>(() =>
         document.documentElement.classList.contains('dark') ? 'dark' : 'light',
     );
 
     const toggle = useCallback(() => {
-        const next: Theme = theme === 'dark' ? 'light' : 'dark';
+        const previous = theme;
+        const next: Theme = previous === 'dark' ? 'light' : 'dark';
         applyTheme(next);
         setTheme(next);
+
+        void performAction(
+            '/api/settings/theme',
+            { method: 'PUT', body: JSON.stringify({ value: next }) },
+            'The theme could not be saved ({status}).',
+        ).then((saved) => {
+            if (!saved) {
+                // The failed-write revert (board-ui add-settings-page): the
+                // toggle goes back to the last known theme; performAction
+                // already reported the API's message.
+                applyTheme(previous);
+                setTheme(previous);
+            }
+        });
     }, [theme]);
 
     return { theme, toggle };

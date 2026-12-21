@@ -15,9 +15,10 @@
 
 use std::fs;
 
-const ROUTE_METHOD_NEEDLES: [(&str, &str); 4] = [
+const ROUTE_METHOD_NEEDLES: [(&str, &str); 5] = [
     ("GET", ".get(\""),
     ("POST", ".post(\""),
+    ("PUT", ".put(\""),
     ("PATCH", ".patch(\""),
     ("DELETE", ".delete(\""),
 ];
@@ -57,7 +58,7 @@ fn route_surface() -> Vec<(String, String)> {
 /// Every backtick-quoted `METHOD /api/...` token in a document.
 fn endpoint_tokens(document: &str) -> Vec<String> {
     let mut tokens = Vec::new();
-    for method in ["GET", "POST", "PATCH", "DELETE"] {
+    for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
         let needle = format!("`{method} /api");
         let mut rest = document;
         while let Some(start) = rest.find(&needle) {

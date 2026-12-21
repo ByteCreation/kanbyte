@@ -54,6 +54,12 @@ pub enum Scope {
     PromptsRead,
     /// Write agent-run state: the heartbeat endpoint (agent-integration R6).
     RunsWrite,
+    /// Read the settings surface: every registry item with its effective
+    /// value, source, and validation (add-settings-page D2).
+    SettingsRead,
+    /// Write settings overrides: PUT/DELETE on the settings endpoints
+    /// (add-settings-page — secret keys stay env-only, D5).
+    SettingsWrite,
 }
 
 impl Scope {
@@ -66,7 +72,7 @@ impl Scope {
     pub const ACTOR_KANBYTE_AGENT: &'static str = "actor:kanbyte-agent";
 
     /// Every resource scope.
-    pub const ALL: [Scope; 8] = [
+    pub const ALL: [Scope; 10] = [
         Scope::TicketsRead,
         Scope::TicketsWrite,
         Scope::PipelineTrigger,
@@ -75,6 +81,8 @@ impl Scope {
         Scope::TokensAdmin,
         Scope::PromptsRead,
         Scope::RunsWrite,
+        Scope::SettingsRead,
+        Scope::SettingsWrite,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -87,6 +95,8 @@ impl Scope {
             Scope::TokensAdmin => "tokens:admin",
             Scope::PromptsRead => "prompts:read",
             Scope::RunsWrite => "runs:write",
+            Scope::SettingsRead => "settings:read",
+            Scope::SettingsWrite => "settings:write",
         }
     }
 

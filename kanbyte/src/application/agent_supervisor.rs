@@ -39,12 +39,14 @@
 //!   ticket's event history). The superseded run is marked `Completed` —
 //!   "this attempt is over, superseded" — so the minute sweep neither
 //!   re-detects nor re-recovers it (no runaway regeneration).
-//! - **Recovery timing** (the `Kanbyte` config section, pre-existing from
-//!   D-part-1): `heartbeat_timeout` (env `HEARTBEAT_TIMEOUT_SECONDS`, default
-//!   300s) is the detection threshold — silence beyond it marks an ACTIVE run
-//!   stalled. `stall_timeout` (env `STALL_TIMEOUT_SECONDS`, default 600s) is
-//!   the recovery grace — a stalled run becomes recoverable once its
-//!   StallDetected event is at least that old.
+//! - **Recovery timing** (add-settings-page task 3.3: resolved per use through
+//!   [`SettingsService`] — db override → env → default, so a timeout override
+//!   takes effect on the next sweep without a restart): `heartbeat_timeout`
+//!   (env `HEARTBEAT_TIMEOUT_SECONDS`, default 300s) is the detection
+//!   threshold — silence beyond it marks an ACTIVE run stalled. `stall_timeout`
+//!   (env `STALL_TIMEOUT_SECONDS`, default 600s) is the recovery grace — a
+//!   stalled run becomes recoverable once its StallDetected event is at least
+//!   that old.
 //! - **Paused runs are excluded from the sweep** (status filter in
 //!   `silent_active_runs`): a paused run is not silent-by-failure.
 //! - **Resume re-stamps liveness** so a resumed run gets a fresh silence
@@ -56,7 +58,7 @@ use std::time::SystemTime;
 use laravel::time::{ExactDuration, Timestamp};
 
 use crate::application::event_log::EventLogService;
-use crate::config::services::Kanbyte;
+use crate::application::settings::SettingsService;
 use crate::domain::{Actor, AgentRun, EventKind, RunStatus, SessionDriver, SessionId, Ticket, TicketStatus};
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
 use crate::infra::sqlite::tickets::TicketRepository;
@@ -237,8 +239,8 @@ impl AgentSupervisorService {
     }
 
     /// R6 — the supervisor sweep's detection pass: marks every ACTIVE run
-    /// silent beyond the configured heartbeat timeout
-    /// (`Kanbyte.heartbeat_timeout`) as STALLED and logs one
+    /// silent beyond the `heartbeat_timeout_seconds` setting (resolved per use
+    /// — task 3.3: db → env → default) as STALLED and logs one
     /// [`EventKind::StallDetected`] event per run — the stall surfaced on the
     /// card's history. The stalled state is queryable through
     /// [`AgentRunRepository::by_status`]. Paused runs are excluded by the
@@ -254,7 +256,7 @@ impl AgentSupervisorService {
     /// scheduled command (`kanbyte:sweep`) passes the real now. All timestamps
     /// UTC. Returns the runs newly marked stalled.
     pub async fn sweep_stalls(&self, now: SystemTime, actor: Actor) -> laravel::Result<Vec<AgentRunView>> {
-        let heartbeat_timeout = laravel::config().section::<Kanbyte>().heartbeat_timeout;
+        let heartbeat_timeout = ExactDuration::from(SettingsService::new().heartbeat_timeout().await?);
         let cutoff = Timestamp::try_from(now.checked_sub(*heartbeat_timeout).unwrap_or(SystemTime::UNIX_EPOCH))
             .map_err(|error| laravel::abort_with(500, format!("invalid sweep time: {error}")))?;
 
@@ -317,8 +319,9 @@ impl AgentSupervisorService {
     ///    `Pending` (awaiting green light) or `Done` (terminal) — the skip is
     ///    a log line, NOT a recovery event.
     /// 2. **Recovery is due** once the run's StallDetected event is at least
-    ///    `Kanbyte.stall_timeout` old (a stalled run with no detection event —
-    ///    legacy data — is recovered fail-safe).
+    ///    the `stall_timeout_seconds` setting old (resolved per use — task
+    ///    3.3; a stalled run with no detection event — legacy data — is
+    ///    recovered fail-safe).
     /// 3. **Escalation**: the first attempt nudges the run's session
     ///    (`send_prompt`); a run already nudged and still stalled regenerates
     ///    as a fresh AgentRun carrying the ticket history. A run with no
@@ -365,9 +368,10 @@ impl AgentSupervisorService {
             });
         }
 
-        // Recovery timing: the stall must be at least `stall_timeout` old.
+        // Recovery timing: the stall must be at least `stall_timeout` old
+        // (resolved per use — task 3.3).
         let ledger = self.ledger_for(&run).await?;
-        let stall_timeout = laravel::config().section::<Kanbyte>().stall_timeout;
+        let stall_timeout = ExactDuration::from(SettingsService::new().stall_timeout().await?);
         if let Some(detected_at) = ledger.stall_detected_at {
             let detected = SystemTime::try_from(detected_at)
                 .map_err(|error| laravel::abort_with(500, format!("invalid detection stamp: {error}")))?;

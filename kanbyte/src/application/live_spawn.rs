@@ -8,8 +8,13 @@
 //! session behind a connection header (L6) so the agent can work the ticket
 //! through the API.
 //!
-//! Gated by `KANBYTE_LIVE_SPAWN` (default off — L5: a spawned agent is real
-//! LLM work on this node, so tests stay hermetic and the cost explicit).
+//! Gated by the `live_spawn` setting (add-settings-page task 3.3: resolved
+//! per use through [`SettingsService`] — db override → env → default, so the
+//! `KANBYTE_LIVE_SPAWN` gate flips live without a restart; default off — L5:
+//! a spawned agent is real LLM work on this node, so tests stay hermetic and
+//! the cost explicit). Same per-use resolution for the roster's high-thinking
+//! availability, the adapter's endpoint/model pinning, the herdr binary, and
+//! the connection header's API base.
 //! Spawn is attempted only when the ticket has NO agent runs yet (L4 — a
 //! retried Go never duplicates a roster; `accept_ticket`'s own idempotency
 //! is the second line). Fail-soft by contract (L7): any adapter failure is
@@ -39,8 +44,9 @@
 
 use crate::application::agent_integration::{AgentIntegrationService, RosterSpawn};
 use crate::application::event_log::EventLogService;
+use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::StagePromptStore;
-use crate::config::services::{Kanbyte, KanbyteAuth};
+use crate::config::services::KanbyteAuth;
 use crate::domain::{Actor, EventKind, Herdr, Roster, RosterKey, SessionDriver, Stage, StandardRoster};
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
@@ -136,10 +142,11 @@ impl LiveSpawnService {
 
         // 4. R2/R3 — the stage roster (L3 mapping; the reference-seeded name
         // pool keeps names reproducible across retries — L4). The roster run
-        // ids join the header (the supervisor tracks them too).
+        // ids join the header (the supervisor tracks them too). The
+        // high-thinking availability resolves per use (task 3.3).
         let roles = StandardRoster::roles_for(roster_key);
         let names = roster_names(ticket_ref, roles.len());
-        let config = laravel::config();
+        let settings = SettingsService::new();
         let roster_runs = self
             .integration
             .spawn_roster(
@@ -150,7 +157,7 @@ impl LiveSpawnService {
                     roster_key,
                     owning_session: &session,
                     names: &names,
-                    high_available: config.section::<Kanbyte>().high_thinking_available,
+                    high_available: settings.high_thinking().await?,
                 },
                 actor,
             )
@@ -167,7 +174,10 @@ impl LiveSpawnService {
         }
         let prompt = prompt
             .ok_or_else(|| laravel::abort_with(404, format!("the {:?} stage prompt is not seeded", ticket.stage)))?;
-        let header = connection_header(ticket_ref, owning_run.db_id, &roster_run_ids);
+        // The API base resolves per use (task 3.3 — a db override reaches the
+        // next spawn's header without a restart).
+        let api_base = settings.kanbyte_api_base().await?;
+        let header = connection_header(ticket_ref, owning_run.db_id, &roster_run_ids, &api_base);
         driver
             .send_prompt(&session, &format!("{header}{}", prompt.content))
             .await
@@ -180,8 +190,10 @@ impl LiveSpawnService {
     /// failure is audited as [`EventKind::AgentSpawnFailed`] on the ticket
     /// and warned, never propagated (the transition already committed).
     pub async fn try_spawn(&self, ticket_ref: &str, actor: Actor) -> laravel::Result<()> {
-        // L5 — off (the default), Go stays state machine + event only.
-        if !laravel::config().section::<Kanbyte>().live_spawn {
+        // L5 — off (the default), Go stays state machine + event only. The
+        // gate resolves per use (task 3.3): a db override flips it live.
+        let settings = SettingsService::new();
+        if !settings.live_spawn().await? {
             return Ok(());
         }
 
@@ -191,8 +203,12 @@ impl LiveSpawnService {
             return Ok(());
         }
 
-        let mut driver = OpenCodeAdapter::from_config();
-        let mut herdr = RealHerdr::from_config();
+        // The adapters take their resolved settings (task 3.3): endpoint +
+        // model + herdr bin through the settings service; the OpenCode
+        // timeout and password stay config/env tier (D5).
+        let mut driver =
+            OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, settings.opencode_model().await?);
+        let mut herdr = RealHerdr::new(settings.herdr_bin().await?);
         if let Err(error) = self
             .spawn_for_stage_with(&mut driver, &mut herdr, ticket_ref, actor)
             .await
@@ -224,22 +240,20 @@ impl LiveSpawnService {
     }
 }
 
-/// The L6 connection header: the API base the agent works through, the seed
-/// token when one is set (env-only per N2), and the heartbeat guidance for
-/// the runs the spawn minted (review finding round 2 — agent-integration R6:
-/// runs heartbeat while active, and the supervisor sweep marks silent runs
-/// stalled, so without the ids + endpoint every spawned run would earn a
-/// false stall badge) — then a blank line, and the stage prompt follows.
-/// Without a token the agent cannot authenticate: warned, and the header
-/// ships without the auth line.
-fn connection_header(ticket_ref: &str, owning_run_id: i64, roster_run_ids: &[i64]) -> String {
-    let config = laravel::config();
-    let api_base = config.section::<Kanbyte>().api_base_url.clone();
+/// The L6 connection header: the API base the agent works through (resolved
+/// per use — task 3.3), the seed token when one is set (env-only per N2, not
+/// a settings item), and the heartbeat guidance for the runs the spawn minted
+/// (review finding round 2 — agent-integration R6: runs heartbeat while
+/// active, and the supervisor sweep marks silent runs stalled, so without the
+/// ids + endpoint every spawned run would earn a false stall badge) — then a
+/// blank line, and the stage prompt follows. Without a token the agent cannot
+/// authenticate: warned, and the header ships without the auth line.
+fn connection_header(ticket_ref: &str, owning_run_id: i64, roster_run_ids: &[i64], api_base: &str) -> String {
     let mut header = format!("You are the owning KanByte agent for ticket {ticket_ref}. KanByte API: {api_base}\n");
-    let seed_token = config
+    let seed_token = laravel::config()
         .section::<KanbyteAuth>()
         .seed_token
-        .as_deref()
+        .clone()
         .filter(|token| !token.trim().is_empty());
     match seed_token {
         Some(token) => header.push_str(&format!("Authenticate with: Authorization: Bearer {token}.\n")),

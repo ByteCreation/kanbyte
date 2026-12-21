@@ -35,6 +35,16 @@ the `KANBYTE_`-prefixed variables (read from the shell or a gitignored
 | `KANBYTE_APP_KEY` | *(empty)* | Empty = the entrypoint generates a key once and persists it on the storage volume |
 | `KANBYTE_DATABASE_URL` | `sqlite://storage/app/database.sqlite?...` | Database location; the relative default resolves onto the named volume |
 
+The table above is deployment-level: those values stay environment-owned. The
+app's RUNTIME env values (`.env.example`'s `KANBYTE_LIVE_SPAWN`,
+`OPENCODE_MODEL`, `OPENCODE_API_URL`, `HERDR_BIN`, the timeout pairs,
+`HIGH_THINKING`, `KANBYTE_API_BASE`, plus `theme`) are UI-overridable per
+deployment: the Settings page (`/settings`, gear on the board header) writes
+db overrides through the parity endpoints (`PUT /api/settings/{key}`), and a
+db override wins over the env tier until cleared (`DELETE /api/settings/{key}`)
+— see docs/AGENT_API.md §3.7. The one exception is `OPENCODE_PASSWORD`:
+secrets are env-only and never served (design D5).
+
 ## Deploy to a DIFFERENT host (documented procedure)
 
 Host portability scenario 1 (build plan §9; platform-and-testing R5): the

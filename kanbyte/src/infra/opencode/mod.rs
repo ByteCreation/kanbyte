@@ -94,6 +94,21 @@ impl OpenCodeAdapter {
         )
     }
 
+    /// Resolved construction (add-settings-page task 3.3): the caller supplies
+    /// the endpoint + model it resolved through the settings service (db
+    /// override → env → default, read per use); the timeout stays config-tier
+    /// (not a settings item) and the password stays env-only (D5 — never
+    /// configurable, never resolved here).
+    pub fn from_resolved(api_url: String, model: Option<String>) -> Self {
+        let config = laravel::config();
+        Self::new(
+            api_url,
+            *config.section::<OpenCode>().timeout,
+            password_from_env(),
+            model,
+        )
+    }
+
     /// The `model` override for session creation (add-live-agent-spawn): the
     /// configured `providerID/modelID` in OpenCode's payload shape. Unset →
     /// no override (the server's default applies); set but unparseable →

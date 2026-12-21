@@ -104,6 +104,12 @@ pub enum EventKind {
     /// history-and-event-log R1 like `StageActionRefused`: it audits an
     /// attempted effect, not a state change.
     AgentSpawnFailed,
+    /// Settings change audit (add-settings-page D9) — every set/clear of a
+    /// settings override, ticketless (system-scoped, like
+    /// `StagePromptVersionAppended`), carrying `{key, old_value, new_value,
+    /// old_source, new_source}` in the detail. Beyond history-and-event-log
+    /// R1: configuration history is settings-scoped, not ticket history.
+    ConfigChanged,
 }
 
 /// An appended event. Private fields with read-only accessors: once appended,

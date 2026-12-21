@@ -15,6 +15,7 @@ pub mod dependency;
 pub mod event_log;
 pub mod herdr;
 pub mod opencode;
+pub mod settings;
 pub mod ticket;
 pub mod ticket_chain;
 pub mod todo;
@@ -28,6 +29,10 @@ pub use dependency::{Dependency, DependencyStatuses, DependencyTarget};
 pub use event_log::{Actor, Event, EventKind, EventLog, NewEvent};
 pub use herdr::{Herdr, HerdrTabId};
 pub use opencode::{SessionDriver, SessionDriverError, SessionId};
+pub use settings::{
+    ResolvedSetting, SettingKey, SettingOverride, SettingSource, SettingValueType, SettingsRepository,
+    SettingsStoreError,
+};
 pub use ticket::{Stage, Ticket, TicketStatus};
 pub use ticket_chain::{ChainEdge, EdgeKind, TicketChain};
 pub use todo::{Todo, TodoId, TodoStatus};

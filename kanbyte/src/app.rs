@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware, share_theme};
 use crate::models::User;
 use crate::routes;
 
@@ -14,6 +14,14 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
+        .with_views(|views, _| {
+            // The theme floor (add-settings-page D3): null = unset (the head
+            // script follows the OS preference). The `share_theme` middleware
+            // overrides it per request with the db override — this global
+            // share keeps `theme` defined even for renders that happen
+            // outside the middleware chain (error pages).
+            views.share("theme", Option::<String>::None);
+        })
         .with_routing(|routing, _| {
             routing
                 .web(routes::web::routes)
@@ -24,6 +32,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
+                    .append(share_theme)
                     .append(example_middleware);
             });
         })

@@ -57,10 +57,15 @@ matrix in the same change as every API change — together with
 | SSE live updates (F7 / decision 4; pushes the History timeline and the F9 stall badge) | `GET /api/events/stream` (tickets:read) — one `update`-named frame per event-log row (id = the global seq); `Last-Event-ID` resume replays after the cursor | any (long-lived connection) | none (push) | none (pushes event rows) | n/a (read) | `api_events::the_event_stream_opens_as_a_long_lived_response`, `api_events::the_stream_builder_delivers_logged_events_as_sse_frames` |
 | Stall badge (F9 / G6) | derived display state — NO dedicated endpoint: `stall_detected` events surface through `GET /api/tickets/{reference}/history` and `GET /api/events/stream`; the run's liveness is kept by the agent-side `POST /api/agent-runs/{id}/heartbeat` (runs:write) | an active run silent beyond `HEARTBEAT_TIMEOUT_SECONDS` | the supervisor sweep marks the run `stalled` (surfaced on the card); a heartbeat from a stalled run resumes it | `stall_detected` (+ `stall_recovery_attempted` on recovery; heartbeat resolution logged by the supervisor) | sweep/recovery channel (agent heartbeat ⇒ its channel) | `api_agent_runs::a_stalled_run_resumes_and_logs_the_resolution`, `agent_supervisor` sweep/recovery tests |
 | Done card — no controls (board-ui R7 / F5) | no controls — the ticket resource (`GET /api/tickets/{reference}`, board) carries `db_id` for the database reference shown on the card | Done ticket (terminal) | none | none — every mutation on a Done ticket is refused 409 (see the guard rows above) | n/a | `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`, `api_pipeline_outcomes::done_tickets_refuse_the_outcome_endpoints` |
+| Settings affordance + settings page (board-ui add-settings-page) | `GET /api/settings` (settings:read) + `PUT /api/settings/{key}` + `DELETE /api/settings/{key}` (settings:write) | any (404 unknown/secret key; 422 invalid value; 403 insufficient scope — no state change) | db override upserted / cleared; resolution db → env → built-in default (add-settings-page D1) | `config_changed` (ticketless; `{key, old_value, new_value, old_source, new_source}`; D9) | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_settings::the_settings_endpoint_lists_every_registry_item_resolved`, `api_settings::a_put_stores_the_override_and_audits_it`, `api_settings::a_delete_clears_the_override_and_restores_the_env_tier`, `contract::the_settings_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/settings.spec.ts::settings: the UI and API paths differ only in actor (api-parity R2)` |
+| Theme toggle (board header; add-theme-toggle, migrated to the settings store by add-settings-page D3) | `PUT /api/settings/{key}` + `DELETE /api/settings/{key}` with key `theme` (settings:write) — no dedicated endpoint; the toggle writes the `theme` setting | any (422 values other than light/dark) | theme override set / cleared; unset = follow the OS `prefers-color-scheme`; the head script renders the server-side value pre-paint | `config_changed` | request channel | `api_settings::a_put_stores_the_override_and_audits_it`, `contract::the_settings_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/settings.spec.ts::settings: the UI and API paths differ only in actor (api-parity R2)` |
 
-17 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
+19 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
 endpoint (`POST /api/tickets/{reference}/update-prompt`) landed in the
-adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record).
+adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record);
+the settings + theme rows landed with add-settings-page (the theme toggle was
+client-only localStorage before — D3 migrated it to the settings store, so it
+gained a parity mapping).
 
 ## Reverse coverage
 
@@ -96,6 +101,9 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `GET /api/prompts/{stage}` | prompts:read | agent-API-only — the stage's current prompt (agent-integration R5) |
 | `GET /api/prompts/{stage}/versions` | prompts:read | agent-API-only — the prompt version log (agent-integration R5) |
 | `POST /api/agent-runs/{id}/heartbeat` | runs:write | agent-API-only — run liveness (agent-integration R6; the F9 stall badge derives from it) |
+| `GET /api/settings` | settings:read | settings page listing (board-ui add-settings-page) + agent reads (dual) |
+| `PUT /api/settings/{key}` | settings:write | settings page inline edit + theme toggle (board-ui add-settings-page / add-theme-toggle D3) + agent writes (dual) |
+| `DELETE /api/settings/{key}` | settings:write | settings page clear/reset (falls back to env/default) + agent clears (dual) |
 | `GET /api/events/stream` | tickets:read | UI SSE live updates (F7 / decision 4) + agent tail (dual) |
 | `GET /api/todos` | todos:read | card anatomy todo rows (board-ui R2) + agent listing (dual) |
 | `POST /api/tickets/{reference}/todos` | todos:write | agent-API-only — todo creation is AGENT-DRIVEN: the UI has no "add todo" control (agents populate todos, matching the flow; add-todo-creation D4); the dual-path parity leg is `api_todo_creation::the_ui_and_agent_paths_differ_only_in_actor_on_todo_creation` |
@@ -213,17 +221,19 @@ is additive).
 
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 35 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 38 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 36
-- Forward matrix: 17 rows — every control mapped to ≥1 endpoint (the Update
+- Verified route count: 39
+- Forward matrix: 19 rows — every control mapped to ≥1 endpoint (the Update
   control's dedicated endpoint landed in the adjudicated E2-FLAG-1
-  follow-up). Control families mapped: board-ui R1 (board view), R2 (card
-  anatomy + History dropdown), R3 (Create Spec, Create Tasks, Go, Update,
-  Brief action, Red X delete), R4 (Review link), R5 (Green Light), R6 (todo
+  follow-up; the settings + theme rows landed with add-settings-page).
+  Control families mapped: board-ui R1 (board view), R2 (card anatomy +
+  History dropdown), R3 (Create Spec, Create Tasks, Go, Update, Brief action,
+  Red X delete), R4 (Review link), R5 (Green Light), R6 (todo
   pause/resume/send-message), R7 (Done card), F9 (stall badge); plus F7 (SSE
-  live updates).
-- Reverse coverage: all 36 endpoints mapped to a trigger (15 agent-API-only,
+  live updates), the settings affordance + settings page, and the theme
+  toggle (add-settings-page / add-theme-toggle D3).
+- Reverse coverage: all 39 endpoints mapped to a trigger (15 agent-API-only,
   listed above; 1 framework route).
 - Automated check: `cargo test --test parity_matrix_coverage` (five tests:
   routes documented, no phantoms, controls mapped, reverse triggers, tally).

@@ -6,25 +6,30 @@
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
 
-        <!-- Theme init (add-theme-toggle D3): blocking inline script — applies
-             the stored (or OS) theme to <html> BEFORE the body paints, so there
-             is no flash of the wrong theme. MUST mirror resolveInitialTheme()
-             in resources/js/lib/theme.ts EXACTLY (same key, same fallback
-             order, same light default) — it cannot import the module.
-             Intentionally does NOT persist: only the explicit toggle stores a
-             choice (applyTheme), so an OS-derived value never pins the theme
-             (D2 / board-ui: "no stored choice follows the OS"). -->
+        <!-- Theme init (add-theme-toggle D3; migrated to the settings store by
+             add-settings-page D3): blocking inline script — applies the theme
+             to <html> BEFORE the body paints, so there is no flash of the
+             wrong theme. The value is SERVER-RENDERED: the `share_theme`
+             middleware (src/http/middleware/theme_share.rs) shares the db
+             override per request (null = unset); unset falls back to the OS
+             preference (resolution: db override → prefers-color-scheme →
+             light). This script is the SOLE initial application —
+             resources/js/lib/theme.ts hydrates from the applied class and
+             cannot import this module.
+             Intentionally does NOT persist: the choice lives in the settings
+             store (PUT /api/settings/theme), never in client storage —
+             localStorage['kanbyte-theme'] is no longer read or written, so
+             an OS-derived value never pins the theme. -->
         <script>
             (function () {
                 try {
-                    var stored = localStorage.getItem('kanbyte-theme');
-                    var theme = stored;
+                    var theme = {{ theme|default(null)|js }};
                     if (theme !== 'light' && theme !== 'dark') {
                         theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
                     }
                     document.documentElement.classList.toggle('dark', theme === 'dark');
                 } catch (e) {
-                    // Restricted contexts can throw on localStorage — the light
+                    // Restricted contexts can throw on matchMedia — the light
                     // default (no class) stands.
                 }
             })();

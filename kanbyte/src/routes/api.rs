@@ -21,12 +21,18 @@
 //! the board-ui R3 Update control's dedicated parity endpoint (a prompt to
 //! the agent executing the ticket, distinct from the R4 review-prompt
 //! channel).
+//!
+//! add-settings-page (D2): the settings family — `GET /api/settings` and
+//! `PUT`/`DELETE /api/settings/{key}` behind `settings:read`/`settings:write`;
+//! the settings page and agents share these endpoints (no human-only path).
 
 use laravel::prelude::*;
 use serde_json::json;
 
 use crate::application::tokens::Scope;
-use crate::http::handlers::{agent_runs, artifacts, board, events, history, pipeline, prompts, tickets, todos, tokens};
+use crate::http::handlers::{
+    agent_runs, artifacts, board, events, history, pipeline, prompts, settings, tickets, todos, tokens,
+};
 use crate::http::middleware::{authenticate_scoped_token, require_scope};
 
 pub fn routes(route: &mut Router) {
@@ -127,6 +133,19 @@ pub fn routes(route: &mut Router) {
         route
             .post("/agent-runs/{id}/heartbeat", agent_runs::heartbeat)
             .middleware(require_scope(Scope::RunsWrite));
+
+        // --- Settings (add-settings-page D2; api-parity R4) ----------------
+        // One state, two doors: the settings page and agents resolve and
+        // write through these same endpoints — no human-only path.
+        route
+            .get("/settings", settings::index)
+            .middleware(require_scope(Scope::SettingsRead));
+        route
+            .put("/settings/{key}", settings::store)
+            .middleware(require_scope(Scope::SettingsWrite));
+        route
+            .delete("/settings/{key}", settings::destroy)
+            .middleware(require_scope(Scope::SettingsWrite));
 
         // --- SSE event stream (Phase E-1b; task 5.1; design decision 4) ----
         // tickets:read: the stream IS the History timeline as push — the

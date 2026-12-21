@@ -27,15 +27,18 @@
 //! own event detail, while these endpoints must keep their E-1a event shape
 //! and stay fail-soft.
 //!
-//! The driver is constructed from config at the call site — the
+//! The driver is constructed at the call site from its RESOLVED settings
+//! (add-settings-page task 3.3: endpoint + model through the settings service,
+//! db → env → default per use; timeout + password stay config/env tier) — the
 //! `kanbyte:sweep` precedent (`src/console/sweep.rs`) — so NO container
 //! registration in `src/app.rs` is needed: [`OpenCodeAdapter`] is a
-//! stateless config-driven client, and resolving it through the container
-//! would add a boundary change with no functional gain.
+//! stateless client, and resolving it through the container would add a
+//! boundary change with no functional gain.
 //!
 //! Testing note: test applications have no owning runs, so these calls are
 //! no-ops there (event-only behavior — exactly the pre-E-1b path).
 
+use crate::application::settings::SettingsService;
 use crate::domain::{RunStatus, SessionDriver, SessionId};
 use crate::infra::opencode::OpenCodeAdapter;
 use crate::infra::sqlite::artifacts::ArtifactRepository;
@@ -79,7 +82,28 @@ pub async fn deliver_to_owning_agent(ticket_reference: &str, message: &str) {
         return;
     };
 
-    let mut driver = OpenCodeAdapter::from_config();
+    // The endpoint + model pin resolve per use (task 3.3); a resolution
+    // failure is fail-soft like every delivery failure — the event log
+    // remains the record.
+    let settings = SettingsService::new();
+    let resolved = async {
+        let api_url = settings.opencode_api_url().await?;
+        let model = settings.opencode_model().await?;
+        Ok::<_, laravel::Error>((api_url, model))
+    }
+    .await;
+    let (api_url, model) = match resolved {
+        Ok(pair) => pair,
+        Err(error) => {
+            tracing::warn!(
+                ticket = ticket_reference,
+                "settings resolution failed — the message stays event-only: {error}"
+            );
+            return;
+        }
+    };
+
+    let mut driver = OpenCodeAdapter::from_resolved(api_url, model);
     match driver.send_prompt(&SessionId::new(session_id), message).await {
         Ok(()) => tracing::info!(
             ticket = ticket_reference,

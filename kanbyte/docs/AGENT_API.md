@@ -17,7 +17,7 @@ path (api-parity R4).
 
 - **Parity matrix** (control → endpoint → pre-state → delta → events →
   actor → contract-test): [`parity-matrix.md`](parity-matrix.md)
-- **Route surface**: `src/routes/api.rs` (36 routes: 35 scoped + the
+- **Route surface**: `src/routes/api.rs` (39 routes: 38 scoped + the
   framework demo `GET /api/version`)
 - **Base URL**: `http://<host>:<port>/api` (dev: `:8000`; container
   deployments: the `KANBYTE_PORT` published port — see
@@ -119,6 +119,8 @@ Resource scopes (the `require_scope` vocabulary,
 | `tokens:admin` | token issuance, listing, revocation |
 | `prompts:read` | stage-prompt reads (current version + version log) |
 | `runs:write` | the agent heartbeat endpoint |
+| `settings:read` | the settings listing (`GET /api/settings` — every registry item resolved; secrets valueless) |
+| `settings:write` | settings override writes (`PUT`/`DELETE /api/settings/{key}`; secret keys stay env-only) |
 
 Special entries:
 
@@ -193,9 +195,9 @@ instead of guessing. Config: `OPENCODE_API_URL` /
 | --- | --- |
 | 401 | invalid or revoked token; request not authenticated |
 | 403 | the token lacks the route's scope |
-| 404 | unknown ticket / todo / run / prompt stage / artifact — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
+| 404 | unknown ticket / todo / run / prompt stage / artifact / setting key (including secret keys — they are not configurable, add-settings-page D5) — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
 | 409 | **Done is terminal** — no action is accepted on a Done ticket (ticket-lifecycle R5); also state conflicts (restore of an active ticket, green light on a non-Pending Brief) |
-| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
+| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an invalid settings value — the reason names the key's rules, §3.7) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
 
 ## 3. Endpoint reference
 
@@ -293,13 +295,35 @@ the artifact version).
 | --- | --- |
 | `POST /api/agent-runs/{id}/heartbeat` | **runs:write** — agent-API-only (agent-integration R6): records a heartbeat on the run (counter bump + UTC stamp; heartbeats are run state, NOT events). `{id}` is the run's database integer. → `{run}` (`{db_id, ticket_reference, role, session_name, status, heartbeat_count, signoff_iterations}`). A STALLED run that heartbeats again has answered the nudge — it resumes (Active) and the recovery is logged as resolved. 422 paused/completed runs; 404 unknown/non-numeric id. The supervisor sweep marks runs silent beyond `HEARTBEAT_TIMEOUT_SECONDS` as stalled (the F9 stall badge derives from this). |
 
-### 3.7 Tokens
+### 3.7 Settings
+
+The settings surface (add-settings-page): one state, two doors — the settings
+page and agents read/write through these SAME endpoints (no human-only path).
+Every item resolves **db override → env value → built-in default**, read per
+use, so an override takes effect on the next use without a restart.
+
+| | |
+| --- | --- |
+| `GET /api/settings` | **settings:read** — every registry item resolved. → `{settings: [{key, group, label, type, validation, value, source, env_default, takes_effect, secret}, …]}` — `value` is the effective value (typed: booleans as booleans, seconds as numbers, the rest strings; `null` when unset), `source` is `db` / `env` / `default`, `env_default` is the built-in default. Secret items carry `secret: true` and NO value (D5). |
+| `PUT /api/settings/{key}` | **settings:write** — upserts the db override. Body `{value}` (a string; the registry's per-key rules are the value contract: `theme` light\|dark, booleans true\|false, seconds positive integers, URLs http(s), the model a non-empty `providerID/modelID`). Logs `config_changed` (§4). 404 unknown/secret key; 422 invalid value (the reason names the key's rules). → `{setting: {…same shape as the listing…}}`. |
+| `DELETE /api/settings/{key}` | **settings:write** — clears the override; the resolution falls back to env/default. Logs `config_changed`. 404 unknown/secret key. → `{setting: {…}}`. |
+
+The registry (`src/domain/settings.rs`): `theme`, `live_spawn`,
+`opencode_model`, `opencode_api_url`, `herdr_bin`,
+`heartbeat_timeout_seconds`, `stall_timeout_seconds`, `high_thinking`,
+`kanbyte_api_base`, plus the env-only secret `opencode_password` (listed
+valueless; PUT/DELETE ⇒ 404 — secrets are never configurable through
+settings, D5). Deployment-level values (bind address, ports, app URL/key,
+database paths) are excluded and stay env-owned (DEPLOYMENT.md). The `agent.*`
+namespace is reserved for gap G4 (no items yet).
+
+### 3.8 Tokens
 
 See §2.3: `GET /api/tokens` (list, value-free), `POST /api/tokens` (issue —
 value shown once), `DELETE /api/tokens/{id}` (revoke, idempotent). All
 **tokens:admin**.
 
-### 3.8 Events, board, history
+### 3.9 Events, board, history
 
 | | |
 | --- | --- |
@@ -336,6 +360,7 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `thinking_fallback_recorded` | the reviewer's high-thinking fallback (agent-integration R2) |
 | `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
 | `agent_spawn_failed` | a failed Go-triggered live agent spawn (add-live-agent-spawn L7) — an audit of an ATTEMPT; the ticket transition stands |
+| `config_changed` | a settings override set/cleared (add-settings-page D9) — ticketless (system-scoped, like `stage_prompt_version_appended`); the detail carries `{key, old_value, new_value, old_source, new_source}` and the request's actor channel |
 
 Actors on events: `human-UI` / `Overseer-Agent` / `KanByte agent` / `auto`
 (§1.3). The event log is append-only — never edited or deleted.

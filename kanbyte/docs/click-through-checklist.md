@@ -131,6 +131,7 @@ API's message verbatim.
 | 26 | Done card — no controls (R7) | n/a | Done cards render NO header controls, NO footer controls, NO todo triggers; db id shown; the Review link + read-only anatomy + History stay (Done stays fully queryable) | **cargo**: `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`; **build**: `TicketCard` suppression; **G4**: `e2e/done-and-stall.spec.ts::the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)` |
 | 27 | Stall badge (F9; agent-integration R6) — derived display state, NOT a control | no endpoint — additive board-page prop `stalledTickets` (read via the application supervisor service; `stall_detected` events ride the SSE reloads) | amber pill on cards whose agent run the sweep marked stalled; heartbeat recovery clears it on the next reload | **cargo**: `board_page::the_board_page_flags_tickets_with_stalled_runs_for_the_badge`; **G4**: `e2e/done-and-stall.spec.ts::the stall badge rides a seeded stalled run and a heartbeat clears it (row 27)` (the stalled run is seeded via `e2e/seed.mjs`; the heartbeat clears it through the real endpoint) |
 | 28 | Error surfacing (all controls) | n/a | one toast channel (`lib/boardActions` → `ActionToasts`): the API's `message`/first validation error verbatim; network fallback text; dialogs stay open on failure | **build**: shared `performAction`; **G4**: `e2e/todos.spec.ts::resuming a dependency-blocked todo is refused and the refusal toasts (rows 23, 28)` (422 verbatim) + `e2e/done-and-stall.spec.ts::the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)` (409 verbatim, dialog stays open) |
+| 29 | Settings page (add-settings-page) — the board-header gear opens `/settings`: every registry item with effective value + source (db/env/default) + validation + take-effect; inline edits write through the PARITY endpoints (`PUT`/`DELETE /api/settings/{key}` — no human-only path, decision 9); secrets listed valueless (D5); the theme override takes effect on the server-rendered head script (D3 — no client storage) | `GET /settings` (page); `GET /api/settings`; `PUT`/`DELETE /api/settings/{key}` | gear button (`data-testid="open-settings"`) → Inertia `Settings` page; edit → select/text input + Save (optimistic reload; failure toasts via the shared channel); "Clear override" only while a db override exists; secret rows carry NO edit control | **cargo**: `settings::*`, `settings_store::*`, `settings_no_restart::*`, `api_settings::*`, `settings_page::*`, `contract::the_settings_pilot_...`; **G4**: `e2e/settings.spec.ts` (gear navigation + grouped rendering, theme edit → db override → server-rendered dark → clear, board toggle persistence, keyboard operability) |
 
 ## F-2 decisions recorded
 
@@ -265,6 +266,7 @@ endpoints (`POST /api/tickets`, green-light, create-spec, …) — never seeded.
 | `e2e/history-sse.spec.ts` | rows 8, 12 (history timeline, SSE live update) |
 | `e2e/done-and-stall.spec.ts` | rows 11, 26, 27, 28 (Done card, stall badge + heartbeat) |
 | `e2e/contract.spec.ts` | the dual-path contract pilots (task 5.4's UI-path leg; api-parity R2 — see `parity-matrix.md` "Contract harness") |
+| `e2e/settings.spec.ts` | row 29 (settings page: gear navigation, grouped rendering, theme override → server-rendered head script, board-toggle persistence, keyboard operability) |
 
 ## Contract driver (task 5.4 completion)
 
@@ -279,3 +281,10 @@ separately (`human-UI` vs `KanByte agent`). One documented widening: the
 ordinal guard is 9999 here (the suite accumulates references across the whole
 run on one shared database) vs the Rust module's 40 — the descending-
 replacement semantics are identical.
+
+The settings dual-path pilot (add-settings-page task 7.1) lives on the CARGO
+side (`tests/contract.rs::the_settings_pilot_...`) because settings events are
+ticketless — there is no per-ticket history to chain. Its UI-leg counterpart
+is `e2e/settings.spec.ts`, which asserts the same parity contract against the
+resulting STATE (the settings page writes through the identical endpoints;
+the event-shape parity is pinned by the cargo pilot).

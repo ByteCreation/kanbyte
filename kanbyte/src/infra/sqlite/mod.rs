@@ -33,6 +33,7 @@ pub mod dependencies;
 pub mod events;
 pub mod mapping;
 pub mod runs;
+pub mod settings;
 pub mod stage_prompts;
 pub mod sub_agents;
 pub mod tickets;

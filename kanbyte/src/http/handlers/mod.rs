@@ -7,6 +7,8 @@ pub mod history;
 pub mod pipeline;
 pub mod prompts;
 pub mod serializers;
+pub mod settings;
+pub mod settings_page;
 pub mod tickets;
 pub mod todos;
 pub mod tokens;

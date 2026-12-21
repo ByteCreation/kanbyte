@@ -1,6 +1,7 @@
 use laravel::console::{Console, command};
 
 use crate::application::agent_supervisor::AgentSupervisorService;
+use crate::application::settings::SettingsService;
 use crate::domain::Actor;
 use crate::infra::opencode::OpenCodeAdapter;
 
@@ -18,7 +19,11 @@ use crate::infra::opencode::OpenCodeAdapter;
 #[command("kanbyte:sweep")]
 async fn sweep(console: &mut Console) -> laravel::Result<()> {
     let supervisor = AgentSupervisorService::new();
-    let mut driver = OpenCodeAdapter::from_config();
+    // The driver's endpoint + model resolve per use (add-settings-page task
+    // 3.3); the sweep's timeouts resolve inside the supervisor service.
+    let settings = SettingsService::new();
+    let mut driver =
+        OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, settings.opencode_model().await?);
     let now = std::time::SystemTime::now();
 
     let stalled = supervisor.sweep_stalls(now, Actor::Auto).await?;

@@ -79,6 +79,21 @@ export async function apiPatch<T = Record<string, never>>(
     return (await response.json()) as T;
 }
 
+/** PUT — asserts a 2xx and returns the parsed JSON body. */
+export async function apiPut<T = Record<string, never>>(
+    request: APIRequestContext,
+    path: string,
+    body: unknown,
+    token?: string,
+): Promise<T> {
+    const response = await request.put(path, {
+        headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
+        data: JSON.stringify(body),
+    });
+    expect(response.ok(), `PUT ${path} failed: ${response.status()}`).toBeTruthy();
+    return (await response.json()) as T;
+}
+
 /** DELETE — asserts a 2xx and returns the parsed JSON body. */
 export async function apiDelete<T = Record<string, never>>(
     request: APIRequestContext,
