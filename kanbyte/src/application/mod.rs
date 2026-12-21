@@ -49,6 +49,13 @@
 //!   OpenCode session (Phase E-1b glue; fail-soft — the event log remains the
 //!   parity source of truth).
 //!
+//! Live stage-execution spawn (add-live-agent-spawn):
+//!
+//! - [`live_spawn`] — the Go trigger's production spawn: the L2 sequence
+//!   (archive → create → accept → roster → prompt behind the connection
+//!   header) behind the `KANBYTE_LIVE_SPAWN` flag, idempotent on existing
+//!   runs, fail-soft with the `AgentSpawnFailed` audit event.
+//!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
 //! and blocking on async DB work inside a sync trait method is unsound on an
@@ -64,6 +71,7 @@ pub mod artifacts;
 pub mod delivery;
 pub mod dependencies;
 pub mod event_log;
+pub mod live_spawn;
 pub mod pipeline;
 pub mod stage_prompts;
 pub mod tickets;

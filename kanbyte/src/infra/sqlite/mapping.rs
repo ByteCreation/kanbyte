@@ -199,6 +199,7 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
         domain::EventKind::StallRecoveryAttempted => ("stall_recovery_attempted".to_string(), None),
         domain::EventKind::ThinkingFallbackRecorded => ("thinking_fallback_recorded".to_string(), None),
         domain::EventKind::StageActionRefused => ("stage_action_refused".to_string(), None),
+        domain::EventKind::AgentSpawnFailed => ("agent_spawn_failed".to_string(), None),
     }
 }
 
@@ -230,6 +231,7 @@ pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain:
         "stall_recovery_attempted" => domain::EventKind::StallRecoveryAttempted,
         "thinking_fallback_recorded" => domain::EventKind::ThinkingFallbackRecorded,
         "stage_action_refused" => domain::EventKind::StageActionRefused,
+        "agent_spawn_failed" => domain::EventKind::AgentSpawnFailed,
         _ => return None,
     };
     Some(parsed)

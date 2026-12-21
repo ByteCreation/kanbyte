@@ -13,6 +13,7 @@ use laravel::http::Created;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::application::live_spawn::LiveSpawnService;
 use crate::application::pipeline::{PipelineEngine, StageOutcome};
 use crate::domain::TodoId;
 use crate::http::handlers::serializers::ticket_json;
@@ -97,10 +98,14 @@ pub async fn create_tasks(Params(reference): Params<String>) -> laravel::Result<
 
 /// `POST /api/tickets/{reference}/go` — starts the current stage's execution
 /// (board-ui R3): marks the ticket in-progress until its successor is
-/// generated. Tasks/Review/Test tickets only.
+/// generated. Tasks/Review/Test tickets only. After the transition commits,
+/// the live agent spawn runs (add-live-agent-spawn L1): fail-soft by
+/// contract — its result never fails this request (a spawn failure is
+/// audited on the ticket instead).
 pub async fn go(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
     let actor = authenticated_actor()?;
     let ticket = PipelineEngine::new().start_execution(&reference, actor).await?;
+    let _ = LiveSpawnService::new().try_spawn(&reference, actor).await;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }
 

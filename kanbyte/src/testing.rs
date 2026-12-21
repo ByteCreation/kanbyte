@@ -30,6 +30,9 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
+            // Live spawn stays off in tests: the Go feature tests must never
+            // reach a live OpenCode server from a developer .env (L5).
+            ("KANBYTE_LIVE_SPAWN", "false"),
         ])
         .refresh_database()
 }

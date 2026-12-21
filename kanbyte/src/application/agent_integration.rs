@@ -86,7 +86,7 @@ impl AgentIntegrationService {
     pub async fn accept_ticket<D: SessionDriver>(
         &self,
         driver: &mut D,
-        herdr: &mut dyn Herdr,
+        herdr: &mut (dyn Herdr + Send),
         session: SessionId,
         ticket_reference: &str,
         short_title: &str,
@@ -148,7 +148,7 @@ impl AgentIntegrationService {
     pub async fn spawn_roster<D: SessionDriver>(
         &self,
         driver: &mut D,
-        herdr: &mut dyn Herdr,
+        herdr: &mut (dyn Herdr + Send),
         spawn: RosterSpawn<'_>,
         actor: Actor,
     ) -> laravel::Result<Vec<AgentRunView>> {
@@ -286,7 +286,7 @@ impl AgentIntegrationService {
     /// start never duplicates archival or events.
     pub async fn archive_previous_stage(
         &self,
-        herdr: &mut dyn Herdr,
+        herdr: &mut (dyn Herdr + Send),
         ticket_reference: &str,
         actor: Actor,
     ) -> laravel::Result<usize> {

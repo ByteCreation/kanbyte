@@ -49,6 +49,8 @@ impl Actor {
 /// `StageActionRefused` is also beyond R1: it satisfies the pipeline-
 /// orchestration R2 green-light gate (a refused spec generation logs a
 /// refusal event) and the engine's auto-advance precondition refusals.
+/// `AgentSpawnFailed` is beyond R1 too: the live-spawn fail-soft audit
+/// (add-live-agent-spawn L7) — it audits an attempted spawn effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     TicketCreated,
@@ -80,6 +82,13 @@ pub enum EventKind {
     /// not met. Beyond history-and-event-log R1 like `TicketSoftDeleted`: a
     /// refusal audits an attempted trigger; it is not a state change.
     StageActionRefused,
+    /// Failed live spawn audit (add-live-agent-spawn L7) — logged when a
+    /// Go-triggered live agent spawn fails (OpenCode unreachable, herdr
+    /// absent, driver error): the ticket transition stands and the failure
+    /// is audited here instead of failing the request. Beyond
+    /// history-and-event-log R1 like `StageActionRefused`: it audits an
+    /// attempted effect, not a state change.
+    AgentSpawnFailed,
 }
 
 /// An appended event. Private fields with read-only accessors: once appended,

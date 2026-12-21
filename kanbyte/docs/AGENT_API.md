@@ -226,11 +226,33 @@ status, tags}` (`stage`: `brief|spec|tasks|review|test|done`; `status`:
 | `POST /api/tickets/{reference}/green-light` | **tickets:write** — the human green-light gate (board-ui R5; pipeline-orchestration R2). Pre: Pending Brief. → `{ticket}` (status `green-lit`); logs `human_green_light`; idempotent. 409 non-Pending-Brief; 422 non-Brief. |
 | `POST /api/tickets/{reference}/create-spec` | **pipeline:trigger** — generates the Spec ticket, closes the Brief. GATED: without the green light ⇒ **422 + `stage_action_refused` event** (gated stops are never auto-recovered). → `{ticket}` (the Spec). 409 Done; 422 non-Brief. Idempotent. |
 | `POST /api/tickets/{reference}/create-tasks` | **pipeline:trigger** — generates the Tasks ticket, closes the Spec (ungated). → `{ticket}` (the Tasks). 409 Done; 422 non-Spec. Idempotent. |
-| `POST /api/tickets/{reference}/go` | **pipeline:trigger** — starts the current stage's execution (board-ui R3): marks the ticket `in-progress` until its successor is generated. Tasks/Review/Test only. → `{ticket}`; logs `stage_triggered`. 422 non-executable stage; 409 non-Pending. Idempotent while in-progress. |
+| `POST /api/tickets/{reference}/go` | **pipeline:trigger** — starts the current stage's execution (board-ui R3): marks the ticket `in-progress` until its successor is generated. Tasks/Review/Test only. → `{ticket}`; logs `stage_triggered`. 422 non-executable stage; 409 non-Pending. Idempotent while in-progress. With `KANBYTE_LIVE_SPAWN=on`, also triggers the live agent spawn below — fail-soft, never affects this response. |
 | `POST /api/tickets/{reference}/brief-restart` | **pipeline:trigger** — the Brief action (ticket-lifecycle R7): generates a NEW Brief ticket seeded with the learnings + the full chain inventory, preserving every existing ticket. Body `{learnings (required)}`. → **201** `{ticket}` (the new Brief, `Restart from {reference}`). 409 Done. |
 | `POST /api/tickets/{reference}/review-outcome` | **pipeline:trigger** — agent-API-only: the Review-stage decision (pipeline-orchestration R3). Body `{outcome (required: "advance" \| "rework"), summary?, findings? (todo ids)}`. `advance` ⇒ the Test ticket generates, the Review ticket closes; `rework` ⇒ a rework Tasks ticket (artifact seeded with `summary`; every finding todo gains a lineage-linked todo; `findings` non-empty required). → `{ticket}` (the successor). 409 Done; 422 wrong stage / unknown outcome / rework without summary or findings. |
 | `POST /api/tickets/{reference}/test-outcome` | **pipeline:trigger** — agent-API-only: the Test-stage decision. Same body. `advance` ⇒ the **Done ticket — born terminal** (ticket-lifecycle R5); `rework` ⇒ the rework Tasks ticket carrying the failed-test findings. 409 Done; 422 wrong stage / invalid outcome. |
 | `POST /api/tickets/{reference}/execution-complete` | **pipeline:trigger** — agent-API-only: the auto-advance driver (pipeline-orchestration R4). Reports the Tasks-stage execution complete; refused (**422 + `stage_action_refused`**) while any actionable todo is incomplete or the ticket has no artifact. On success the Review ticket generates with actor `auto` (the whole transition carries the auto channel). → `{ticket}` (the Review). 409 Done; 422 non-Tasks. Idempotent. |
+
+**Live agent spawn on Go** (add-live-agent-spawn). With `KANBYTE_LIVE_SPAWN=on`
+(off by default — a spawned agent is real LLM work on this node, so the cost
+stays explicit), a successful `go` also runs the spawn, AFTER the transition
+commits: the previous stage's sub-agents archive (herdr tabs close), the
+ticket's **owning OpenCode session** is created (`<REF> KanByte agent`), the
+ticket is accepted (owning `AgentRun` + herdr tab + `sub_agent_renamed`), the
+stage's **roster** spawns on its own tabs (`sub_agent_spawned` per sub-agent;
+Tasks → builder+reviewer, Review → execute-reviewer pair, Test →
+execute-tester pair), and the stage's current prompt is delivered to the
+owning session behind a **connection header** — the API base
+(`KANBYTE_API_BASE`), the `Authorization: Bearer` line the spawned agent
+authenticates with when `KANBYTE_SEED_TOKEN` is set (§2.4), and the
+**heartbeat guidance** for the runs the spawn minted (the owning run's id +
+its `POST /api/agent-runs/{id}/heartbeat` endpoint, plus the roster run ids —
+agent-integration R6: the supervisor sweep marks silent runs stalled, so the
+agent must be told how to keep its runs alive). Spawn is
+**idempotent** (a ticket that already has runs skips it — a retried `go`
+never duplicates a roster) and **fail-soft by contract**: any adapter failure
+(OpenCode unreachable, herdr absent, unseeded stage prompt) is audited as an
+`agent_spawn_failed` event on the ticket + warned — the `go` response never
+changes.
 
 ### 3.3 Artifacts (read-only)
 
@@ -306,6 +328,7 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `stall_detected` / `stall_recovery_attempted` | stall detection / recovery attempt (nudge/retry/regenerate) |
 | `thinking_fallback_recorded` | the reviewer's high-thinking fallback (agent-integration R2) |
 | `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
+| `agent_spawn_failed` | a failed Go-triggered live agent spawn (add-live-agent-spawn L7) — an audit of an ATTEMPT; the ticket transition stands |
 
 Actors on events: `human-UI` / `Overseer-Agent` / `KanByte agent` / `auto`
 (§1.3). The event log is append-only — never edited or deleted.
