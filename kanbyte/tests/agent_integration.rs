@@ -452,6 +452,196 @@ async fn roster_key_distinguishes_building_from_executing_tasks(_app: Applicatio
     );
 }
 
+/// A degraded-workspace fake (the add-herdr-ticket-workspaces fail-soft
+/// double): `ensure_workspace` always answers the adapter's synthetic
+/// (unregistered) handle — the create-failure rung — while tabs still open.
+/// The wiring must treat workspace acquisition as degradable: the spawn
+/// stands, the tabs open in the default workspace.
+#[derive(Default)]
+struct DegradedWorkspaceHerdr {
+    opened: Vec<String>,
+    next_tab_id: u64,
+}
+
+impl Herdr for DegradedWorkspaceHerdr {
+    fn ensure_workspace(&mut self, _ticket_ref: &str) -> HerdrWorkspaceId {
+        HerdrWorkspaceId::new(0) // synthetic — never registered
+    }
+
+    fn open_tab_in_workspace(
+        &mut self,
+        _workspace: HerdrWorkspaceId,
+        session_name: &str,
+        _session_id: &str,
+    ) -> HerdrTabId {
+        self.opened.push(session_name.to_string());
+        let tab = HerdrTabId::new(self.next_tab_id);
+        self.next_tab_id += 1;
+        tab
+    }
+
+    fn close_tab(&mut self, _tab: HerdrTabId) {}
+
+    fn archive_session(&mut self, _session_name: &str) {}
+}
+
+/// add-herdr-ticket-workspaces — the ticket's workspace is ensured BEFORE
+/// the owning tab opens, and the owning + roster tabs all carry the ticket's
+/// workspace handle: one workspace per reference, no second workspace.
+#[laravel::test]
+async fn owning_and_roster_tabs_land_inside_the_tickets_workspace(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    service
+        .accept_ticket(
+            &mut driver,
+            &mut herdr,
+            session.clone(),
+            "KB-9",
+            "auth refactor",
+            Actor::OverseerAgent,
+        )
+        .await
+        .unwrap();
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::OverseerAgent,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        herdr.ensured,
+        ["KB-9", "KB-9", "KB-9"],
+        "acceptance ensures the workspace, each roster tab's ensure is idempotent"
+    );
+    assert_eq!(
+        herdr.workspaces.len(),
+        1,
+        "ONE workspace for the reference — never a second"
+    );
+    assert!(
+        herdr.opened_in.iter().all(|workspace| *workspace == herdr.opened_in[0]),
+        "the owning + both roster tabs carry the ticket's workspace handle: {:?}",
+        herdr.opened_in
+    );
+    assert_eq!(
+        herdr.opened,
+        ["KB-9 auth refactor", "KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"]
+    );
+}
+
+/// add-herdr-ticket-workspaces — a LATER tab-opening spawn of the same
+/// ticket (a second roster spawn) reuses the same workspace: the idempotent
+/// ensure resolves by the ticket reference, so no second workspace exists.
+#[laravel::test]
+async fn a_second_roster_spawn_reuses_the_tickets_workspace(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    // A later tab-opening path for the SAME reference (the re-Go / retry
+    // shape): the ensure re-resolves — the fake's one-workspace-per-reference
+    // rule is the trait's idempotency contract.
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["cy", "di"],
+                high_available: true,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(herdr.workspaces.len(), 1, "no second workspace for the reference");
+    assert!(
+        herdr.opened_in.iter().all(|workspace| *workspace == herdr.opened_in[0]),
+        "all four tabs — both rosters — sit in the SAME workspace: {:?}",
+        herdr.opened_in
+    );
+    assert_eq!(herdr.opened.len(), 4);
+}
+
+/// add-herdr-ticket-workspaces fail-soft leg — a workspace failure NEVER
+/// fails the spawn: with the adapter's degraded (synthetic) workspace,
+/// acceptance and roster spawn both stand and the tabs still open.
+#[laravel::test]
+async fn a_workspace_failure_never_fails_the_spawn(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = DegradedWorkspaceHerdr::default();
+    let session = SessionId::new("ses_owner");
+
+    let run = service
+        .accept_ticket(
+            &mut driver,
+            &mut herdr,
+            session.clone(),
+            "KB-9",
+            "auth refactor",
+            Actor::OverseerAgent,
+        )
+        .await
+        .unwrap();
+    assert!(run.herdr_tab.is_some(), "the owning run still attaches its tab");
+
+    let runs = service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-9",
+                roster_key: RosterKey::Spec,
+                owning_session: &session,
+                names: &["ada", "bo"],
+                high_available: true,
+            },
+            Actor::OverseerAgent,
+        )
+        .await
+        .unwrap();
+    assert_eq!(runs.len(), 2, "the roster spawns stand despite the degraded workspace");
+    assert_eq!(
+        herdr.opened,
+        ["KB-9 auth refactor", "KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
+        "the tabs open in the default workspace (the degradation rung)"
+    );
+}
+
 /// A roster needs exactly one agent-chosen name per role — a mismatch is
 /// refused, never guessed.
 #[laravel::test]

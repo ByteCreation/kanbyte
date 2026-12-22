@@ -309,6 +309,25 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         "each tab binds its OWN OpenCode session — the owner's, then each sub-agent's"
     );
 
+    // add-herdr-ticket-workspaces: the ticket's workspace is ensured and
+    // EVERY tab — the owner's and the roster's — lands inside it (one
+    // workspace per reference; the Go sequence/gates are unchanged).
+    assert!(
+        herdr.ensured.iter().all(|ensured_ref| ensured_ref == &reference),
+        "every ensure targets the ticket reference: {:?}",
+        herdr.ensured
+    );
+    assert_eq!(
+        herdr.workspaces.len(),
+        1,
+        "ONE workspace for the reference — never a second"
+    );
+    assert!(
+        herdr.opened_in.iter().all(|workspace| *workspace == herdr.opened_in[0]),
+        "the owning + roster tabs all carry the ticket's workspace handle: {:?}",
+        herdr.opened_in
+    );
+
     // R5 — the stage prompt, behind the connection header (L6).
     assert_eq!(driver.prompted.len(), 1);
     let (session_id, prompt) = &driver.prompted[0];
