@@ -158,10 +158,11 @@ recorded; `<WS>` created; app + shim booted; health checks `GET /up`,
   `message_injected` with the update-specific detail.
 
 ### Phase 4 — Execute Tasks Ticket & Generate Review Ticket (Flow module 4)
-- `POST /api/tickets/KB-3/go` → in-progress + `stage_triggered`. NOTE (§11 note 2):
-  the ExecuteTasks roster spawn is SKIPPED here by the app's L4 idempotency guard
-  (create-tasks already minted the TASK-BUILDER/REVIEWER runs); the ExecuteTasks
-  roster is walked on the rework tickets (KB-5/KB-8) instead.
+- `POST /api/tickets/KB-3/go` → in-progress + `stage_triggered`; the ExecuteTasks
+  roster `KB-3 Tasks TASK-EXECUTOR` + `KB-3 Tasks TASK-EXECUTOR-REVIEWER` SPAWNS
+  (§11 note 2 — resolved: the L4 guard is roster-context keyed) and the outgoing
+  authoring pair (TASK-BUILDER/TASK-REVIEWER) archives on the roster swap
+  (`sub_agent_archived` ×2, "archived on the roster swap").
 - Scripted TASK-EXECUTOR delivers the D5 contract into `<WS>/work/proof/` (exact
   bytes + executable `run.sh` printing `PROOF-OK`) and ticks the todos complete as
   items land.
@@ -181,7 +182,8 @@ recorded; `<WS>` created; app + shim booted; health checks `GET /up`,
   `GET /api/tickets/KB-5/artifact` 200; lineage-linked todos via `GET /api/todos`;
   `rework_ticket_created`; original references persist; cycle-safe). KB-4 closes.
 - **Validation leg (negative)**: `review-outcome {outcome: "rework"}` without
-  findings → **422** (§11 note 1: bare 422, no `stage_action_refused` event — D8).
+  findings → **422** + `stage_action_refused` on KB-4 (§11 note 1 — resolved:
+  every engine refusal is audited, close-e2e-flow-divergences D1).
 - KB-5 executed: `go` (ExecuteTasks roster walked HERE) → lineage + fix todos
   complete → `execution-complete` → **Review#2 KB-6** (actor `auto`);
   `POST /api/tickets/KB-6/review-outcome {outcome: "advance"}` → **Test#1 KB-7**,
@@ -197,7 +199,7 @@ recorded; `<WS>` created; app + shim booted; health checks `GET /up`,
   UI proxy). ONE test fails (scripted by the harness playing the agent).
 - The failure leg: the finding recorded `record-only`;
   **validation negative**: `test-outcome {outcome: "rework"}` without findings →
-  **422**; `POST /api/tickets/KB-7/test-outcome {outcome: "rework", summary,
+  **422** + `stage_action_refused` (§11 note 1 — resolved); `POST /api/tickets/KB-7/test-outcome {outcome: "rework", summary,
   findings}` → the **rework Tasks ticket KB-8** (lineage todos,
   `rework_ticket_created`); Test#1 closes.
 - KB-8 executed: `go` (ExecuteTasks roster) → scripted executor fixes the contract
@@ -224,7 +226,8 @@ recorded; `<WS>` created; app + shim booted; health checks `GET /up`,
   KB-1…KB-11, the pinned stage sequence, every predecessor closed, Done terminal.
 - Event-log completeness: the full exercised vocabulary present
   (`ticket_created`, `human_green_light`, `stage_triggered`, `stage_action_refused`
-  ×2 — §11 note 1, `todo_created`, `todo_status_changed`, `todo_description_updated`,
+  ×4 — §11 note 1 (resolved: the gate, the precondition, AND both rework branches
+  are audited), `todo_created`, `todo_status_changed`, `todo_description_updated`,
   `paused`, `resumed`, `message_injected`, `sub_agent_spawned`,
   `sub_agent_archived`, `ticket_closed`, `rework_ticket_created` ×2,
   `owning_session_archived`, `sub_agent_renamed`, `artifact_version_appended`);
@@ -342,38 +345,47 @@ PASS/FAIL), `assertions.json` (machine-readable summary),
 `$E2E_FF_WS_BASE/_runs/<RUN_ID>.log` + the per-phase logs (`-cargo-test`,
 `-openspec`, `-parity`, `-contract`, `-playwright`).
 
-## 11. Known app-vs-design divergences (D8 escalation — REPORTED, not patched)
+## 11. App-vs-design divergences — ALL RESOLVED (close-e2e-flow-divergences)
 
-The suite asserts the APP'S TRUTH; where the design's wording over-promises, the
-harness documents the divergence here instead of patching `src/` (the escalation
-rule — any app gap becomes a separate change):
+The suite asserts the APP'S TRUTH; where the design's wording over-promised, the
+harness REPORTED the divergence instead of patching `src/` (the escalation rule —
+any app gap becomes a separate change). All five reported divergences are now
+CLOSED by `close-e2e-flow-divergences` — 1+2 fixed, 3+4+5 accepted as decisions
+(its design D1–D3); none remains an open follow-up candidate:
 
-1. **`stage_action_refused` ×2, not ×4.** The app logs refusal events ONLY for the
-   gate (create-spec without green light) and the precondition
-   (execution-complete with incomplete todos). The two rework-without-findings
-   validations refuse with a BARE 422 and no event. The suite asserts 4× HTTP 422 +
-   `stage_action_refused` ×2 (design D4 phase 7 says ×4).
-2. **The ExecuteTasks roster is skipped on KB-3.** Design D4 phase 4 expects
-   `TASK-EXECUTOR`/`TASK-EXECUTOR-REVIEWER` spawned on `go` KB-3, but the app's L4
-   idempotency guard (`try_spawn` skips tickets that already have runs) skips it —
-   create-tasks already minted the TASK-BUILDER/REVIEWER runs on KB-3. The
-   ExecuteTasks roster IS walked on the rework tickets KB-5/KB-8 (Go on a ticket
-   without runs). The harness asserts the skip + reports the gap.
-3. **The owning agent logs `sub_agent_renamed`, not `sub_agent_spawned`.** Design D4
-   phase 1 expects `sub_agent_spawned` ×2 at brief creation; the app's LIFETIME
-   owning agent is ensured silently and its acceptance RENAME is the logged event —
-   only roster sub-agents log `sub_agent_spawned` (×1: BRIEF-REVIEWER). The phase-7
+1. **`stage_action_refused` ×2 → ×4 — FIXED (design D1).** The rework-without-
+   findings validations now log `stage_action_refused` on the source ticket before
+   the 422 — one choke point (`create_rework_ticket`) covers BOTH the review- and
+   test-outcome branches. The suite asserts ×4 (the gate, the precondition, and
+   both rework branches); the bare-422 note is gone.
+2. **The ExecuteTasks roster is skipped on KB-3 → SPAWNS — FIXED (design D2).** The
+   L4 guard is roster-context keyed (`try_spawn` skips only when the TARGET
+   roster's roles already carry runs on the ticket), and the same-ticket roster
+   swap archives the outgoing authoring pair (TASK-BUILDER/TASK-REVIEWER) as the
+   ExecuteTasks roster lands. The suite asserts the ExecuteTasks spawn on Go(KB-3)
+   + the authoring pair's swap archival (KB-3's `sub_agent_archived` is now ×4:
+   swap ×2 at Go + the execute pair ×2 at the Review spawn). The design's phase-4
+   wording holds as written.
+3. **The owning agent logs `sub_agent_renamed`, not `sub_agent_spawned` — ACCEPTED
+   (design D3).** The LIFETIME owning agent is the chain's top-level agent (role
+   `None`, unparented) — not a sub-agent; its acceptance rename is the logged
+   event, and only roster sub-agents log `sub_agent_spawned`. The phase-7
    cross-check (`sub_agent_spawned` count == shim creates with a parentID) still
-   holds.
-4. **The artifact CURRENT-version endpoint 404s until an append.** Todo creation
-   ensures the artifact ROW (find-or-create) but appends no version;
-   `GET /api/tickets/{ref}/artifact` 404s until the rework seed appends one. The
-   suite asserts the versions endpoint (`/artifact/versions`, 200 once the ticket
-   exists) and the rework-seeded current version where it exists (KB-5/KB-8).
-5. **`herdr_bin` whitespace refuses with the framework message.** A whitespace/empty
-   value is caught by the framework `required` rule ("The value field is required.")
-   BEFORE the domain rule; the probe accepts either message (the other 9 invalid
-   probes all return `invalid value for setting {key}: …`).
+   holds — logging the owning agent would mislabel it AND break the invariant.
+4. **The artifact CURRENT-version endpoint 404s until an append — ACCEPTED (design
+   D3).** `GET /api/tickets/{ref}/artifact` returns the log's last version; with
+   zero versions there is no representation to return — 404 is the RESTful answer,
+   and `GET …/artifact/versions` (200 + list) already answers existence. Seeding a
+   contentless v1 would pollute the immutable append-only log. (The 404 message
+   now reads "has no artifact version yet" for precision — the D3 nit, applied.)
+   The suite asserts the versions endpoint and the rework-seeded current version
+   where it exists (KB-5/KB-8).
+5. **`herdr_bin` whitespace refuses with the framework message — ACCEPTED (design
+   D3).** The framework `required` rule fails on blank BEFORE the domain rule; the
+   domain rule stays correct as a tested invariant (defense-in-depth for direct
+   service calls / db writes). Both outcomes are 422 with clear messages; the
+   probe accepts either (the other 9 invalid probes all return `invalid value for
+   setting {key}: …`).
 
 ## 12. Reviewer-note clarifications (pinned here per task 9.1)
 

@@ -526,7 +526,10 @@ impl PipelineEngine {
     /// `ReworkTicketCreated` + `TicketClosed`, with the deciding actor's
     /// channel. No `StageTriggered` event: the rework ticket is born ready
     /// for execution; its execution is triggered separately via
-    /// [`PipelineEngine::start_execution`].
+    /// [`PipelineEngine::start_execution`]. A rework WITHOUT findings is
+    /// refused like every stage action — 422 + a `stage_action_refused`
+    /// event on the source ticket; this single choke point covers BOTH the
+    /// review- and test-outcome branches (close-e2e-flow-divergences D1).
     async fn create_rework_ticket(
         &self,
         source: &TicketView,
@@ -535,6 +538,18 @@ impl PipelineEngine {
         actor: Actor,
     ) -> laravel::Result<TicketView> {
         if findings.is_empty() {
+            // The refusal is audited on the SOURCE ticket before the 422 —
+            // the gate + the precondition refusals log `stage_action_refused`
+            // the same way; a rework outcome is an attempted stage action too
+            // (close-e2e-flow-divergences D1 — the bare 422 is gone).
+            self.events
+                .record(
+                    source.reference(),
+                    EventKind::StageActionRefused,
+                    actor,
+                    "rework refused: requires at least one finding todo",
+                )
+                .await?;
             return Err(laravel::abort_with(
                 422,
                 "rework requires at least one finding todo — rework tickets must carry new todos",

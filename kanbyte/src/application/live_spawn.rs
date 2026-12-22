@@ -16,9 +16,11 @@
 //! the cost explicit). Same per-use resolution for the roster's high-thinking
 //! availability, the adapter's endpoint/model pinning, the herdr binary, and
 //! the connection header's API base.
-//! Spawn is attempted only when the ticket has NO agent runs yet (L4 — a
-//! retried Go never duplicates a roster; `accept_ticket`'s own idempotency
-//! is the second line). Fail-soft by contract (L7): any adapter failure is
+//! Spawn is attempted only when the ticket's TARGET roster (its stage's Go
+//! roster) has no runs yet (L4, roster-context keyed — close-e2e-flow-
+//! divergences D2: a retried Go never duplicates a roster, but a different
+//! roster context on the same ticket still spawns; `accept_ticket`'s own
+//! idempotency is the second line). Fail-soft by contract (L7): any adapter failure is
 //! audited as an [`EventKind::AgentSpawnFailed`] event on the ticket +
 //! `tracing::warn` — the Go request never fails (the transition already
 //! committed; [`delivery`](crate::application::delivery) is the precedent).
@@ -35,10 +37,13 @@
 //! Decisions taken here (each documented at its step):
 //!
 //! - Stage → [`RosterKey`] mapping (L3, the agent-integration R3 table):
-//!   Tasks → `Tasks`, Review → `ExecuteReview`, Test → `ExecuteTest`. The
-//!   generation-gated stages (Brief/Spec) have no Go trigger and are not
-//!   wired; `RosterKey::ExecuteTasks` (the Tasks ticket's second roster
-//!   context) has no app-side trigger yet — a recorded follow-up.
+//!   Tasks → `ExecuteTasks`, Review → `ExecuteReview`, Test → `ExecuteTest`
+//!   (Go on a Tasks ticket EXECUTES it — the execute pair is the
+//!   `ExecuteTasks` key's trigger point; the Tasks ticket's AUTHORING roster
+//!   spawns at the create-tasks trigger instead, and the two roster contexts
+//!   swap as the execute roster lands: the outgoing authoring pair archives,
+//!   close-e2e-flow-divergences D2). The generation-gated stages (Brief/Spec)
+//!   have no Go trigger and are not wired.
 //! - Session naming (add-session-naming): every session is named
 //!   `{ref} {ticket type} {session identifier}` — the lifetime owning session
 //!   `{root} Brief KANBYTE` (fixed at acceptance, no per-stage churn) and
@@ -59,8 +64,8 @@ use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::StagePromptStore;
 use crate::config::services::KanbyteAuth;
 use crate::domain::{
-    Actor, AgentRepository, AgentRun, EventKind, Herdr, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
-    TicketChain, owning_session_name,
+    Actor, AgentRepository, AgentRun, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
+    StandardRoster, TicketChain, owning_session_name,
 };
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
@@ -93,10 +98,13 @@ impl LiveSpawnService {
     /// (align-agent-lifecycle D1): resolve (or lazily ensure) the chain's
     /// LIFETIME owning agent on the chain ROOT — no fresh owning session per
     /// stage — then archive the previous stage's sub-agents (R4), spawn the
-    /// stage's roster parented by the lifetime session (R2/R3), and deliver the
-    /// stage's latest versioned prompt to the LIFETIME session behind the
-    /// connection header (R5/L6). The caller owns the flag check and the
-    /// idempotency guard ([`LiveSpawnService::try_spawn`]).
+    /// stage's roster parented by the lifetime session (R2/R3), swap out any
+    /// outgoing same-ticket roster as the incoming pair lands (the Tasks
+    /// ticket's authoring pair under the ExecuteTasks roster —
+    /// close-e2e-flow-divergences D2), and deliver the stage's latest
+    /// versioned prompt to the LIFETIME session behind the connection header
+    /// (R5/L6). The caller owns the flag check and the idempotency guard
+    /// ([`LiveSpawnService::try_spawn`]).
     ///
     /// The herdr port carries `+ Send` because the Go handler's future must
     /// be `Send` (the framework's handler bound); every adapter — real or
@@ -149,6 +157,26 @@ impl LiveSpawnService {
             .await?;
         let roster_run_ids: Vec<i64> = roster_runs.iter().map(|run| run.db_id).collect();
 
+        // 3b. The same-ticket roster swap (close-e2e-flow-divergences D2 —
+        //    the intra-ticket analogue of R4): when the incoming roster
+        //    replaces one on THIS ticket (the ExecuteTasks roster landing on
+        //    an authored Tasks ticket), the outgoing roster's live sub-agents
+        //    archive as the incoming pair lands. AFTER the spawn on purpose:
+        //    a failed roster spawn (L7 fail-soft) must not archive the
+        //    outgoing pair without a replacement.
+        if let Some(outgoing) = replaced_roster_on_ticket(roster_key) {
+            self.integration
+                .archive_roster_on_ticket(
+                    driver,
+                    herdr,
+                    ticket_ref,
+                    outgoing,
+                    "archived on the roster swap",
+                    actor,
+                )
+                .await?;
+        }
+
         // 4. The stage's latest versioned prompt, behind the connection header
         //    — delivered to the LIFETIME session; the header carries the
         //    LIFETIME run's id for the heartbeat guidance (D1).
@@ -165,7 +193,8 @@ impl LiveSpawnService {
     }
 
     /// The Go-trigger entry point (L1/L5/L7): gated by `KANBYTE_LIVE_SPAWN`,
-    /// idempotent on existing runs (L4), fail-soft by contract — a spawn
+    /// idempotent on the TARGET roster's existing runs (L4, roster-context
+    /// keyed — close-e2e-flow-divergences D2), fail-soft by contract — a spawn
     /// failure is audited as [`EventKind::AgentSpawnFailed`] on the ticket
     /// and warned, never propagated (the transition already committed).
     pub async fn try_spawn(&self, ticket_ref: &str, actor: Actor) -> laravel::Result<()> {
@@ -176,12 +205,15 @@ impl LiveSpawnService {
             return Ok(());
         }
 
-        // L4 — the guard: a ticket with runs already has its spawn (a retried
-        // Go is a no-op for spawn). Kept PER-TICKET (the roster-duplication
-        // guard): the LIFETIME run lives on the chain ROOT, so this guard never
-        // sees it — it only blocks a retried Go from re-spawning THIS ticket's
-        // roster (align-agent-lifecycle idempotency note).
-        if !self.runs.for_ticket(ticket_ref).await?.is_empty() {
+        // L4 — the guard, roster-context keyed (close-e2e-flow-divergences
+        // D2): skip only when the TARGET roster (the stage's Go roster)
+        // already has runs on the ticket. A retried `go` for the same roster
+        // stays a no-op; a DIFFERENT roster context on the ticket (the Tasks
+        // ticket's authoring pair, carrying runs from create-tasks) does not
+        // block the Go roster. Kept off the LIFETIME run: that lives on the
+        // chain ROOT, so the guard never sees it (align-agent-lifecycle
+        // idempotency note).
+        if self.target_roster_spawned(ticket_ref).await? {
             return Ok(());
         }
 
@@ -355,6 +387,27 @@ impl LiveSpawnService {
             .await?
             .into_iter()
             .find(|run| run.role.is_none()))
+    }
+
+    /// L4 guard resolution (close-e2e-flow-divergences D2): has the ticket's
+    /// TARGET roster — its stage's Go roster (`roster_key_for`) — already
+    /// spawned? A missing ticket or a stage without a Go roster answers false:
+    /// the spawn path 404/422s fail-soft with the same audit shape as before
+    /// the guard was roster-context keyed.
+    async fn target_roster_spawned(&self, ticket_ref: &str) -> laravel::Result<bool> {
+        let Some(ticket) = self.tickets.find_by_reference(ticket_ref).await? else {
+            return Ok(false);
+        };
+        let Some(roster_key) = roster_key_for(ticket.stage) else {
+            return Ok(false);
+        };
+        let roles = StandardRoster::roles_for(roster_key);
+        Ok(self
+            .runs
+            .for_ticket(ticket_ref)
+            .await?
+            .into_iter()
+            .any(|run| run.role.is_some_and(|role| roles.contains(&role))))
     }
 
     /// Resolve the chain's LIFETIME owning agent (align-agent-lifecycle D1):
@@ -855,6 +908,19 @@ fn roster_key_for(stage: Stage) -> Option<RosterKey> {
     }
 }
 
+/// The same-ticket roster swap (close-e2e-flow-divergences D2): the roster
+/// context the given roster REPLACES on its own ticket when it lands — the
+/// ExecuteTasks roster swaps out the Tasks ticket's authoring pair (the
+/// create-tasks roster), the intra-ticket analogue of R4's predecessor
+/// archival. The other Go rosters are alone on their tickets (a Review/Test
+/// ticket carries no other roster), so they swap nothing.
+fn replaced_roster_on_ticket(roster_key: RosterKey) -> Option<RosterKey> {
+    match roster_key {
+        RosterKey::ExecuteTasks => Some(RosterKey::Tasks),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -875,5 +941,17 @@ mod tests {
         );
         assert_eq!(roster_key_for(Stage::Spec), None);
         assert_eq!(roster_key_for(Stage::Done), None);
+    }
+
+    #[test]
+    fn only_the_execute_tasks_roster_swaps_an_outgoing_same_ticket_roster() {
+        assert_eq!(
+            replaced_roster_on_ticket(RosterKey::ExecuteTasks),
+            Some(RosterKey::Tasks),
+            "the Go roster on an authored Tasks ticket swaps out the authoring pair (close-e2e-flow-divergences D2)"
+        );
+        assert_eq!(replaced_roster_on_ticket(RosterKey::ExecuteReview), None);
+        assert_eq!(replaced_roster_on_ticket(RosterKey::ExecuteTest), None);
+        assert_eq!(replaced_roster_on_ticket(RosterKey::Tasks), None);
     }
 }

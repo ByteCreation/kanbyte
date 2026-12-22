@@ -342,11 +342,67 @@ async fn invalid_outcomes_refuse(app: Application) {
         .assert_status(422);
 
     // Rework without findings ⇒ 422 (rework tickets MUST carry new todos —
-    // the engine enforces it).
+    // the engine enforces it). close-e2e-flow-divergences D1: the refusal is
+    // ALSO audited — `stage_action_refused` on the source ticket, naming the
+    // reason — and the state stands (no rework ticket born).
     app.post("/api/tickets/KB-4/review-outcome")
         .json(json!({ "outcome": "rework", "summary": "gaps" }))
         .await
         .assert_status(422);
+    let events = EventLogService::new().events_for("KB-4").await.unwrap();
+    let refusals: Vec<_> = events
+        .iter()
+        .filter(|event| event.kind == "stage_action_refused")
+        .collect();
+    assert_eq!(refusals.len(), 1, "the rework refusal is audited exactly once");
+    assert!(
+        refusals[0].detail.contains("requires at least one finding todo"),
+        "the refusal names the reason: {}",
+        refusals[0].detail
+    );
+    let review = TicketRepository.find_by_reference("KB-4").await.unwrap().unwrap();
+    assert_eq!(
+        review.status,
+        TicketStatus::Pending,
+        "the refusal left the state unchanged"
+    );
+    assert!(
+        TicketRepository.find_by_reference("KB-5").await.unwrap().is_none(),
+        "no rework ticket was born"
+    );
+
+    // The TEST-outcome branch audits the same refusal — the single choke
+    // point covers both branches (close-e2e-flow-divergences D1): advance to
+    // the Test ticket, rework without findings ⇒ 422 + event on KB-5.
+    app.post("/api/tickets/KB-4/review-outcome")
+        .json(json!({ "outcome": "advance" }))
+        .await
+        .assert_ok();
+    app.post("/api/tickets/KB-5/test-outcome")
+        .json(json!({ "outcome": "rework", "summary": "gaps" }))
+        .await
+        .assert_status(422);
+    let test_events = EventLogService::new().events_for("KB-5").await.unwrap();
+    let test_refusals: Vec<_> = test_events
+        .iter()
+        .filter(|event| event.kind == "stage_action_refused")
+        .collect();
+    assert_eq!(test_refusals.len(), 1, "the test-branch refusal is audited too");
+    assert!(
+        test_refusals[0].detail.contains("requires at least one finding todo"),
+        "the refusal names the reason: {}",
+        test_refusals[0].detail
+    );
+    let test = TicketRepository.find_by_reference("KB-5").await.unwrap().unwrap();
+    assert_eq!(
+        test.status,
+        TicketStatus::Pending,
+        "the refusal left the state unchanged"
+    );
+    assert!(
+        TicketRepository.find_by_reference("KB-6").await.unwrap().is_none(),
+        "no rework ticket was born on the test branch either"
+    );
 }
 
 #[laravel::test]

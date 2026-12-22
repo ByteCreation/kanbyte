@@ -615,31 +615,47 @@ async function walkLegA() {
     check('stage_triggered(tasks) on Go', tasksTrigger !== undefined);
     assertEq('stage_triggered(tasks) actor = Overseer-Agent', tasksTrigger?.actor, 'Overseer-Agent');
 
-    // D8 GAP (reported, not patched): design D4 phase 4 expects the ExecuteTasks
-    // roster (TASK-EXECUTOR pair) at Go on a Tasks ticket that went through
-    // create-tasks. The app's L4 idempotency guard (try_spawn: "a ticket with
-    // runs already has its spawn") SKIPS the spawn because the authoring roster
-    // (TASK-BUILDER/TASK-REVIEWER, minted at create-tasks) already carries runs
-    // on the ticket. The harness asserts the APP's truth; the ExecuteTasks
-    // roster IS walked — on the rework Tasks tickets (KB-5/KB-8), where Go fires
-    // on a ticket without runs. Escalation: if the design's phase-4 behavior is
-    // required, the guard needs a roster-context refinement (a separate change).
-    const createsBeforeGo = recording().creates.length;
-    const goSpawnSkipped = recording().creates.length === createsBeforeGo;
+    // The roster-context guard (close-e2e-flow-divergences D2): Go on a Tasks
+    // ticket that went through create-tasks SPAWNS the ExecuteTasks roster —
+    // the authoring runs no longer block it — and the outgoing authoring pair
+    // archives as the incoming pair lands (the intra-ticket roster swap, the
+    // analogue of R4's predecessor archival).
+    const executorSession = createByTitle(`${t.tasks} Tasks TASK-EXECUTOR`);
+    const executorReviewerSession = createByTitle(`${t.tasks} Tasks TASK-EXECUTOR-REVIEWER`);
+    check('the TASK-EXECUTOR session was created', executorSession !== null);
+    check('the TASK-EXECUTOR-REVIEWER session was created', executorReviewerSession !== null);
+    check('the ExecuteTasks roster is parented by the owning session', executorSession?.parentID === owningSession?.id);
+    events = await eventsFor(t.tasks);
+    const swapArchives = events.filter(
+        (event) => event.kind === 'sub_agent_archived' && (event.detail ?? '').includes('archived on the roster swap'),
+    );
+    assertEq('the authoring pair archived on the roster swap', swapArchives.length, 2);
     check(
-        'Go is guarded (the authoring roster exists — D8 gap: the design expects an ExecuteTasks roster here)',
-        goSpawnSkipped,
-        `creates before ${createsBeforeGo}, after ${recording().creates.length}`,
+        'the swap archives name the authoring roles',
+        swapArchives.some((event) => (event.detail ?? '').includes('TASK-BUILDER archived on the roster swap')) &&
+            swapArchives.some((event) => (event.detail ?? '').includes('TASK-REVIEWER archived on the roster swap')),
+        swapArchives.map((event) => event.detail).join(' | '),
     );
 
-    // The synthetic-handle rung (hermetic herdr): the authoring runs carry tab
-    // handles recorded against the DEAD herdr bin (the spawn never fails).
+    // The synthetic-handle rung (hermetic herdr) + the swap's handle clearing:
+    // the execute pair's runs carry tab handles recorded against the DEAD herdr
+    // bin (the spawn never fails); the authoring pair's tabs were CLOSED by the
+    // roster swap (has_tab false — the runs stay Active, the handles gone).
     props = await boardProps();
     const tasksRuns = props?.runs?.[t.tasks] ?? [];
-    check('the authoring runs are on the board payload', tasksRuns.length === 2);
+    check('the authoring + execute runs are on the board payload', tasksRuns.length === 4);
+    const authoringRuns = tasksRuns.filter((run) => ['TASK-BUILDER', 'TASK-REVIEWER'].includes(run.role));
+    const executeRuns = tasksRuns.filter((run) => ['TASK-EXECUTOR', 'TASK-EXECUTOR-REVIEWER'].includes(run.role));
+    check('the authoring pair is on the board payload', authoringRuns.length === 2);
+    check('the execute pair is on the board payload', executeRuns.length === 2);
     check(
-        'the dead herdr bin degrades to synthetic tab handles (has_tab)',
-        tasksRuns.length > 0 && tasksRuns.every((run) => run.has_tab === true),
+        'the dead herdr bin degrades to synthetic tab handles (has_tab) on the execute pair',
+        executeRuns.length === 2 && executeRuns.every((run) => run.has_tab === true),
+    );
+    check(
+        'the roster swap cleared the authoring runs tab handles',
+        authoringRuns.length === 2 && authoringRuns.every((run) => run.has_tab === false),
+        authoringRuns.map((run) => `${run.session_name}: has_tab=${run.has_tab}`).join(', '),
     );
 
     // The scripted TASK-EXECUTOR does the work — the D5 delivery.
@@ -696,25 +712,35 @@ async function walkLegA() {
     const reviewerReviewer1 = createByTitle(`${t.review1} Review REVIEWER-REVIEWER`);
     check('the REVIEWER-BUILDER session was created', reviewerBuilder1 !== null);
     check('the REVIEWER-REVIEWER session was created', reviewerReviewer1 !== null);
-    // The Tasks ticket's authoring pair archives on the Review's spawn (the
-    // predecessor's live sub-agents — the D8 gap note above: they were never
-    // replaced by an executor pair at Go(KB-3)).
+    // The Tasks ticket's roster lifecycle (close-e2e-flow-divergences D2):
+    // the authoring pair archived at Go(KB-3) (the roster swap — phase 4),
+    // and the EXECUTE pair archives NOW, on the Review's spawn (the
+    // predecessor's live sub-agents — R4). KB-3's archives total ×4.
     events = await eventsFor(t.tasks);
-    const authoringArchived = events.filter((event) => event.kind === 'sub_agent_archived');
-    assertEq('the authoring pair archived on the Review spawn', authoringArchived.length, 2);
+    const tasksArchived = events.filter((event) => event.kind === 'sub_agent_archived');
+    assertEq('KB-3 sub_agent_archived ×4 (swap ×2 + the execute pair on the Review spawn)', tasksArchived.length, 4);
+    const executeArchived = tasksArchived.filter((event) => (event.detail ?? '').includes('TASK-EXECUTOR'));
+    assertEq('the execute pair archived on the Review spawn', executeArchived.length, 2);
 
     // The scripted reviewer records a FINDING (record-only).
     const finding1 = await mintFinding(t.review1, 'finding: the proof artifact is not verified end-to-end yet');
     events = await eventsFor(t.review1);
     assertEq('the finding todo is on the Review ticket', countKind(events, 'todo_created'), 1);
 
-    // The validation leg (negative): rework without findings refuses.
+    // The validation leg (negative): rework without findings refuses — AND
+    // the refusal is audited (close-e2e-flow-divergences D1: every engine
+    // refusal logs stage_action_refused; the bare 422 is gone).
     const reworkNoFindings = await api('POST', `/api/tickets/${t.review1}/review-outcome`, {
         body: { outcome: 'rework', summary: 'review gaps' },
     });
     assertEq('review rework without findings refuses (422)', reworkNoFindings.status, 422);
-    // D8 note (reported): the app refuses with a bare 422 — no stage_action_refused
-    // event (the engine logs refusal events only for the gate + the precondition).
+    events = await eventsFor(t.review1);
+    const reviewReworkRefused = events.find(
+        (event) =>
+            event.kind === 'stage_action_refused' &&
+            (event.detail ?? '').includes('requires at least one finding todo'),
+    );
+    check('the review-rework refusal logged stage_action_refused', reviewReworkRefused !== undefined);
 
     // The rework: a Tasks ticket carrying the findings (lineage-linked).
     const rework1 = await api('POST', `/api/tickets/${t.review1}/review-outcome`, {
@@ -831,11 +857,20 @@ async function walkLegA() {
     );
     check('the failing todo stays incomplete (the agent work failed)', failingTodo.status === 'in-progress');
 
-    // The validation leg (negative): rework without findings refuses.
+    // The validation leg (negative): rework without findings refuses — AND the
+    // refusal is audited (close-e2e-flow-divergences D1: the single choke
+    // point covers the test branch too).
     const testReworkNoFindings = await api('POST', `/api/tickets/${t.test1}/test-outcome`, {
         body: { outcome: 'rework', summary: 'failed tests' },
     });
     assertEq('test rework without findings refuses (422)', testReworkNoFindings.status, 422);
+    events = await eventsFor(t.test1);
+    const testReworkRefused = events.find(
+        (event) =>
+            event.kind === 'stage_action_refused' &&
+            (event.detail ?? '').includes('requires at least one finding todo'),
+    );
+    check('the test-rework refusal logged stage_action_refused', testReworkRefused !== undefined);
 
     // The failure branch: the rework Tasks ticket KB-8.
     const rework2 = await api('POST', `/api/tickets/${t.test1}/test-outcome`, {
@@ -1079,9 +1114,9 @@ async function walkLegA() {
         check(`event vocabulary: ${kind} present`, countKind(chainEvents, kind) >= 1);
     }
     assertEq(
-        'stage_action_refused ×2 (the gate + the precondition — D8 note)',
+        'stage_action_refused ×4 (the gate + the precondition + both rework branches — every refusal audited, close-e2e-flow-divergences D1)',
         countKind(chainEvents, 'stage_action_refused'),
-        2,
+        4,
     );
     assertEq('rework_ticket_created ×2 (both branches)', countKind(chainEvents, 'rework_ticket_created'), 2);
     assertEq('owning_session_archived ×1', countKind(chainEvents, 'owning_session_archived'), 1);
@@ -1254,7 +1289,8 @@ async function legB() {
         // name (`invalid value for setting {key}: …`) for every key EXCEPT
         // herdr_bin, whose only invalid case (empty/whitespace) is caught by
         // the framework's `required` first ("The value field is required") —
-        // the app's truth, asserted as-is (D8: report, don't patch).
+        // the app's truth, asserted as-is (ACCEPTED — close-e2e-flow-
+        // divergences D3, divergence 5).
         const namesRule = invalidMessage.includes(probe.key) || /field is required/i.test(invalidMessage);
         check(
             `${probe.key}: an invalid value refuses (422) naming the rule`,

@@ -12,14 +12,15 @@ use crate::http::handlers::serializers::artifact_version_json;
 
 /// `GET /api/tickets/{reference}/artifact` — the ticket's CURRENT artifact
 /// version (the latest append; versions are immutable, so "current" is the
-/// last of the log). 404 when the ticket is unknown or has no artifact yet.
+/// last of the log). 404 when the ticket is unknown or has no artifact version
+/// yet.
 pub async fn show(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
     // The ticket must exist (404 from the ticket surface)...
     TicketService::new().get(&reference).await?;
     let versions = ArtifactService::new().versions(&reference).await?;
     let current = versions
         .last()
-        .ok_or_else(|| laravel::abort_with(404, format!("ticket {reference} has no artifact yet")))?;
+        .ok_or_else(|| laravel::abort_with(404, format!("ticket {reference} has no artifact version yet")))?;
     Ok(Json(json!({ "artifact": artifact_version_json(current) })))
 }
 

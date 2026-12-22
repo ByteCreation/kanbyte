@@ -322,6 +322,42 @@ impl AgentIntegrationService {
         Ok(archived)
     }
 
+    /// The same-ticket roster swap (close-e2e-flow-divergences D2 — the
+    /// intra-ticket analogue of [`archive_previous_stage`]): when a ticket's
+    /// roster context swaps — the ExecuteTasks roster landing on a Tasks
+    /// ticket whose AUTHORING pair (create-tasks) is still live — the
+    /// OUTGOING roster's live sub-agents archive through the R4 mechanism:
+    /// herdr tab closed + handle cleared + OpenCode session soft-archived +
+    /// `sub_agents.archived_at` stamped + one [`EventKind::SubAgentArchived`]
+    /// event per sub-agent on the ticket's History (`event_detail` tailors
+    /// the line: stage advance vs chain close vs roster swap).
+    ///
+    /// Idempotent: `live_for_ticket` skips already-archived sub-agents, so a
+    /// retried swap never duplicates the archival, driver calls, or events.
+    /// Fail-soft on the OpenCode side (the R4 contract): a driver failure is
+    /// warned and never fails the committed spawn — the KanByte-side archival
+    /// stands.
+    pub async fn archive_roster_on_ticket<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        ticket_reference: &str,
+        roster_key: RosterKey,
+        event_detail: &str,
+        actor: Actor,
+    ) -> laravel::Result<usize> {
+        let outgoing_roles = StandardRoster::roles_for(roster_key);
+        let mut archived = 0;
+        for sub_agent in self.sub_agents.live_for_ticket(ticket_reference).await? {
+            if outgoing_roles.contains(&sub_agent.role) {
+                self.archive_live_sub_agent(driver, herdr, &sub_agent, event_detail, actor)
+                    .await?;
+                archived += 1;
+            }
+        }
+        Ok(archived)
+    }
+
     /// Chain-close sub-agent archival (align-agent-lifecycle D3.1): EVERY
     /// live sub-agent chain-wide — each stage's roster, TEST-* included (stage
     /// advance archives the PREDECESSOR's roster, never the stage's own) —
@@ -364,7 +400,7 @@ impl AgentIntegrationService {
     /// archival stands), the local archived mark, and the
     /// [`EventKind::SubAgentArchived`] event on the sub-agent's ticket
     /// History (`event_detail` tailors the line: stage advance vs chain
-    /// close).
+    /// close vs roster swap).
     async fn archive_live_sub_agent<D: SessionDriver>(
         &self,
         driver: &mut D,

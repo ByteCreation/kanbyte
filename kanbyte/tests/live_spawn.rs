@@ -1,7 +1,8 @@
 //! add-live-agent-spawn gate tests: the L2 spawn sequence (generic core with
-//! fake adapters), the `KANBYTE_LIVE_SPAWN` flag gate (L5), the no-existing-
-//! runs guard (L4), the fail-soft audit contract (L7), and the Go handler's
-//! wiring (the request never fails on a spawn failure).
+//! fake adapters), the `KANBYTE_LIVE_SPAWN` flag gate (L5), the roster-context
+//! guard (L4 — close-e2e-flow-divergences D2), the fail-soft audit contract
+//! (L7), and the Go handler's wiring (the request never fails on a spawn
+//! failure).
 //!
 //! The fail-soft tests point `OPENCODE_API_URL` at a dead port: the real
 //! reqwest adapter fails fast on connection refused, so the tests stay
@@ -533,21 +534,25 @@ async fn try_spawn_is_a_noop_while_the_flag_is_off(_app: Application) {
     );
 }
 
-/// L4 — the guard: a ticket that already has runs skips the spawn even with
-/// the flag on (a retried Go never duplicates a roster). The dead port is
-/// the canary again — reaching the adapter would have failed the spawn.
+/// L4 — the guard, roster-context keyed (close-e2e-flow-divergences D2): a
+/// ticket whose TARGET roster (the stage's Go roster — ExecuteTasks here)
+/// already has runs skips the spawn even with the flag on (a retried Go never
+/// duplicates a roster). The dead port is the canary again — reaching the
+/// adapter would have failed the spawn.
 #[laravel::test(app = app_live_spawn)]
-async fn try_spawn_skips_a_ticket_that_already_has_runs(_app: Application) {
+async fn try_spawn_skips_when_the_target_roster_already_has_runs(_app: Application) {
     let reference = tasks_ticket("already spawned").await;
-    AgentRunRepository
-        .create(NewAgentRun {
-            ticket_reference: reference.clone(),
-            role: None,
-            session_name: owning_session_name(&reference),
-            opencode_session_id: None,
-        })
-        .await
-        .unwrap();
+    for role in StandardRoster::roles_for(RosterKey::ExecuteTasks) {
+        AgentRunRepository
+            .create(NewAgentRun {
+                ticket_reference: reference.clone(),
+                role: Some(*role),
+                session_name: StandardRoster::session_name(&reference, Stage::Tasks, *role),
+                opencode_session_id: None,
+            })
+            .await
+            .unwrap();
+    }
 
     LiveSpawnService::new()
         .try_spawn(&reference, Actor::Auto)
@@ -555,7 +560,7 @@ async fn try_spawn_skips_a_ticket_that_already_has_runs(_app: Application) {
         .unwrap();
 
     let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
-    assert_eq!(runs.len(), 1, "the guard skipped the spawn");
+    assert_eq!(runs.len(), 2, "the guard skipped the spawn");
     let events = app::application::event_log::EventLogService::new()
         .events_for(&reference)
         .await
@@ -563,6 +568,149 @@ async fn try_spawn_skips_a_ticket_that_already_has_runs(_app: Application) {
     assert!(
         !events.iter().any(|event| event.kind == "agent_spawn_failed"),
         "the guard fired before the adapter was built"
+    );
+}
+
+/// L4, the other side of the swap (close-e2e-flow-divergences D2): runs from
+/// a DIFFERENT roster context — the Tasks ticket's authoring pair, minted at
+/// create-tasks — do NOT block the Go roster. The dead port is the canary:
+/// the guard lets the spawn through, the adapter fails against it, and the
+/// failure is audited.
+#[laravel::test(app = app_live_spawn)]
+async fn try_spawn_does_not_skip_on_another_rosters_runs(_app: Application) {
+    let reference = tasks_ticket("authored, not executed").await;
+    for role in StandardRoster::roles_for(RosterKey::Tasks) {
+        AgentRunRepository
+            .create(NewAgentRun {
+                ticket_reference: reference.clone(),
+                role: Some(*role),
+                session_name: StandardRoster::session_name(&reference, Stage::Tasks, *role),
+                opencode_session_id: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    LiveSpawnService::new()
+        .try_spawn(&reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    let events = app::application::event_log::EventLogService::new()
+        .events_for(&reference)
+        .await
+        .unwrap();
+    assert!(
+        events.iter().any(|event| event.kind == "agent_spawn_failed"),
+        "the guard let the spawn through — the dead port failed it"
+    );
+    assert_eq!(
+        AgentRunRepository.for_ticket(&reference).await.unwrap().len(),
+        2,
+        "the failed spawn minted nothing beyond the authoring runs"
+    );
+}
+
+/// The same-ticket roster swap (close-e2e-flow-divergences D2): Go on a
+/// Tasks ticket whose AUTHORING pair is still live spawns the ExecuteTasks
+/// pair AND archives the outgoing authoring pair as the incoming roster
+/// lands — the intra-ticket analogue of R4's predecessor archival.
+#[laravel::test]
+async fn go_on_an_authored_ticket_swaps_the_outgoing_roster_for_the_execute_pair(_app: Application) {
+    StagePromptStore::new().seed_if_empty().await.unwrap();
+    let reference = tasks_ticket("authored then executed").await;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    // The create-tasks authoring pair, still live (runs + tabs + sub-agent
+    // rows — the shape try_spawn_for_tasks leaves behind).
+    live_sub_agent(
+        &mut herdr,
+        &reference,
+        Stage::Tasks,
+        SubAgentRole::TaskBuilder,
+        "ses_authoring_builder",
+    )
+    .await;
+    live_sub_agent(
+        &mut herdr,
+        &reference,
+        Stage::Tasks,
+        SubAgentRole::TaskReviewer,
+        "ses_authoring_reviewer",
+    )
+    .await;
+
+    LiveSpawnService::new()
+        .spawn_for_stage_with(&mut driver, &mut herdr, &reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    // The incoming roster: the ExecuteTasks pair, under the lifetime session.
+    let titles: Vec<&str> = driver.spawned.iter().map(|(_, title, _)| title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["KB-1 Tasks TASK-EXECUTOR", "KB-1 Tasks TASK-EXECUTOR-REVIEWER"],
+        "the execute pair spawns in roster order"
+    );
+
+    // The outgoing pair archived as the incoming roster lands: its OpenCode
+    // sessions soft-archived through the driver, its runs' herdr tabs cleared.
+    assert_eq!(
+        driver.archived,
+        ["ses_authoring_builder", "ses_authoring_reviewer"],
+        "the authoring pair's OpenCode sessions archived on the swap"
+    );
+    let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
+    let authoring_runs: Vec<_> = runs
+        .iter()
+        .filter(|run| {
+            matches!(
+                run.role,
+                Some(SubAgentRole::TaskBuilder) | Some(SubAgentRole::TaskReviewer)
+            )
+        })
+        .collect();
+    assert_eq!(authoring_runs.len(), 2);
+    assert!(
+        authoring_runs.iter().all(|run| run.herdr_tab.is_none()),
+        "the authoring runs' tabs cleared with the swap"
+    );
+
+    // The sub-agent rows: authoring stamped archived, execute pair live.
+    let agents = SubAgentRepository.for_ticket(&reference).await.unwrap();
+    assert_eq!(agents.len(), 4, "authoring pair + execute pair");
+    assert!(
+        agents[..2].iter().all(|agent| agent.archived_at.is_some()),
+        "the authoring rows stamped on the swap"
+    );
+    assert!(
+        agents[2..].iter().all(|agent| agent.archived_at.is_none()),
+        "the execute pair stays live"
+    );
+
+    // One SubAgentArchived event per outgoing sub-agent, on the swap detail.
+    let events = app::application::event_log::EventLogService::new()
+        .events_for(&reference)
+        .await
+        .unwrap();
+    let kinds: Vec<&str> = events.iter().map(|event| event.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "sub_agent_renamed",
+            "sub_agent_spawned",
+            "sub_agent_spawned",
+            "sub_agent_archived",
+            "sub_agent_archived"
+        ],
+        "acceptance + the execute pair + the authoring pair's swap archival"
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| event.kind != "sub_agent_archived" || event.detail.contains("archived on the roster swap")),
+        "the swap tailors the archival line: {:?}",
+        events.iter().map(|event| &event.detail).collect::<Vec<_>>()
     );
 }
 
