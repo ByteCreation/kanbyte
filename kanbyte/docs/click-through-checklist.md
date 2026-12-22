@@ -11,6 +11,16 @@ Review button channel, the Done-card control rules, and the stall badge
 The full control → endpoint mapping lives in [`parity-matrix.md`](parity-matrix.md);
 this document is the F-1 **display-layer** slice plus what is verified how.
 
+**Header order (reorder-board-header).** The board header lays out its controls
+left to right — KanByte brand, Live connection indicator, New Brief creation
+affordance, tag filter (All + the tag pills) — then right-aligned: the theme
+toggle, then the settings gear at the furthest-right position. The reorder is
+PURE repositioning: every control keeps its endpoint mapping, labels, `aria-*`
+attributes, and test ids (the rows below are unchanged); the header keeps its
+`flex-wrap` behavior (narrow viewports wrap, order preserved). Pinned by the
+`board-ui` spec delta (`reorder-board-header`); regression-guarded by
+`e2e/board.spec.ts::the header renders the controls in the pinned order (reorder-board-header)`.
+
 ## Verification legend
 
 - **cargo** — Rust integration test (`cargo test <name>`), asserted against

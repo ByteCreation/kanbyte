@@ -86,56 +86,62 @@ export default function Board({ board, tags, activeTag, todos, dependencies, sta
             <Head title="KanByte Board" />
 
             <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+                {/* Header order pinned (reorder-board-header; board-ui): brand
+                    → Live → New Brief → tag filter on the left; theme + gear
+                    right-aligned (gear furthest right). Pure repositioning —
+                    every control keeps its behavior, wiring, labels, and test
+                    ids. */}
                 <header className="flex flex-wrap items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
                     <h1 className="text-lg font-semibold">KanByte</h1>
 
-                    {/* Theme toggle (add-theme-toggle D4; migrated to the
-                        settings store by add-settings-page D3): the icon shows
-                        the TARGET — sun → light, moon → dark; aria-pressed IS
-                        the dark state (spec: assistive technology). The toggle
-                        writes through PUT /api/settings/theme (optimistic;
-                        revert + toast on failure — lib/theme). */}
-                    <button
-                        type="button"
-                        onClick={toggle}
-                        aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                        title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                        aria-pressed={isDark}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                    {/* Live indicator (the SSE connection state) */}
+                    <span
+                        className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
+                        title={connected ? 'Live event stream connected' : 'Event stream reconnecting…'}
                     >
-                        {isDark ? <SunIcon /> : <MoonIcon />}
-                    </button>
+                        <span
+                            className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`}
+                            aria-hidden="true"
+                        />
+                        {connected ? 'Live' : 'Reconnecting…'}
+                    </span>
 
-                    {/* Settings affordance (board-ui add-settings-page): the
-                        gear navigates to /settings; keyboard-operable (a real
-                        button) and labelled for assistive technology. */}
-                    <button
-                        type="button"
-                        onClick={() => router.visit('/settings')}
-                        aria-label="Open settings"
-                        title="Settings"
-                        data-testid="open-settings"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                    >
-                        <GearIcon />
-                    </button>
+                    <NewBriefDialog onCreated={() => router.reload()} />
 
                     <TagFilter tags={tags} activeTag={activeTag} />
 
                     <div className="ml-auto flex items-center gap-3">
-                        {/* Live indicator (the SSE connection state) */}
-                        <span
-                            className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
-                            title={connected ? 'Live event stream connected' : 'Event stream reconnecting…'}
+                        {/* Theme toggle (add-theme-toggle D4; migrated to the
+                            settings store by add-settings-page D3): the icon
+                            shows the TARGET — sun → light, moon → dark;
+                            aria-pressed IS the dark state (spec: assistive
+                            technology). The toggle writes through PUT
+                            /api/settings/theme (optimistic; revert + toast on
+                            failure — lib/theme). */}
+                        <button
+                            type="button"
+                            onClick={toggle}
+                            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                            aria-pressed={isDark}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                         >
-                            <span
-                                className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`}
-                                aria-hidden="true"
-                            />
-                            {connected ? 'Live' : 'Reconnecting…'}
-                        </span>
+                            {isDark ? <SunIcon /> : <MoonIcon />}
+                        </button>
 
-                        <NewBriefDialog onCreated={() => router.reload()} />
+                        {/* Settings affordance (board-ui add-settings-page): the
+                            gear navigates to /settings; keyboard-operable (a real
+                            button) and labelled for assistive technology. */}
+                        <button
+                            type="button"
+                            onClick={() => router.visit('/settings')}
+                            aria-label="Open settings"
+                            title="Settings"
+                            data-testid="open-settings"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                        >
+                            <GearIcon />
+                        </button>
                     </div>
                 </header>
 
