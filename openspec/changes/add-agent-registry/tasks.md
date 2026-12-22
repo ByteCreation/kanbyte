@@ -14,7 +14,7 @@
 
 - [ ] 3.1 `AgentRegistryService`: CRUD + validation (unique name, `providerID/modelID` pin shape, icon shape) + `agent_registry_changed` emission (actor = request channel)
 - [ ] 3.2 Event kinds: `AgentRegistryChanged` (ticketless) + `AgentAssigned` (`{agent, previous}`) — mapping.rs BOTH directions + round-trip tests
-- [ ] 3.3 Settings registry: `agent.default_assigned` key (choice: registry name or unset; validated against the pool on save) + the Agents group made live (registry rows + inline add/edit/disable — thin-client pattern, reload after writes)
+- [ ] 3.3 Settings registry: `agent.default_assigned` key (choice: registry name or unset; validated against the pool on save) + the Agents group made live (registry rows + inline add/edit/disable — thin-client pattern, reload after writes). Consuming the reserved `agent.*` namespace requires LIFTING the parse guard (settings.rs currently refuses ALL agent.* keys; the refusal tests must be updated to assert the new accepted shape)
 
 ## 4. Parity API
 
@@ -32,7 +32,7 @@
 
 - [ ] 6.1 `docs/parity-matrix.md`: rows for the five endpoints + Assign control + settings Agents group; `tests/parity_matrix_coverage.rs` updated green
 - [ ] 6.2 `docs/AGENT_API.md`: agents section + event-category rows (`agent_registry_changed`, `agent_assigned`)
-- [ ] 6.3 `docs/click-through-checklist.md`: Assign control + avatar rows; `GLOSSARY.md` add-only (agent registry, agent pin, assigned agent; G4-fallback entry updated — gap closed, fallback stays for unknown names)
+- [ ] 6.3 `docs/click-through-checklist.md`: Assign control + avatar rows; `GLOSSARY.md` ADD-ONLY (new entries: agent registry, agent pin, assigned agent — add an entry noting the registry closes gap G4; leave the existing "Assigned avatar (gap G4 fallback)" definition untouched per the add-only rule)
 - [ ] 6.4 `openspec validate --all --strict` green
 
 ## 7. Dual-path + browser tests
