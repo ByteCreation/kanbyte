@@ -19,7 +19,7 @@
 
 ## 4. Docs + gates
 
-- [ ] 4.1 `docs/click-through-checklist.md` settings row (29) reworded for the shell/draft model (endpoint mapping unchanged); parity-matrix settings row wording reworded if needed (endpoints/scopes/events unchanged — coverage test stays green)
+- [ ] 4.1 `docs/click-through-checklist.md` settings row (29) reworded for the shell/draft model (endpoint mapping unchanged); parity-matrix settings row wording reworded if needed (endpoints/scopes/events unchanged — coverage test stays green) — INCLUDING the reverse-coverage row's "settings page inline edit" phrasing → draft-then-save model (reviewer note: matrix prose must match the new UI, endpoints notwithstanding)
 - [ ] 4.2 `GLOSSARY.md` add-only (settings shell, section pane, draft-then-save) if warranted; `openspec validate --all --strict` green
 - [ ] 4.3 README settings mention updated if user-facing behavior changed
 
