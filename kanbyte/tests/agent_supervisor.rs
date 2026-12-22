@@ -18,8 +18,8 @@ use app::application::agent_supervisor::{AgentSupervisorService, RecoveryOutcome
 use app::application::event_log::EventLogService;
 use app::config::services::Kanbyte;
 use app::domain::{
-    Actor, EventKind, Herdr, HerdrTabId, RosterKey, RunStatus, SessionDriver, SessionDriverError, SessionId, Stage,
-    ThinkingLevel,
+    Actor, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, RunStatus, SessionDriver, SessionDriverError,
+    SessionId, Stage, ThinkingLevel,
 };
 use app::infra::sqlite::artifacts::ArtifactRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
@@ -114,7 +114,16 @@ struct RecordingHerdr {
 }
 
 impl Herdr for RecordingHerdr {
-    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
+    fn ensure_workspace(&mut self, _ticket_ref: &str) -> HerdrWorkspaceId {
+        HerdrWorkspaceId::new(1)
+    }
+
+    fn open_tab_in_workspace(
+        &mut self,
+        _workspace: HerdrWorkspaceId,
+        session_name: &str,
+        session_id: &str,
+    ) -> HerdrTabId {
         self.opened.push(session_name.to_string());
         self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);

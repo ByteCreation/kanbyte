@@ -211,7 +211,7 @@ pub trait AgentRun {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::herdr::Herdr;
+    use crate::domain::herdr::{Herdr, HerdrWorkspaceId};
 
     struct InMemoryAgentRun {
         run_id: u64,
@@ -341,24 +341,48 @@ mod tests {
 
     struct RecordingHerdr {
         opened: Vec<(String, String)>,
+        opened_in: Vec<HerdrWorkspaceId>,
         closed: Vec<HerdrTabId>,
         archived: Vec<String>,
+        workspaces: Vec<(String, HerdrWorkspaceId)>,
         next_tab_id: u64,
+        next_workspace_id: u64,
     }
 
     impl RecordingHerdr {
         fn new() -> Self {
             Self {
                 opened: Vec::new(),
+                opened_in: Vec::new(),
                 closed: Vec::new(),
                 archived: Vec::new(),
+                workspaces: Vec::new(),
                 next_tab_id: 1,
+                next_workspace_id: 1,
             }
         }
     }
 
     impl Herdr for RecordingHerdr {
-        fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
+        fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId {
+            // One workspace per reference: a repeat ensure reuses the handle
+            // (idempotency, add-herdr-ticket-workspaces D1).
+            if let Some((_, workspace)) = self.workspaces.iter().find(|(seen, _)| seen == ticket_ref) {
+                return *workspace;
+            }
+            let workspace = HerdrWorkspaceId::new(self.next_workspace_id);
+            self.next_workspace_id += 1;
+            self.workspaces.push((ticket_ref.to_string(), workspace));
+            workspace
+        }
+
+        fn open_tab_in_workspace(
+            &mut self,
+            workspace: HerdrWorkspaceId,
+            session_name: &str,
+            session_id: &str,
+        ) -> HerdrTabId {
+            self.opened_in.push(workspace);
             self.opened.push((session_name.to_string(), session_id.to_string()));
             let tab = HerdrTabId::new(self.next_tab_id);
             self.next_tab_id += 1;
@@ -581,8 +605,11 @@ mod tests {
     #[test]
     fn herdr_tab_lifecycle_spawns_iterates_then_archives_on_advance() {
         let mut herdr = RecordingHerdr::new();
+        // The ticket's workspace is ensured once; every tab lands inside it
+        // (add-herdr-ticket-workspaces D1).
+        let workspace = herdr.ensure_workspace("KB-7");
         let mut owner = InMemoryAgentRun::owning(1, "KB-7", "auth refactor");
-        owner.attach_herdr_tab(herdr.open_tab(owner.session_name(), "ses_7_owner"));
+        owner.attach_herdr_tab(herdr.open_tab_in_workspace(workspace, owner.session_name(), "ses_7_owner"));
 
         // Spawn the ExecuteTasks roster just after the owning agent, each on
         // its own tab (agent-integration R2).
@@ -596,7 +623,11 @@ mod tests {
                 agent_name,
                 StandardRoster::thinking_for(*role, false),
             );
-            run.attach_herdr_tab(herdr.open_tab(run.session_name(), &format!("ses_7_{agent_name}")));
+            run.attach_herdr_tab(herdr.open_tab_in_workspace(
+                workspace,
+                run.session_name(),
+                &format!("ses_7_{agent_name}"),
+            ));
             roster_runs.push(run);
         }
         assert_eq!(

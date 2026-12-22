@@ -27,7 +27,7 @@ pub use agent::{
 pub use artifact::{Artifact, ArtifactVersion};
 pub use dependency::{Dependency, DependencyStatuses, DependencyTarget};
 pub use event_log::{Actor, Event, EventKind, EventLog, NewEvent};
-pub use herdr::{Herdr, HerdrTabId};
+pub use herdr::{Herdr, HerdrTabId, HerdrWorkspaceId};
 pub use opencode::{SessionDriver, SessionDriverError, SessionId};
 pub use settings::{
     ResolvedSetting, SettingKey, SettingOverride, SettingSource, SettingValueType, SettingsRepository,

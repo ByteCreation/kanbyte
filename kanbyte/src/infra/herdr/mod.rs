@@ -5,10 +5,25 @@
 //! `archive_session` closes every tab whose label matches the session,
 //! STATELESSLY via `herdr tab list`.
 //!
-//! `open_tab` binds the tab to its OpenCode session (user-reported bug: a
-//! spawned tab sat as a bare shell, so clicking it and typing `opencode`
-//! opened a BLANK instance instead of the session): after `tab create`, the
-//! new pane is resolved (the create reply's `.result.root_pane.pane_id`,
+//! Ticket workspaces (add-herdr-ticket-workspaces): every tab opens inside
+//! the ticket's herdr workspace — the group labeled with the ticket reference
+//! (D1). [`RealHerdr::ensure_workspace`] resolves it: instance cache →
+//! `workspace list` label match (herdr holds the truth — a fresh instance
+//! re-resolves with NO kanbyte-side state, so restarts lose nothing) →
+//! `workspace create --label <ref> --no-focus` on a miss. KanByte NEVER
+//! closes a workspace (D4): closure is the user's manual `herdr workspace
+//! close`. Degradation ladder (fail-soft, decision 7): workspace list fails →
+//! try create; create fails → the tab opens WITHOUT `--workspace` (herdr's
+//! default workspace) + warn; herdr absent → today's synthetic-handle
+//! behavior. A user-renamed workspace breaks the label match → a fresh
+//! workspace is created (documented degradation, not an error). Herdr's
+//! workspace create auto-adds a root tab (`wN:t1` probe) — kanbyte leaves it
+//! alone (herdr's own; kanbyte manages only its session tabs).
+//!
+//! `open_tab_in_workspace` binds the tab to its OpenCode session (user-
+//! reported bug: a spawned tab sat as a bare shell, so clicking it and typing
+//! `opencode` opened a BLANK instance instead of the session): after `tab
+//! create`, the new pane is resolved (the create reply's `.result.root_pane.pane_id`,
 //! else a `pane list` lookup by tab id) and the session's agent is started
 //! in it — `agent start <sanitized-name> --kind opencode --pane <pane_id>
 //! -- --session <session_id>` (the opencode TUI attaches to the existing
@@ -34,7 +49,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::config::services::Herdr as HerdrConfig;
-use crate::domain::herdr::{Herdr, HerdrTabId};
+use crate::domain::herdr::{Herdr, HerdrTabId, HerdrWorkspaceId};
 
 /// herdr agent names must match `[a-z][a-z0-9_-]{0,31}` (the installed
 /// binary is the authority) — the cap [`sanitize_agent_name`] truncates to.
@@ -48,7 +63,16 @@ pub struct RealHerdr {
     /// lookup. Archival goes through `tab list`, not this registry: tabs
     /// from an earlier request are registered nowhere here yet still close.
     registry: HashMap<u64, String>,
+    /// This instance's workspace handles per herdr workspace id (`wN`) —
+    /// `open_tab_in_workspace`'s lookup; an unregistered handle is the
+    /// degradation sentinel (the tab opens WITHOUT `--workspace`).
+    workspace_registry: HashMap<u64, String>,
+    /// Instance cache (ticket reference → workspace handle): the first
+    /// ensure per instance resolves/creates, later ones ride the cache.
+    /// NOT persisted — herdr's label state is the durable truth (D5).
+    workspace_cache: HashMap<String, u64>,
     next_id: u64,
+    next_workspace_id: u64,
 }
 
 /// The outcome of one herdr command. `open_tab` needs the failed command's
@@ -71,7 +95,10 @@ impl RealHerdr {
         Self {
             bin: bin.into(),
             registry: HashMap::new(),
+            workspace_registry: HashMap::new(),
+            workspace_cache: HashMap::new(),
             next_id: 1,
+            next_workspace_id: 1,
         }
     }
 
@@ -193,6 +220,35 @@ impl RealHerdr {
         );
         true
     }
+
+    /// The herdr workspace id (`wN`) whose entry in `workspace list` carries
+    /// `label == ticket_ref` — the label resolution that survives kanbyte
+    /// restarts with NO kanbyte-side state (herdr holds the truth, D5).
+    /// `None` on a failed/unparseable list or no match: the caller falls
+    /// through to create-on-miss (the degradation ladder's first rung).
+    fn find_workspace_by_label(&self, ticket_ref: &str) -> Option<String> {
+        let stdout = self.run(&["workspace", "list"])?;
+        let workspaces = serde_json::from_str::<Value>(&stdout)
+            .ok()?
+            .pointer("/result/workspaces")
+            .and_then(Value::as_array)?
+            .clone();
+        workspaces
+            .iter()
+            .find(|workspace| workspace.get("label").and_then(Value::as_str) == Some(ticket_ref))
+            .and_then(|workspace| workspace.get("workspace_id").and_then(Value::as_str))
+            .map(str::to_string)
+    }
+
+    /// Register a herdr workspace id under a fresh handle (the workspace
+    /// mirror of the tab registry) and cache it under the ticket reference.
+    fn register_workspace(&mut self, ticket_ref: &str, workspace_id: String) -> HerdrWorkspaceId {
+        let handle = HerdrWorkspaceId::new(self.next_workspace_id);
+        self.next_workspace_id += 1;
+        self.workspace_registry.insert(handle.as_u64(), workspace_id);
+        self.workspace_cache.insert(ticket_ref.to_string(), handle.as_u64());
+        handle
+    }
 }
 
 /// The `agent start` command line: the recognized opencode agent for the
@@ -293,17 +349,85 @@ fn looks_like_not_ready(stderr: &str) -> bool {
 }
 
 impl Herdr for RealHerdr {
-    /// `herdr tab create --label <session_name> --no-focus`; the reply's
-    /// `result.tab.tab_id` registers under the next handle. The tab's pane is
-    /// then bound to the OpenCode session ([`RealHerdr::attach_agent`]) so it
-    /// never stays a bare shell. A failed or unparseable create warns and
-    /// returns a synthetic (unregistered) handle — a later close of it is the
-    /// unknown-tab no-op below.
-    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
+    /// Resolve-or-create the ticket's workspace (add-herdr-ticket-workspaces
+    /// D3): instance cache → `workspace list` label match → create-on-miss
+    /// (`workspace create --label <ref> --no-focus`, reply pointer
+    /// `/result/workspace/workspace_id`). Herdr's create auto-adds a root tab
+    /// (`wN:t1`) — kanbyte leaves it alone. Degradation: a failed list falls
+    /// through to create; a failed create warns and returns a SYNTHETIC
+    /// (unregistered) handle — `open_tab_in_workspace` then opens the tab
+    /// WITHOUT `--workspace` (herdr's default workspace); the spawn never
+    /// fails. The synthetic handle is NOT cached: a later ensure retries.
+    fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId {
+        if let Some(handle) = self.workspace_cache.get(ticket_ref) {
+            return HerdrWorkspaceId::new(*handle);
+        }
+
+        // Label resolution first: herdr holds the truth, so a fresh instance
+        // (post-restart) re-resolves without any kanbyte-side state.
+        if let Some(workspace_id) = self.find_workspace_by_label(ticket_ref) {
+            return self.register_workspace(ticket_ref, workspace_id);
+        }
+
+        // Miss (or the list failed — the ladder's first rung): create.
+        let created = self.run_full(&["workspace", "create", "--label", ticket_ref, "--no-focus"]);
+        if created.success {
+            if let Some(workspace_id) = serde_json::from_str::<Value>(&created.stdout).ok().and_then(|reply| {
+                reply
+                    .pointer("/result/workspace/workspace_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            }) {
+                return self.register_workspace(ticket_ref, workspace_id);
+            }
+            tracing::warn!(
+                ticket = ticket_ref,
+                "herdr workspace create reply carried no result.workspace.workspace_id — tabs fall back to the default workspace"
+            );
+        }
+
+        // Second rung: synthetic handle (unregistered) — the tabs open in
+        // herdr's default workspace, warned, and the spawn stands.
+        let handle = HerdrWorkspaceId::new(self.next_workspace_id);
+        self.next_workspace_id += 1;
+        tracing::warn!(
+            ticket = ticket_ref,
+            handle = handle.as_u64(),
+            "herdr workspace unavailable — the ticket's tabs fall back to the default workspace"
+        );
+        handle
+    }
+
+    /// `herdr tab create [--workspace <id>] --label <session_name>
+    /// --no-focus`; the reply's `result.tab.tab_id` registers under the next
+    /// handle. A REGISTERED workspace handle places the tab inside the
+    /// ticket's workspace; a synthetic one (the create-failure rung) opens it
+    /// in herdr's default workspace — already warned at ensure time. The
+    /// tab's pane is then bound to the OpenCode session
+    /// ([`RealHerdr::attach_agent`]) so it never stays a bare shell. A failed
+    /// or unparseable create warns and returns a synthetic (unregistered)
+    /// handle — a later close of it is the unknown-tab no-op below.
+    fn open_tab_in_workspace(
+        &mut self,
+        workspace: HerdrWorkspaceId,
+        session_name: &str,
+        session_id: &str,
+    ) -> HerdrTabId {
         let handle = HerdrTabId::new(self.next_id);
         self.next_id += 1;
 
-        let created = self.run_full(&["tab", "create", "--label", session_name, "--no-focus"]);
+        let created = match self.workspace_registry.get(&workspace.as_u64()) {
+            Some(workspace_id) => self.run_full(&[
+                "tab",
+                "create",
+                "--workspace",
+                workspace_id,
+                "--label",
+                session_name,
+                "--no-focus",
+            ]),
+            None => self.run_full(&["tab", "create", "--label", session_name, "--no-focus"]),
+        };
         if !created.success {
             return handle; // run_full warned — the synthetic handle stands.
         }
@@ -393,7 +517,14 @@ mod tests {
     /// incrementing `w7:t<N>` id + `w7:p<N>` pane (recorded with the label /
     /// tab), `tab list` answers the real CLI's `result.tabs` shape from the
     /// file, `pane list` the `result.panes` shape from the `panes` file,
-    /// `tab close` drops the tab from it. `agent start` and `pane run`
+    /// `tab close` drops the tab from it. `workspace list` / `workspace
+    /// create` track the real CLI's `result.workspaces` / `result.workspace`
+    /// shapes from the `workspaces` file (add-herdr-ticket-workspaces);
+    /// herdr's create auto-adds a root tab (`w<N>:t1`, label `root`) exactly
+    /// as the live CLI does — kanbyte leaves it alone. Failure flags:
+    /// `workspace_list_fail` / `workspace_create_fail` answer a JSON server
+    /// error on stderr with exit 1 (the degradation ladder's rungs).
+    /// `agent start` and `pane run`
     /// succeed unless a flag file asks otherwise (`agent_start_conflict` —
     /// consumed by the first attempt, `agent_start_not_ready`,
     /// `agent_start_fail`, `pane_run_fail`; server errors are JSON on stderr
@@ -411,7 +542,12 @@ if [ "$1" = "tab" ] && [ "$2" = "create" ]; then
     N=$(cat "$DIR/count" 2>/dev/null || echo 0)
     N=$((N + 1))
     echo "$N" > "$DIR/count"
-    echo "w7:t$N|$4" >> "$DIR/tabs"
+    LABEL=""
+    while [ $# -gt 0 ]; do
+        if [ "$1" = "--label" ]; then LABEL="$2"; fi
+        shift
+    done
+    echo "w7:t$N|$LABEL" >> "$DIR/tabs"
     echo "w7:p$N|w7:t$N" >> "$DIR/panes"
     if [ -f "$DIR/no_root_pane" ]; then
         echo "{\"result\":{\"tab\":{\"tab_id\":\"w7:t$N\"}}}"
@@ -467,6 +603,40 @@ elif [ "$1" = "tab" ] && [ "$2" = "close" ]; then
         mv "$DIR/tabs.tmp" "$DIR/tabs"
     fi
     echo '{"result":{"closed":true}}'
+elif [ "$1" = "workspace" ] && [ "$2" = "list" ]; then
+    if [ -f "$DIR/workspace_list_fail" ]; then
+        echo '{"error":{"code":"server_unreachable","message":"the herdr server is not reachable"}}' >&2
+        exit 1
+    fi
+    printf '{"result":{"workspaces":['
+    if [ -f "$DIR/workspaces" ]; then
+        FIRST=1
+        while IFS='|' read -r WID LABEL; do
+            [ -n "$WID" ] || continue
+            if [ "$FIRST" = 1 ]; then FIRST=0; else printf ','; fi
+            printf '{"workspace_id":"%s","label":"%s"}' "$WID" "$LABEL"
+        done < "$DIR/workspaces"
+    fi
+    printf ']}}'
+elif [ "$1" = "workspace" ] && [ "$2" = "create" ]; then
+    if [ -f "$DIR/workspace_create_fail" ]; then
+        echo '{"error":{"code":"server_unreachable","message":"workspace create refused"}}' >&2
+        exit 1
+    fi
+    N=$(cat "$DIR/wcount" 2>/dev/null || echo 0)
+    N=$((N + 1))
+    echo "$N" > "$DIR/wcount"
+    LABEL=""
+    while [ $# -gt 0 ]; do
+        if [ "$1" = "--label" ]; then LABEL="$2"; fi
+        shift
+    done
+    echo "w$N|$LABEL" >> "$DIR/workspaces"
+    # herdr's create auto-adds a root tab (the live probe: `wN:t1`) —
+    # kanbyte leaves it alone, so the shim tracks it like any tab.
+    echo "w$N:t1|root" >> "$DIR/tabs"
+    echo "w$N:p1|w$N:t1" >> "$DIR/panes"
+    echo "{\"result\":{\"workspace\":{\"workspace_id\":\"w$N\"}}}"
 fi
 "#;
 
@@ -513,13 +683,21 @@ fi
             .collect()
     }
 
+    /// Open a tab WITHOUT a ticket workspace: a synthetic (unregistered)
+    /// workspace handle is the degradation ladder's sentinel, so `tab create`
+    /// runs without `--workspace` — the pre-workspace call shape, for tests
+    /// that are not about workspace placement.
+    fn open_tab(herdr: &mut RealHerdr, session_name: &str, session_id: &str) -> HerdrTabId {
+        herdr.open_tab_in_workspace(HerdrWorkspaceId::new(0), session_name, session_id)
+    }
+
     #[test]
     fn open_registers_the_created_tab_and_returns_a_handle() {
         let dir = shim_dir("open");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let first = herdr.open_tab("KB-1 KanByte agent", "ses_own");
-        let second = herdr.open_tab("KB-1 TASK-BUILDER ada", "ses_sub");
+        let first = open_tab(&mut herdr, "KB-1 KanByte agent", "ses_own");
+        let second = open_tab(&mut herdr, "KB-1 TASK-BUILDER ada", "ses_sub");
 
         assert_eq!(first.as_u64(), 1, "handles start at 1 and increment");
         assert_eq!(second.as_u64(), 2);
@@ -544,7 +722,7 @@ fi
         std::fs::write(dir.join("no_root_pane"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = herdr.open_tab("KB-7 TASK-BUILDER demo run (seeded)", "ses_7b");
+        let tab = open_tab(&mut herdr, "KB-7 TASK-BUILDER demo run (seeded)", "ses_7b");
 
         assert_eq!(tab.as_u64(), 1);
         assert_eq!(
@@ -564,7 +742,7 @@ fi
         std::fs::write(dir.join("agent_start_fail"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = herdr.open_tab("KB-7 KanByte agent", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
 
         assert_eq!(
             calls(&dir),
@@ -593,7 +771,7 @@ fi
         std::fs::write(dir.join("pane_run_fail"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = herdr.open_tab("KB-7 KanByte agent", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
 
         assert_eq!(tab.as_u64(), 1, "the tab handle stands");
         assert_eq!(calls(&dir).len(), 3, "create + agent start + pane run, nothing more");
@@ -608,7 +786,7 @@ fi
         std::fs::write(dir.join("agent_start_conflict"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        herdr.open_tab("KB-7 KanByte agent", "ses_7");
+        open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
 
         let suffix = dedup_suffix("ses_7");
         assert_eq!(
@@ -632,7 +810,7 @@ fi
         std::fs::write(dir.join("agent_start_not_ready"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = herdr.open_tab("KB-7 KanByte agent", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
 
         assert_eq!(tab.as_u64(), 1);
         assert_eq!(
@@ -650,8 +828,8 @@ fi
     fn close_closes_the_tab_and_deregisters_it() {
         let dir = shim_dir("close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let first = herdr.open_tab("KB-1 KanByte agent", "ses_own");
-        let second = herdr.open_tab("KB-1 SPEC-WRITER ada", "ses_spec");
+        let first = open_tab(&mut herdr, "KB-1 KanByte agent", "ses_own");
+        let second = open_tab(&mut herdr, "KB-1 SPEC-WRITER ada", "ses_spec");
         assert_eq!(second.as_u64(), 2);
 
         herdr.close_tab(first);
@@ -670,7 +848,7 @@ fi
     fn double_close_is_a_no_op() {
         let dir = shim_dir("double-close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let tab = herdr.open_tab("KB-1 TASK-BUILDER ada", "ses_builder");
+        let tab = open_tab(&mut herdr, "KB-1 TASK-BUILDER ada", "ses_builder");
 
         herdr.close_tab(tab);
         herdr.close_tab(tab); // archive_previous_stage closes the same tab twice
@@ -688,8 +866,8 @@ fi
     fn archive_session_closes_matching_labels_only() {
         let dir = shim_dir("archive");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        herdr.open_tab("KB-1 TASK-BUILDER ada", "ses_builder");
-        herdr.open_tab("KB-1 TASK-REVIEWER bo", "ses_reviewer");
+        open_tab(&mut herdr, "KB-1 TASK-BUILDER ada", "ses_builder");
+        open_tab(&mut herdr, "KB-1 TASK-REVIEWER bo", "ses_reviewer");
 
         herdr.archive_session("KB-1 TASK-REVIEWER bo");
 
@@ -724,8 +902,8 @@ fi
         let shim = dir.join("herdr-shim").to_string_lossy().into_owned();
 
         let mut instance_a = RealHerdr::new(shim.clone());
-        instance_a.open_tab("KB-1 KanByte agent", "ses_own");
-        instance_a.open_tab("KB-1 TASK-BUILDER ada", "ses_builder");
+        open_tab(&mut instance_a, "KB-1 KanByte agent", "ses_own");
+        open_tab(&mut instance_a, "KB-1 TASK-BUILDER ada", "ses_builder");
 
         // A fresh instance (instance B's registry is empty) archives one of
         // the sessions A opened.
@@ -754,10 +932,169 @@ fi
         // A missing binary: every call degrades — no panic, no error path.
         let mut herdr = RealHerdr::new("/nonexistent/herdr-shim-kanbyte-test");
 
-        let tab = herdr.open_tab("KB-1 KanByte agent", "ses_own");
+        // The workspace leg degrades too: list + create both fail, the
+        // synthetic handle stands, and the tab opens in the default workspace.
+        let workspace = herdr.ensure_workspace("KB-1");
+        let tab = open_tab(&mut herdr, "KB-1 KanByte agent", "ses_own");
         assert_eq!(tab.as_u64(), 1, "a synthetic handle keeps the contract");
         herdr.close_tab(tab);
         herdr.archive_session("KB-1 KanByte agent");
+        let _ = workspace;
+    }
+
+    #[test]
+    fn ensure_workspace_creates_on_label_miss_with_exact_argv() {
+        // The create-on-miss rung: the list finds nothing, the create runs
+        // with the exact documented argv, and the reply's workspace id
+        // registers under a stable handle.
+        let dir = shim_dir("ws-create-on-miss");
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let first = herdr.ensure_workspace("KB-7");
+        assert_eq!(
+            calls(&dir),
+            ["workspace list", "workspace create --label KB-7 --no-focus",],
+            "resolve by label first, create on the miss"
+        );
+
+        // Idempotent per ticket: the instance cache answers the second
+        // ensure — no new herdr calls, the same stable handle.
+        let second = herdr.ensure_workspace("KB-7");
+        assert_eq!(first, second);
+        assert_eq!(calls(&dir).len(), 2, "the cache hit issues no herdr call");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ensure_workspace_reuses_a_label_match_without_creating() {
+        // The reuse-on-hit rung: herdr already holds a workspace labeled with
+        // the reference — the list match returns it, NO create call runs, and
+        // the tab opens inside it.
+        let dir = shim_dir("ws-reuse-on-hit");
+        std::fs::write(dir.join("workspaces"), "w9|KB-7\n").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let workspace = herdr.ensure_workspace("KB-7");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-7 KanByte agent", "ses_own");
+
+        let logged = calls(&dir);
+        assert_eq!(
+            logged,
+            [
+                "workspace list",
+                "tab create --workspace w9 --label KB-7 KanByte agent --no-focus",
+                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_own",
+            ],
+            "the label match resolves the workspace; the tab lands inside it"
+        );
+        assert!(!logged.iter().any(|call| call.starts_with("workspace create")));
+        // A distinct ticket gets its own workspace (create-on-miss again).
+        let other = herdr.ensure_workspace("KB-8");
+        assert_ne!(other, workspace);
+        assert!(
+            calls(&dir).contains(&"workspace create --label KB-8 --no-focus".to_string()),
+            "the other ticket creates its own workspace"
+        );
+        herdr.close_tab(tab);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_fresh_instance_re_resolves_the_workspace_by_label() {
+        // Restart survival with NO kanbyte-side state (D5): instance B knows
+        // nothing of A's cache — the label lookup finds the workspace herdr
+        // already holds, and NO second create runs.
+        let dir = shim_dir("ws-fresh-instance");
+        let shim = dir.join("herdr-shim").to_string_lossy().into_owned();
+
+        let mut instance_a = RealHerdr::new(shim.clone());
+        instance_a.ensure_workspace("KB-7");
+
+        let mut instance_b = RealHerdr::new(shim);
+        let workspace = instance_b.ensure_workspace("KB-7");
+        instance_b.open_tab_in_workspace(workspace, "KB-7 TASK-BUILDER ada", "ses_builder");
+
+        let logged = calls(&dir);
+        assert_eq!(
+            logged
+                .iter()
+                .filter(|call| call.starts_with("workspace create"))
+                .count(),
+            1,
+            "exactly one create — the second instance resolves by label"
+        );
+        assert!(
+            logged.contains(&"tab create --workspace w1 --label KB-7 TASK-BUILDER ada --no-focus".to_string()),
+            "the fresh instance's tab lands in the workspace herdr already holds: {logged:?}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn workspace_create_failure_falls_back_to_the_default_workspace() {
+        // The degradation ladder's last rung: list fails → create is tried →
+        // create fails → the tab opens WITHOUT `--workspace` (herdr's default
+        // workspace) and the SPAWN IS NOT FAILED — the tab handle stands and
+        // stays closable like any registered tab.
+        let dir = shim_dir("ws-create-failure");
+        std::fs::write(dir.join("workspace_list_fail"), "").unwrap();
+        std::fs::write(dir.join("workspace_create_fail"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let workspace = herdr.ensure_workspace("KB-1");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
+
+        assert_eq!(tab.as_u64(), 1, "the tab handle stands — the spawn did not fail");
+        let logged = calls(&dir);
+        assert_eq!(
+            logged.first().map(String::as_str),
+            Some("workspace list"),
+            "the list is tried first even when it will fail"
+        );
+        assert!(
+            logged.contains(&"workspace create --label KB-1 --no-focus".to_string()),
+            "the ladder's first rung: a failed list falls through to create: {logged:?}"
+        );
+        assert!(
+            logged.contains(&"tab create --label KB-1 KanByte agent --no-focus".to_string()),
+            "the fallback tab create carries NO --workspace: {logged:?}"
+        );
+        // The tab is registered like any other — closable.
+        herdr.close_tab(tab);
+        assert!(calls(&dir).contains(&"tab close w7:t1".to_string()));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_workspace_create_root_tab_coexists_and_is_never_closed() {
+        // Herdr's workspace create auto-adds a root tab (`wN:t1`) — kanbyte
+        // leaves it alone (D4 territory: kanbyte closes only ITS session
+        // tabs, never the workspace and never herdr's own tab).
+        let dir = shim_dir("ws-root-tab");
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let workspace = herdr.ensure_workspace("KB-1");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
+        assert!(
+            std::fs::read_to_string(dir.join("tabs"))
+                .unwrap()
+                .contains("w1:t1|root"),
+            "herdr's root tab exists alongside"
+        );
+
+        // KanByte's lifecycle touches only its own tab: close + archive.
+        herdr.close_tab(tab);
+        herdr.archive_session("KB-1 KanByte agent");
+
+        let remaining = std::fs::read_to_string(dir.join("tabs")).unwrap();
+        assert!(remaining.contains("w1:t1|root"), "the root tab survives");
+        assert!(!remaining.contains("KB-1 KanByte agent"), "the session tab closed");
+        // The workspace itself is never closed by kanbyte (D4).
+        assert!(
+            !calls(&dir).iter().any(|call| call.starts_with("workspace close")),
+            "kanbyte never closes a workspace"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

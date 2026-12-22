@@ -11,8 +11,8 @@ use laravel::Application;
 use app::application::agent_integration::{AgentIntegrationService, RosterSpawn};
 use app::application::event_log::EventLogService;
 use app::domain::{
-    Actor, EdgeKind, EventKind, Herdr, HerdrTabId, RosterKey, SessionDriver, SessionDriverError, SessionId,
-    SubAgentRole, ThinkingFallback, ThinkingLevel,
+    Actor, EdgeKind, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, SessionDriver, SessionDriverError,
+    SessionId, SubAgentRole, ThinkingFallback, ThinkingLevel,
 };
 use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
@@ -141,13 +141,36 @@ impl SessionDriver for FailingArchiveDriver {
 struct RecordingHerdr {
     opened: Vec<String>,
     opened_ids: Vec<String>,
+    opened_in: Vec<HerdrWorkspaceId>,
+    ensured: Vec<String>,
+    workspaces: Vec<(String, HerdrWorkspaceId)>,
     closed: Vec<HerdrTabId>,
     archived: Vec<String>,
     next_tab_id: u64,
+    next_workspace_id: u64,
 }
 
 impl Herdr for RecordingHerdr {
-    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
+    fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId {
+        self.ensured.push(ticket_ref.to_string());
+        // One workspace per reference: a repeat ensure reuses the handle
+        // (idempotency, add-herdr-ticket-workspaces D1).
+        if let Some((_, workspace)) = self.workspaces.iter().find(|(seen, _)| seen == ticket_ref) {
+            return *workspace;
+        }
+        let workspace = HerdrWorkspaceId::new(self.next_workspace_id);
+        self.next_workspace_id += 1;
+        self.workspaces.push((ticket_ref.to_string(), workspace));
+        workspace
+    }
+
+    fn open_tab_in_workspace(
+        &mut self,
+        workspace: HerdrWorkspaceId,
+        session_name: &str,
+        session_id: &str,
+    ) -> HerdrTabId {
+        self.opened_in.push(workspace);
         self.opened.push(session_name.to_string());
         self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);
