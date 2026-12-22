@@ -12,7 +12,7 @@
 
 ## 3. Tests
 
-- [ ] 3.1 Update session-name assertions across the suite (unit/feature/herdr shim/e2e — the old names are test fixtures today): roster names ("KB-7 Tasks TASK-BUILDER" shape), owning names ("KB-7 Brief KANBYTE" shape), herdr slug expectations (truncated forms); full `cargo test` green
+- [ ] 3.1 Update session-name assertions across the suite (unit/feature/herdr shim/e2e — the old names are test fixtures today): roster names ("KB-7 Tasks TASK-BUILDER" shape), owning names ("KB-7 Brief KANBYTE" shape), herdr slug expectations (truncated forms); full `cargo test` green. REVIEWER NOTE: do an EXPLICIT grep sweep of the whole suite for old-format fixtures ("TASK-BUILDER ivy"-style three-element names, "<ref> <title>" owning names, herdr slug expectations) — cargo test green is the backstop, but the grep catches e2e/shim fixtures that compile-clean yet assert old strings
 
 ## 4. Docs + gates (the owner's vocabulary ask)
 

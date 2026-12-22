@@ -23,7 +23,7 @@
 
 ## 5. Docs + gates
 
-- [ ] 5.1 `docs/AGENT_API.md`: brief-creation + Done-closure behavioral notes (lifetime agent; full chain cleanup at Done); `GLOSSARY.md` ADD-ONLY (lifetime ticket agent; chain-close cleanup — existing entries untouched)
+- [ ] 5.1 `docs/AGENT_API.md`: brief-creation + Done-closure behavioral notes (lifetime agent; full chain cleanup at Done); `GLOSSARY.md` ADD-ONLY (lifetime ticket agent; chain-close cleanup — existing entries untouched). REVIEWER CROSS-CHANGE NOTE: the new "chain-close cleanup" glossary entry must carry a SUPERSESSION NOTE for the "Ticket workspace" entry's Done claim ("KanByte NEVER closes a workspace — including at Done") — the same add-only supersession shape add-session-naming uses for "Naming convention" (this change supersedes that Done claim, scoped to Done)
 - [ ] 5.2 Confirm no API delta: parity matrix + E-gate coverage untouched (no route delta); flow diagram untouched (code aligns TO it); `openspec validate --all --strict` green
 
 ## 6. Close-out
