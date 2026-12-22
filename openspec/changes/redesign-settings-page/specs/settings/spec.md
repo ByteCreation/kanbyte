@@ -20,9 +20,18 @@ The settings page SHALL render as a master-detail shell: a vertical section navi
 - **WHEN** the registry gains a group
 - **THEN** the nav shows it and its pane renders its items, with no shell change
 
-### Requirement: Section panes with helper text and draft-then-save editing
+### Requirement: Section panes with helper text
 
-Each pane SHALL show the group label as its heading, the group's description as helper text when present, and its items as editable drafts (input or select per the item's type) with their source badge, validation, and take-effect. The pane footer SHALL offer Cancel (discards all drafts) and Save (for each draft differing from its resolved value, one `PUT /api/settings/{key}` — one `config_changed` event per changed key). Secret items SHALL stay locked valueless with an "edit via environment" note. Per-row Clear override SHALL remain available while a db override exists.
+Each pane SHALL show the group label as its heading and the group's description as helper text when present, and its items with their source badge, validation, and take-effect. Secret items SHALL stay locked valueless with an "edit via environment" note.
+
+#### Scenario: Pane rendering
+
+- **WHEN** a section with a description and a secret item renders
+- **THEN** the heading + helper line show, items carry their metadata, and the secret item shows no value
+
+### Requirement: Draft-then-save editing
+
+Pane fields SHALL render as editable drafts (input or select per the item's type). The pane footer SHALL offer Cancel (discards all drafts, no requests) and Save (for each draft differing from its resolved value, one `PUT /api/settings/{key}` — one `config_changed` event per changed key; successful saves stand on partial failure). Per-row Clear override SHALL remain available while a db override exists.
 
 #### Scenario: Saving a section
 
