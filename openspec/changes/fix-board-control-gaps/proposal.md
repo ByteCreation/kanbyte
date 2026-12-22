@@ -1,0 +1,25 @@
+# Proposal
+
+## Why
+
+A full button/control functional review (every rendered control vs its spec requirement, docs, and end-to-end wiring) found three user-reported items plus two audit gaps:
+
+1. **Review control placement (user-reported)**: the Review control renders as underlined LINK TEXT under the card summary (`data-slot="review-link"`, TicketCard.tsx) — a holdover from board-ui R2's "Review link under the summary". The stage controls already moved to share the footer row with the red X (commit `4b9d1d2`); the Review control should get the same treatment: a BUTTON on the footer control row.
+2. **The missing edit control (user-reported)**: the specs intend TWO edit surfaces. (a) The todo edit control — the pencil on IN-PROGRESS rows opening the pause/message popup (board-ui R6) — EXISTS and renders. (b) The todo DESCRIPTION edit (`PATCH /api/todos/{todo_id}`, add-todo-creation "Todo description edit", `todo_description_updated` event) exists as an API but is documented agent-API-only with NO human control — a human cannot record a blocker/refinement on a todo from the board. That is the missing edit button.
+3. **Review-prompt connection (user-reported)**: AUDIT VERDICT — CONNECTED, not a stub. `POST /api/tickets/{ref}/review-prompt` → `tickets::review_prompt` (records `message_injected`) → `delivery::deliver_to_owning_agent` → owning-run targeting (Active + session id) → `OpenCodeAdapter::send_prompt` → `POST /api/session/{id}/prompt` (documented OpenAPI), fail-soft per delivery.rs. Brief/Spec cards (no owning run yet) stay event-only — documented targeting rule. NO wiring gap; no change needed.
+4. **Artifact-row expand chevron (audit)**: `overall.drawio` (pinned source of truth) draws expand triangles on artifact rows; the cards do NOT render them and board-ui R2's anatomy text never enumerated them. The earlier non-blocking parity note ("pure client rendering of todo data covered by the todos endpoints") assumed they render — they don't. Wireframe-vs-implementation gap.
+5. **Ticket content edit (audit, pushback — kept agent-only)**: `PATCH /api/tickets/{ref}` is documented agent-API-only (ticket-lifecycle R1 content maintenance; tags stay agent-generated). A human ticket-edit form is a larger scope that conflicts with agent-owned content; NOT added here — follow-up if the owner wants it.
+
+## What Changes
+
+- **Review control → footer-row button**: the Review control becomes a button on the card's footer control row (same row as the stage controls + red X), using the standard `ActionButton`/`PromptDialog` trigger styling. It renders on every card that renders a footer — i.e. all non-Done cards. **Done cards render NO Review control**: R7's footer prohibition applies, and the endpoint refuses Done with 409 anyway — a control that can only fail is a dead end. This supersedes the "Review link under the summary / on EVERY card incl. Done" reading; the API's 409 refusal stays as defense.
+- **Todo description edit control**: the in-progress todo's popup gains a third option — "Edit description…" — posting to the EXISTING `PATCH /api/todos/{todo_id}` (no new endpoint, no new scope) and surfacing the existing `todo_description_updated` event. The parity-matrix row flips from agent-API-only to dual. Record-only/future/complete rows stay display-only (R3); paused rows keep the pause-icon-as-resume behavior (R6 — one press resumes, no popup).
+- **Artifact-row expand chevron**: artifact rows render the wireframe's expand chevron as PURE CLIENT-SIDE rendering of todo data already in the card payload (expanded view: full todo id, status, assigned agent, full description). No endpoint, no event, no parity row (the standing note's rationale now holds because the chevron actually renders).
+- **Docs updated in the same change** (parity discipline): parity-matrix rows (Review row placement; `PATCH /api/todos/{todo_id}` agent-only → dual), click-through-checklist rows 6/21/22/26 + a description-edit row, `AGENT_API.md` note for the now-dual endpoint, GLOSSARY add-only entries. E-gate coverage test stays green (no new routes; the Review row keeps its R4 mapping).
+
+Out of scope: ticket content editing from the board (pushback above); review-prompt delivery changes (verified connected); the todo pencil's in-progress-only visibility (R6 as specified); tag pills as click-to-filter (R1 scopes filtering to the header control); SSE/settings/theme controls (audited, conformant).
+
+## Impact
+
+- Affected specs: `board-ui` (ADDED requirements only — base specs unpromoted; the new requirements restate placement/anatomy details that supersede the foundation delta's text). Stacked on `add-kanbyte-foundation`, `add-todo-creation`.
+- Affected code (implementation phase): `resources/js/components/board/TicketCard.tsx` (Review move + Done suppression + chevron), `TodoRow.tsx` (description-edit option), e2e specs (`controls.spec.ts` review slot → footer; `done-and-stall.spec.ts` Done-review-refusal subtest → no-control assertion; `todos.spec.ts` description-edit leg), docs. NO new endpoints, scopes, or events. kanbyte contains NO LLM logic; additive commits only.
