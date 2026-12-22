@@ -8,17 +8,22 @@ Proves the application works end to end: a full-flow e2e suite walks Brief → D
 
 ### Requirement: Full-flow coverage
 
-KanByte SHALL provide a full-flow e2e suite walking Brief → Spec → Tasks → execute → Review → Test → Done through the parity API with live-spawn mechanics on, covering the ticket lifecycle (pending → green-lit → in-progress → closed → done), the full todo status vocabulary (including paused/resumed and record-only findings), the gate and auto-advance precondition refusals, the per-stage roster lifecycle, session naming, the rework branch, and chain close at Done — every Flow.drawio phase.
+KanByte SHALL provide a full-flow e2e suite walking Brief → Spec → Tasks → execute → Review → Test → Done through the parity API with live-spawn mechanics on, covering the ticket lifecycle (pending through done), the full todo status vocabulary (including paused/resumed and record-only findings), the gate and precondition refusals, the per-stage roster lifecycle, session naming, both rework branches (review and test-failure), and chain close at Done — every Flow.drawio phase.
 
 #### Scenario: The happy-path walk
 
 - **WHEN** the suite runs from a fresh database
 - **THEN** the chain Brief → Spec → Tasks → execute → Review → Test → Done completes through the parity endpoints, every predecessor ticket closes when its successor is generated, and the Done ticket is born terminal
 
-#### Scenario: The rework branch
+#### Scenario: The review rework branch
 
 - **WHEN** the review outcome is `rework` with record-only findings
 - **THEN** a rework Tasks ticket generates with the findings lineage-linked, the cycle executes back through review, and the graph stays cycle-safe
+
+#### Scenario: The test-failure branch
+
+- **WHEN** the Test#1 set contains a failing test
+- **THEN** a rework Tasks ticket generates carrying the failed-test findings (record-only), the fix executes back through review to a second Test ticket, and the all-passing Test#2 advances to the born-terminal Done
 
 ### Requirement: Generated-code isolation
 
@@ -57,14 +62,47 @@ The suite SHALL clean up after every run by default (trap: workspace removal, pr
 - **WHEN** the suite runs twice back to back
 - **THEN** both runs pass from zero state (fresh database, fresh workspace, references restarted) and the stray count is zero
 
+### Requirement: Settings coverage
+
+KanByte SHALL verify every registry setting through both the settings page and its parity API endpoint: each of the 11 keys SHALL be enterable (a valid value saves with the db source, an invalid value refuses naming the key's rule, clearing falls back), the secret SHALL stay locked (valueless, writes refused), and behavior-driving settings' effects SHALL be observed (spawn gating, endpoint connection, pin chain, connection header). No setting SHALL be stored-but-inert.
+
+#### Scenario: A setting entered through the page
+
+- **WHEN** a user enters a value through the settings page's Save
+- **THEN** one PUT fires through the parity endpoint, the row's source badge flips to db, and the value resolves
+
+#### Scenario: A behavior-driving setting works as intended
+
+- **WHEN** a behavior-driving setting is set (endpoint URL, model pin, spawn gate)
+- **THEN** its effect is observed — the app connects to the configured endpoint, the pin chain resolves the model, the spawn gates — never stored-but-inert
+
+#### Scenario: The secret stays locked
+
+- **WHEN** a write is attempted on the secret key
+- **THEN** it refuses (404) and the value is never served
+
+### Requirement: WebUI parity
+
+The WebUI SHALL be tested against the app as served, and the parity invariant SHALL hold end to end: every board-UI control SHALL map to an agent-operable parity endpoint (the E-gate coverage check, no drift), and the UI path and the API path SHALL produce identical state and event-log shape with only the actor differing (the dual-path contract). The suite SHALL run the WebUI specs, the E-gate coverage check, and the contract pilots as one leg.
+
+#### Scenario: Every control has a door
+
+- **WHEN** the E-gate coverage check runs
+- **THEN** every route maps to a parity-matrix row and every board-ui control family is mapped — no phantom endpoint, no drift
+
+#### Scenario: The two doors agree
+
+- **WHEN** the same action is driven via the WebUI and via the API
+- **THEN** the resulting state and event-log shape are identical and only the actor differs
+
 ### Requirement: Agent-runnable entry point
 
-The suite SHALL run from a single documented command that boots the app, drives the flow, asserts every phase, and cleans up — env-driven ports and paths, per-phase PASS/FAIL output, and an evidence directory. An agent SHALL be able to execute it end to end without further instruction.
+The suite SHALL run from a single documented command that boots the app, runs all three legs (API full-flow, settings, WebUI + parity), asserts every phase, and cleans up — env-driven ports and paths, per-leg PASS/FAIL output, and an evidence directory. An agent SHALL be able to execute it end to end without further instruction.
 
 #### Scenario: One command, one verdict
 
 - **WHEN** an agent runs the suite's entry command
-- **THEN** the app boots on fresh state, every phase prints a verdict, the evidence bundle is written, and the exit code reflects the whole run
+- **THEN** the app boots on fresh state, all three legs run, every phase prints a verdict, the evidence bundle is written, and the exit code reflects the whole run
 
 ### Requirement: Live-agent leg (optional)
 
