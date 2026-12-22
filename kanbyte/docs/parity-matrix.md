@@ -60,16 +60,19 @@ matrix in the same change as every API change — together with
 | Settings affordance + settings page (board-ui add-settings-page; master-detail shell + draft-then-save — redesign-settings-page: section nav from the registry groups, pane drafts saved one PUT per changed field) | `GET /api/settings` (settings:read) + `PUT /api/settings/{key}` + `DELETE /api/settings/{key}` (settings:write) | any (404 unknown/secret key; 422 invalid value; 403 insufficient scope — no state change) | db override upserted / cleared; resolution db → env → built-in default (add-settings-page D1) | `config_changed` (ticketless; `{key, old_value, new_value, old_source, new_source}`; D9) | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_settings::the_settings_endpoint_lists_every_registry_item_resolved`, `api_settings::a_put_stores_the_override_and_audits_it`, `api_settings::a_delete_clears_the_override_and_restores_the_env_tier`, `contract::the_settings_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/settings.spec.ts::settings: the UI and API paths differ only in actor (api-parity R2)` |
 | Theme toggle (board header; add-theme-toggle, migrated to the settings store by add-settings-page D3) | `PUT /api/settings/{key}` + `DELETE /api/settings/{key}` with key `theme` (settings:write) — no dedicated endpoint; the toggle writes the `theme` setting | any (422 values other than light/dark) | theme override set / cleared; unset = follow the OS `prefers-color-scheme`; the head script renders the server-side value pre-paint | `config_changed` | request channel | `api_settings::a_put_stores_the_override_and_audits_it`, `contract::the_settings_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/settings.spec.ts::settings: the UI and API paths differ only in actor (api-parity R2)` |
 | Assign control (board-ui; add-agent-registry) — the footer control row's agent dropdown (the enabled registry agents + "unassigned"); Done cards render NO Assign control | `POST /api/tickets/{reference}/assign-agent` (tickets:write), body `{"agent": <name> \| ""}` — an empty/absent agent unassigns | non-Done ticket (409 Done; 404 unknown ticket / unknown agent name) | `tickets.assigned_agent` set / cleared (no FK — a removed name degrades to the documented fallback, D3); idempotent (an unchanged assignment stands as-is, no second event) | `agent_assigned` — `{agent, previous}` (nulls when unset/unassigned) | request channel (UI ⇒ `human-UI`) | `api_agents::the_assign_agent_endpoint_sets_and_clears_the_assignment`, `api_agents::assign_agent_is_idempotent_without_a_second_event`, `api_agents::assign_agent_refuses_unknown_ticket_unknown_agent_and_done` |
+| Launch menu — Reconnect (board-ui; add-session-recovery) — the rocket on actionable cards' footer control row (Done cards render none, R7) opens the session-management menu: the ticket's runs (owning first) with status/session name/tab presence; per-run Reconnect | `POST /api/tickets/{reference}/reconnect-session` (tickets:write), body `{"run_id": <id> \| absent}` — absent defaults to the ticket's OWNING run | actionable ticket with a run carrying an AVAILABLE session (409 Done; 422 inactive; 404 unknown ticket/run or a foreign run; 409 sessionless run / UNAVAILABLE session — the menu then offers restart) | the run's herdr tab (re)opens in the ticket's workspace + attaches to the run; NO new session, NO prompt; idempotent on an already-bound run (no duplicate tab, no duplicate event) | `session_recovered` — `{action: "reconnected", run_id, session_id}` | request channel (UI ⇒ `human-UI`) | `api_session_recovery::reconnect_rebinds_an_available_session_and_logs_the_event`, `contract::the_reconnect_session_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/session-recovery.spec.ts` |
+| Launch menu — Start-new-session (board-ui; add-session-recovery) — the menu's per-run restart + the model choice (the registry's pins + the global default — the pin chain's sources); the endpoint displays READ-ONLY (D7 — single global `opencode_api_url`; no per-session endpoint choice) | `POST /api/tickets/{reference}/restart-session` (tickets:write), body `{"run_id": <id> \| absent, "model": <providerID/modelID> \| absent}` — absent model ⇒ the pin chain (assigned agent → default assigned → global → server default) | actionable ticket with a run (409 Done; 422 inactive / malformed model; 404 unknown ticket/run or a foreign run) | a fresh session re-paired as a NEW run record carrying the ticket history (the supervisor's regeneration pattern) + its herdr tab (fail-soft); the old run record STAYS; the restarted run REUSES the session name (D8) | `session_recovered` — `{action: "restarted", run_id, session_id, model?}` | request channel | `api_session_recovery::restart_re_pairs_a_fresh_session_as_a_new_run_carrying_the_history`, `contract::the_restart_session_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/session-recovery.spec.ts` |
 | Card avatar (gap G4 closure; board-ui) — the card-level assigned avatar renders the assigned agent's registry icon | derived display state — NO dedicated endpoint: the ticket resource (`GET /api/tickets/{reference}`, board) carries `assigned_agent`; the registry map (`GET /api/agents`) supplies the icon by name | any | none (read-only rendering; unknown/missing names keep the documented initials fallback) | none | n/a (read) | `api_agents::the_registry_endpoint_lists_every_entry` |
 | Settings — Agents group (add-agent-registry) — registry rows + inline add/edit/disable (thin-client pattern: reload after writes); the `agent.default_assigned` key picks the default assigned agent (validated against the ENABLED pool on save — a non-pool name refuses 422) | `GET /api/agents` (agents:read) + `POST /api/agents` (agents:write) + `PATCH /api/agents/{name}` (agents:write) + `DELETE /api/agents/{name}` (agents:write); the default via `PUT` / `DELETE /api/settings/{key}` with key `agent.default_assigned` (settings:write) | any (404 unknown agent; 422 duplicate name / invalid field shape / non-pool default; 403 insufficient scope — no state change) | the registry row created / merged / removed; the settings override upserted / cleared | `agent_registry_changed` (ticketless; `{action, name, fields}` — the changed fields only on update; D2) + `config_changed` for the settings key | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_agents::a_post_registers_an_agent_and_audits_it`, `api_agents::a_patch_merges_and_audits_the_changed_fields`, `api_agents::a_delete_removes_and_audits_and_an_unknown_404s_without_an_event`, `api_agents::invalid_fields_refuse_with_422` |
 
-22 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
+24 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
 endpoint (`POST /api/tickets/{reference}/update-prompt`) landed in the
 adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record);
 the settings + theme rows landed with add-settings-page (the theme toggle was
 client-only localStorage before — D3 migrated it to the settings store, so it
 gained a parity mapping); the Assign control, the G4-closure card avatar, and
-the settings Agents group landed with add-agent-registry.
+the settings Agents group landed with add-agent-registry; the launch-menu
+rows (Reconnect + Start-new-session) landed with add-session-recovery.
 
 ## Reverse coverage
 
@@ -100,6 +103,8 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `POST /api/tickets/{reference}/test-outcome` | pipeline:trigger | agent-API-only — the Test-stage decision (pipeline-orchestration R3) |
 | `POST /api/tickets/{reference}/execution-complete` | pipeline:trigger | agent-API-only — the auto-advance driver report (pipeline-orchestration R4) |
 | `POST /api/tickets/{reference}/assign-agent` | tickets:write | the board's Assign control (board-ui; add-agent-registry) — sets/clears the ticket's assigned agent; Done cards render no control (409) |
+| `POST /api/tickets/{reference}/reconnect-session` | tickets:write | the launch menu's Reconnect (board-ui; add-session-recovery) — restores the binding of a still-available session; Done cards render no launch control (409 stays API defense) |
+| `POST /api/tickets/{reference}/restart-session` | tickets:write | the launch menu's Start-new-session (board-ui; add-session-recovery) — re-pairs a fresh session as a new run record; Done cards render no launch control (409 stays API defense) |
 | `GET /api/tickets/{reference}/artifact` | tickets:read | card anatomy artifact rows (board-ui R2) + agent reads (dual) |
 | `GET /api/tickets/{reference}/artifact/versions` | tickets:read | artifact version log (artifacts-and-todos R1) + agent reads (dual) |
 | `GET /api/prompts` | prompts:read | agent-API-only — the stage-prompt resource (agent-integration R5) |
@@ -167,6 +172,12 @@ The harness owns the normalization rules (the CONTRACT):
 4. **The assertion**: identical frame sequences AND side A recorded exactly
    `human-UI` on every event while side B recorded exactly its agent channel
    — ONLY the actor differs (api-parity R2).
+5. **Run ids normalized** (the recovery pilots): a JSON event detail's
+   `run_id` → `<RUN>` — two equivalent chains also mint different run ordinals
+   (the DB sequence), the same per-chain reason as references. JSON-key
+   scoped: bare numbers elsewhere in a detail are untouched. The G4 Playwright
+   parity pilots carry no run ordinal, so their leg reimplements rules 1–4
+   (the recovery e2e leg is a click-through, not a dual-path pilot).
 
 **G4 reuse**: the Playwright leg cannot import the Rust module, so it
 reimplements rules 1–4 in the e2e suite against the SAME parity endpoints
@@ -236,14 +247,15 @@ is additive).
 
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 43 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 45 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 44
-- Forward matrix: 22 rows — every control mapped to ≥1 endpoint (the Update
+- Verified route count: 46
+- Forward matrix: 24 rows — every control mapped to ≥1 endpoint (the Update
   control's dedicated endpoint landed in the adjudicated E2-FLAG-1
   follow-up; the settings + theme rows landed with add-settings-page; the
   Assign control, the G4-closure card avatar, and the settings Agents group
-  landed with add-agent-registry).
+  landed with add-agent-registry; the launch-menu rows landed with
+  add-session-recovery).
   Control families mapped: board-ui R1 (board view), R2 (card anatomy +
   History dropdown), R3 (Create Spec, Create Tasks, Go, Update, Brief action,
   Red X delete), R4 (Review button), R5 (Green Light), R6 (todo
@@ -251,9 +263,11 @@ is additive).
   live updates), the settings affordance + settings page, the theme
   toggle (add-settings-page / add-theme-toggle D3), the Assign control +
   card avatar + settings Agents group (add-agent-registry).
-- Reverse coverage: all 44 endpoints mapped to a trigger (14 agent-API-only,
+- Reverse coverage: all 46 endpoints mapped to a trigger (14 agent-API-only,
   listed above; 1 framework route). The five add-agent-registry endpoints are
   all DUAL (the settings Agents group + the board Assign control write through
-  the same doors agents do — decision 9).
+  the same doors agents do — decision 9); the two add-session-recovery
+  endpoints are DUAL too (the launch menu's Reconnect / Start-new-session and
+  the agent API's recovery calls).
 - Automated check: `cargo test --test parity_matrix_coverage` (five tests:
   routes documented, no phantoms, controls mapped, reverse triggers, tally).

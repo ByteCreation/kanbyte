@@ -151,6 +151,29 @@ pub fn run_json(run: &AgentRunView) -> Value {
     })
 }
 
+/// One agent run's BOARD summary (add-session-recovery D6): the launch menu's
+/// per-run line — id, session name, status, and the herdr tab presence. The
+/// board page's per-card run summaries carry this shape (single fetch, no
+/// N+1 — the registry-icon-map pattern); session availability is NOT here: it
+/// is checked server-side at action time (reconnect 409 → the menu offers
+/// restart), so the payload stays a pure DB read.
+pub fn run_summary_json(run: &AgentRunView) -> Value {
+    json!({
+        "db_id": run.db_id,
+        "role": run.role.map(SubAgentRole::display_name),
+        "session_name": run.session_name,
+        "status": run_status_str(run.status),
+        "has_tab": run.herdr_tab.is_some(),
+        // The reconnect candidate signal the launch menu renders (D6): the
+        // run carries an OpenCode session on record. LIVE availability is
+        // deliberately NOT here — the reconnect endpoint probes it at action
+        // time (409 → the menu offers restart), keeping the payload a pure
+        // DB read (no N+1 server-side HTTP).
+        "has_session": run.opencode_session_id.is_some(),
+        "owning": run.role.is_none(),
+    })
+}
+
 /// One artifact version (artifacts-and-todos R1: immutable, append-only).
 pub fn artifact_version_json(version: &ArtifactVersion) -> Value {
     json!({

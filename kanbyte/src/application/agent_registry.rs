@@ -285,7 +285,12 @@ fn validate_role(role: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-fn validate_model(model: &str) -> laravel::Result<()> {
+/// The registry's model-pin rule — `providerID/modelID` shape (422 otherwise).
+/// The ONE pin rule: registry writes validate through it (add-agent-registry
+/// D2) and the session-restart endpoint validates its body's model choice
+/// through the same function (add-session-recovery D2 — the pin chain's model
+/// shape is the registry's, not a second vocabulary).
+pub fn validate_model(model: &str) -> laravel::Result<()> {
     let trimmed = model.trim();
     if trimmed.is_empty() || !trimmed.contains('/') {
         return Err(laravel::abort_with(

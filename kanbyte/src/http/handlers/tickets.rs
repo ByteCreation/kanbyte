@@ -13,10 +13,15 @@ use laravel::http::Created;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::application::agent_registry;
 use crate::application::live_spawn::LiveSpawnService;
+use crate::application::session_recovery::SessionRecoveryService;
+use crate::application::settings::SettingsService;
 use crate::application::tickets::TicketService;
-use crate::http::handlers::serializers::ticket_json;
+use crate::http::handlers::serializers::{run_summary_json, ticket_json};
 use crate::http::middleware::authenticated_actor;
+use crate::infra::herdr::RealHerdr;
+use crate::infra::opencode::OpenCodeAdapter;
 use crate::infra::sqlite::tickets::TicketContentUpdate;
 
 /// Ticket creation input (ticket-lifecycle R1). The unique reference is
@@ -69,6 +74,28 @@ pub struct UpdatePrompt {
 #[validate(anyone)]
 pub struct AssignAgent {
     pub agent: Option<String>,
+}
+
+/// Session-recovery input (add-session-recovery D2): the optional `run_id`
+/// targets one run of the ticket; absent defaults to the ticket's OWNING run
+/// (role `None` — the acceptance pairing record). Both recovery endpoints
+/// share the shape.
+#[laravel::input]
+#[validate(anyone)]
+pub struct RecoverSession {
+    pub run_id: Option<i64>,
+}
+
+/// Restart-session input (add-session-recovery D2/D4): the optional `model`
+/// choice — a `providerID/modelID` pin (the registry's rule, validated at the
+/// HTTP boundary: 422 on a malformed shape). Absent, the pin chain resolves
+/// (assigned agent's pin → default assigned agent's pin → global → server
+/// default).
+#[laravel::input]
+#[validate(anyone)]
+pub struct RestartSession {
+    pub run_id: Option<i64>,
+    pub model: Option<String>,
 }
 
 /// `GET /api/tickets` — every ticket (inactive included; the board filters).
@@ -190,4 +217,73 @@ pub async fn assign_agent(
         .assign_agent(&reference, input.agent, actor)
         .await?;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `POST /api/tickets/{reference}/reconnect-session` — the launch menu's
+/// Reconnect parity endpoint (add-session-recovery D2/D3): restores the
+/// binding of the run's still-available OpenCode session — its herdr tab
+/// (re)opens in the ticket's workspace and attaches to the run; NO new prompt,
+/// NO new session. Body `{run_id?}` (absent ⇒ the ticket's owning run).
+/// 404 unknown ticket/run or a run that belongs to another ticket; 409 Done
+/// (terminal), inactive (422), a run without a session, or an UNAVAILABLE
+/// session (the UI then offers restart); idempotent on an already-bound run
+/// (no duplicate tab, no duplicate event). The `session_recovered` event
+/// (`{action: "reconnected"}`) rides the ticket's History.
+pub async fn reconnect_session(
+    Params(reference): Params<String>,
+    Valid(input): Valid<RecoverSession>,
+) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    // The adapters resolve per use (task 3.3 pattern): the driver's endpoint
+    // from the settings (the model is irrelevant — reconnect creates no
+    // session), the herdr port from its resolved bin.
+    let settings = SettingsService::new();
+    let mut driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, None);
+    let mut herdr = RealHerdr::new(settings.herdr_bin().await?);
+    let run = SessionRecoveryService::new()
+        .reconnect_with(&mut driver, &mut herdr, &reference, input.run_id, actor)
+        .await?;
+    Ok(Json(json!({ "run": run_summary_json(&run) })))
+}
+
+/// `POST /api/tickets/{reference}/restart-session` — the launch menu's
+/// Start-new-session parity endpoint (add-session-recovery D2/D4): a fresh
+/// OpenCode session on the chosen model (body `{model}` — the registry's
+/// `providerID/modelID` rule, 422 on a malformed shape) or the pin chain
+/// (absent), re-paired to the ticket as a NEW run record carrying the ticket
+/// history (the supervisor's regeneration pattern) + its herdr tab. Body
+/// `{run_id?, model?}`. 404 unknown ticket/run or a foreign run; 409 Done
+/// (terminal); 422 inactive or malformed model. Fail-soft on herdr (the
+/// re-pairing stands). The `session_recovered` event (`{action: "restarted"}`,
+/// `model` when chosen) rides the ticket's History; the old run record stays.
+pub async fn restart_session(
+    Params(reference): Params<String>,
+    Valid(input): Valid<RestartSession>,
+) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    // D2 — the malformed-model 422 is input validation at the HTTP boundary
+    // (the service doc pins the split): the registry's pin rule is the ONE
+    // rule. Absent, the pin chain resolves (assigned agent → default assigned
+    // agent → global → server default — add-agent-registry D3).
+    let model = match input.model {
+        Some(model) => {
+            agent_registry::validate_model(&model)?;
+            Some(model)
+        }
+        None => LiveSpawnService::new().resolve_model_pin(&reference).await?,
+    };
+    let settings = SettingsService::new();
+    let mut driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, model.clone());
+    let mut herdr = RealHerdr::new(settings.herdr_bin().await?);
+    let run = SessionRecoveryService::new()
+        .restart_with(
+            &mut driver,
+            &mut herdr,
+            &reference,
+            input.run_id,
+            model.as_deref(),
+            actor,
+        )
+        .await?;
+    Ok(Json(json!({ "run": run_summary_json(&run) })))
 }

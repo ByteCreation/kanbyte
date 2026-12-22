@@ -206,6 +206,7 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
         domain::EventKind::OwningSessionArchived => ("owning_session_archived".to_string(), None),
         domain::EventKind::AgentRegistryChanged => ("agent_registry_changed".to_string(), None),
         domain::EventKind::AgentAssigned => ("agent_assigned".to_string(), None),
+        domain::EventKind::SessionRecovered => ("session_recovered".to_string(), None),
     }
 }
 
@@ -244,6 +245,7 @@ pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain:
         "owning_session_archived" => domain::EventKind::OwningSessionArchived,
         "agent_registry_changed" => domain::EventKind::AgentRegistryChanged,
         "agent_assigned" => domain::EventKind::AgentAssigned,
+        "session_recovered" => domain::EventKind::SessionRecovered,
         _ => return None,
     };
     Some(parsed)
@@ -280,8 +282,8 @@ mod tests {
     /// (`TicketSoftDeleted`/`TicketRestored`, `StageActionRefused`,
     /// `AgentSpawnFailed`, `ConfigChanged`, `OwningSessionArchived`,
     /// `TodoCreated`/`TodoDescriptionUpdated`, `AgentRegistryChanged`,
-    /// `AgentAssigned`). `StageTriggered` covers every stage — the one
-    /// variant that carries data.
+    /// `AgentAssigned`, `SessionRecovered`). `StageTriggered` covers every
+    /// stage — the one variant that carries data.
     fn all_event_kinds() -> Vec<domain::EventKind> {
         let mut kinds = vec![
             domain::EventKind::TicketCreated,
@@ -311,6 +313,7 @@ mod tests {
             domain::EventKind::OwningSessionArchived,
             domain::EventKind::AgentRegistryChanged,
             domain::EventKind::AgentAssigned,
+            domain::EventKind::SessionRecovered,
         ];
         for stage in [
             domain::Stage::Brief,
@@ -370,6 +373,20 @@ mod tests {
         assert_eq!(
             event_kind_from_stored("agent_assigned", None),
             Some(domain::EventKind::AgentAssigned)
+        );
+    }
+
+    #[test]
+    fn the_session_recovery_kind_uses_its_canonical_stored_string() {
+        // add-session-recovery D8: the canonical wire form, mapped in both
+        // directions — the one kind covering both recovery doors.
+        assert_eq!(
+            event_kind_to_stored(&domain::EventKind::SessionRecovered).0,
+            "session_recovered"
+        );
+        assert_eq!(
+            event_kind_from_stored("session_recovered", None),
+            Some(domain::EventKind::SessionRecovered)
         );
     }
 }

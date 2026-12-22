@@ -16,12 +16,34 @@
 #   real services, real endpoints. The nginx-front leg is DEFERRED to H1
 #   (docker is down on this host — adjudicated G4 scope note); the suite runs
 #   against the app AS SERVED BY THE BINARY.
+# - HERMETIC EXTERNAL DEPENDENCY (add-session-recovery): the recovery legs
+#   (reconnect/restart) drive the OpenCode adapter + the herdr port. The
+#   developer's `.env` points OPENCODE_API_URL at the REAL local server and
+#   the herdr bin default is the REAL herdr — the suite must never touch
+#   either (isolation: no real sessions, no real workspaces/tabs, strays 0/0).
+#   So this boot:
+#     - starts a STATELESS rule-based OpenCode shim (e2e/opencode-shim.mjs)
+#       on E2E_SHIM_PORT (default 8897 — clear of dev 8000, container 8080,
+#       the app 8899, the real server 49374) and points OPENCODE_API_URL at
+#       it; a shim already listening is REUSED (the rules are stateless);
+#     - blanks OPENCODE_MODEL (the pin chain falls through to the server
+#       default) and sets a DUMMY OPENCODE_PASSWORD (the adapter fails closed
+#       without one; the shim ignores auth — the real secret stays out of the
+#       test process);
+#     - points HERDR_BIN at a DEAD path (the adapter degrades to synthetic
+#       tab handles, warned — the DB tab records still attach; no real herdr
+#       call, no real workspace/tab).
+#   R4 is preserved: the app under test is still the real binary with real
+#   services — the shim stands in for the EXTERNAL OpenCode server the suite
+#   never drove before (no existing spec reaches it; live spawn is off),
+#   exactly like the Rust suite's shim (tests/session_recovery/support.rs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BIN="${E2E_BIN:-./target/debug/kanbyte}"
 PORT="${E2E_PORT:-8899}"
 DB_FILE="${E2E_DB_FILE:-storage/app/e2e.sqlite}"
+SHIM_PORT="${E2E_SHIM_PORT:-8897}"
 
 if [ ! -x "$BIN" ]; then
     echo "e2e: $BIN not found — build the app binary once with: cargo build" >&2
@@ -37,5 +59,26 @@ rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"
 
 # Migrate before serving (serve does not auto-migrate).
 "$BIN" migrate --force
+
+# The hermetic OpenCode shim (header comment): reuse a shim already listening
+# (a previous run's orphan — the rules are stateless), else boot one and wait
+# for it to listen (the shim self-exits when the app dies — see its header).
+if ! curl -sf -o /dev/null "http://127.0.0.1:${SHIM_PORT}/api/session/probe"; then
+    node e2e/opencode-shim.mjs "$SHIM_PORT" "$PORT" &
+    for _ in $(seq 1 50); do
+        if curl -sf -o /dev/null "http://127.0.0.1:${SHIM_PORT}/api/session/probe"; then
+            break
+        fi
+        sleep 0.2
+    done
+fi
+
+# The process environment WINS over `.env` (the DATABASE_URL pattern above):
+# the app's OpenCode endpoint + herdr bin resolve hermetic for the whole
+# suite (no existing spec drives either — the override is additive to them).
+export OPENCODE_API_URL="http://127.0.0.1:${SHIM_PORT}"
+export OPENCODE_PASSWORD="e2e-shim-password"
+export OPENCODE_MODEL=""
+export HERDR_BIN="/nonexistent/herdr-kanbyte-e2e"
 
 exec "$BIN" serve --port "$PORT"

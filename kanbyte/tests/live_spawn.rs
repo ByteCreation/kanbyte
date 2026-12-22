@@ -55,6 +55,10 @@ impl SessionDriver for RecordingDriver {
         Ok(())
     }
 
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        true
+    }
+
     async fn spawn_sub_agent(
         &mut self,
         parent: &SessionId,
@@ -106,6 +110,10 @@ impl SessionDriver for SelectiveFailDriver {
             self.archived.push(id);
             Ok(())
         }
+    }
+
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        true
     }
 
     async fn spawn_sub_agent(

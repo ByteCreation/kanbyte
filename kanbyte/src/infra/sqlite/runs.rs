@@ -181,6 +181,15 @@ impl AgentRunRepository {
         Ok(rows.iter().map(from_model).collect())
     }
 
+    /// Every run in spawn order — the board page's ONE fetch of run summaries
+    /// (add-session-recovery D6: the per-card launch menu's run list rides a
+    /// single list prop, the registry-icon-map pattern — no per-card query).
+    /// Additive.
+    pub async fn all(&self) -> laravel::Result<Vec<AgentRunView>> {
+        let rows = AgentRunModel::query().order_by(AgentRunModel::id).get().await?;
+        Ok(rows.iter().map(from_model).collect())
+    }
+
     pub async fn set_status(&self, db_id: i64, status: domain::RunStatus) -> laravel::Result<AgentRunView> {
         let mut row = AgentRunModel::find_or_fail(db_id).await?;
         update!(row {

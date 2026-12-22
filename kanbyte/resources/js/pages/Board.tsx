@@ -13,6 +13,7 @@ import type {
     BoardColumn as BoardColumnData,
     DependencyEdge,
     EventRow,
+    RunSummary,
     TodoResource,
 } from '../types/board';
 
@@ -47,12 +48,33 @@ interface Props {
      *  avatars resolve each `assigned_agent` icon from the same list (gap G4
      *  closure). */
     agents: AgentRegistryEntry[];
+    /** Each ticket's run summaries (add-session-recovery D6; single fetch,
+     *  keyed by reference, owning run first) — the launch menu's per-run
+     *  lines. */
+    runs: Record<string, RunSummary[]>;
+    /** The single global OpenCode endpoint — the launch menu's read-only
+     *  display (D7: no per-session endpoint choice). */
+    opencodeApiUrl: string;
+    /** The global default model (the pin chain's last explicit tier) — a
+     *  restart model choice. */
+    opencodeModel: string | null;
 }
 
 /** Bursts of event frames collapse into one board reload. */
 const RELOAD_DEBOUNCE_MS = 250;
 
-export default function Board({ board, tags, activeTag, todos, dependencies, stalledTickets, agents }: Props) {
+export default function Board({
+    board,
+    tags,
+    activeTag,
+    todos,
+    dependencies,
+    stalledTickets,
+    agents,
+    runs,
+    opencodeApiUrl,
+    opencodeModel,
+}: Props) {
     const reloadTimer = useRef<number | null>(null);
     const { theme, toggle } = useTheme();
     const isDark = theme === 'dark';
@@ -154,6 +176,9 @@ export default function Board({ board, tags, activeTag, todos, dependencies, sta
                             dependencies={dependencies}
                             stalledTickets={stalledTickets}
                             agents={agents}
+                            runs={runs}
+                            opencodeApiUrl={opencodeApiUrl}
+                            opencodeModel={opencodeModel}
                         />
                     ))}
                 </main>

@@ -60,7 +60,9 @@ impl Actor {
 /// recorded on it, and a status move on it. `AgentRegistryChanged` and
 /// `AgentAssigned` are beyond R1 too (add-agent-registry): the registry audit
 /// (ticketless, like `ConfigChanged`) and the ticket's agent assignment
-/// (ticket state, `{agent, previous}`).
+/// (ticket state, `{agent, previous}`). `SessionRecovered` is beyond R1 as
+/// well (add-session-recovery): a session recovery — reconnect or restart —
+/// logged on the ticket's History, `{action, run_id, session_id?, model?}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     TicketCreated,
@@ -137,6 +139,14 @@ pub enum EventKind {
     /// Assignment IS ticket state, so it rides the ticket's timeline. Beyond
     /// history-and-event-log R1, additive.
     AgentAssigned,
+    /// Session recovery (add-session-recovery D8) — logged on the ticket's
+    /// History when a session is recovered: `reconnected` (the run's
+    /// available session re-bound to a fresh herdr tab) or `restarted` (a
+    /// fresh session on the chosen model or the pin chain re-paired as a new
+    /// run record), carrying `{action, run_id, session_id?, model?}`.
+    /// Beyond history-and-event-log R1, additive — one kind covers both
+    /// recovery doors; the `action` field separates them.
+    SessionRecovered,
 }
 
 /// An appended event. Private fields with read-only accessors: once appended,
@@ -542,6 +552,35 @@ mod tests {
                 .map(|event| event.kind())
                 .collect::<Vec<_>>(),
             [EventKind::TodoCreated, EventKind::TodoDescriptionUpdated]
+        );
+    }
+
+    #[test]
+    fn session_recovery_is_a_recordable_event_distinguished_by_action() {
+        // add-session-recovery D8: one additive kind covers both recovery
+        // doors; the detail's `action` field separates reconnect from restart.
+        let mut log = InMemoryEventLog::new();
+        let reconnected = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::SessionRecovered,
+            Actor::HumanUi,
+            r#"{"action":"reconnected","run_id":"run-1","session_id":"ses_1"}"#,
+        ));
+        let restarted = log.append(NewEvent::new(
+            "KB-1",
+            EventKind::SessionRecovered,
+            Actor::HumanUi,
+            r#"{"action":"restarted","run_id":"run-2","session_id":"ses_2","model":"llama-local/qwen4"}"#,
+        ));
+
+        assert_eq!(reconnected.kind(), EventKind::SessionRecovered);
+        assert_eq!(restarted.kind(), EventKind::SessionRecovered);
+        assert_eq!(
+            log.events_for("KB-1")
+                .iter()
+                .map(|event| event.kind())
+                .collect::<Vec<_>>(),
+            [EventKind::SessionRecovered, EventKind::SessionRecovered]
         );
     }
 

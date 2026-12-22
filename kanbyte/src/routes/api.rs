@@ -87,6 +87,16 @@ pub fn routes(route: &mut Router) {
         route
             .post("/tickets/{reference}/assign-agent", tickets::assign_agent)
             .middleware(require_scope(Scope::TicketsWrite));
+        // Session recovery (add-session-recovery D2; board-ui launch menu):
+        // reconnect restores the binding of a still-available session,
+        // restart re-pairs a fresh one — both tickets:write (no new scope);
+        // the `session_recovered` events ride the ticket's History.
+        route
+            .post("/tickets/{reference}/reconnect-session", tickets::reconnect_session)
+            .middleware(require_scope(Scope::TicketsWrite));
+        route
+            .post("/tickets/{reference}/restart-session", tickets::restart_session)
+            .middleware(require_scope(Scope::TicketsWrite));
 
         // --- Pipeline triggers + green-light gate (task 5.1) --------------
         // board-ui R5 green-light control parity endpoint.

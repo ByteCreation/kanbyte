@@ -66,9 +66,10 @@ impl fmt::Display for SessionDriverError {
 impl std::error::Error for SessionDriverError {}
 
 /// Drives OpenCode sessions for agent runs (agent-integration R1–R4):
-/// create/rename/prompt/archive a session, and spawn sub-agent sessions for the
-/// roster. Every id is an opaque [`SessionId`] string — no OpenCode types leak
-/// into the domain (decision 13).
+/// create/rename/prompt/archive a session, check session availability
+/// (add-session-recovery D1), and spawn sub-agent sessions for the roster.
+/// Every id is an opaque [`SessionId`] string — no OpenCode types leak into
+/// the domain (decision 13).
 pub trait SessionDriver {
     /// Creates a session titled `title`; returns its opaque id.
     fn create_session(&mut self, title: &str) -> impl Future<Output = Result<SessionId, SessionDriverError>> + Send;
@@ -92,6 +93,13 @@ pub trait SessionDriver {
     /// session stays queryable, it is no longer active.
     fn archive_session(&mut self, session: &SessionId) -> impl Future<Output = Result<(), SessionDriverError>> + Send;
 
+    /// Whether the session is still AVAILABLE (exists and is not archived —
+    /// the soft-archive state KanByte's own closures produce): the "if it is
+    /// still available" check session recovery names (add-session-recovery
+    /// D1). Fail-soft by contract: a failing endpoint reads as unavailable
+    /// (`false`), never as an error that blocks recovery.
+    fn session_available(&mut self, session: &SessionId) -> impl Future<Output = bool> + Send;
+
     /// Spawns a sub-agent session under `parent` titled `title`, running at the
     /// given thinking level (agent-integration R2 roster spawn). Returns the
     /// sub-agent's opaque id.
@@ -112,10 +120,18 @@ mod tests {
     #[derive(Default)]
     struct RecordingDriver {
         created: Vec<String>,
+        /// Every session id the fake minted (create + spawn) — the fake's
+        /// "exists" set for the availability check.
+        created_ids: Vec<String>,
         renamed: Vec<(String, String)>,
         prompted: Vec<(String, String)>,
         archived: Vec<String>,
         spawned: Vec<(String, String, ThinkingLevel)>,
+        /// Every availability check, in call order (add-session-recovery D1).
+        availability_checked: Vec<String>,
+        /// Sessions the fake reports UNAVAILABLE; every other CREATED session
+        /// reads available.
+        unavailable: Vec<String>,
         next_id: u32,
     }
 
@@ -123,12 +139,19 @@ mod tests {
         fn new() -> Self {
             Self::default()
         }
+
+        /// Marks a session unavailable for the availability check.
+        fn mark_unavailable(&mut self, session: &str) {
+            self.unavailable.push(session.to_string());
+        }
     }
 
     impl SessionDriver for RecordingDriver {
         async fn create_session(&mut self, title: &str) -> Result<SessionId, SessionDriverError> {
             self.created.push(title.to_string());
-            Ok(self.next_id())
+            let session = self.next_id();
+            self.created_ids.push(session.as_str().to_string());
+            Ok(session)
         }
 
         async fn rename_session(&mut self, session: &SessionId, title: &str) -> Result<(), SessionDriverError> {
@@ -146,6 +169,12 @@ mod tests {
             Ok(())
         }
 
+        async fn session_available(&mut self, session: &SessionId) -> bool {
+            self.availability_checked.push(session.as_str().to_string());
+            self.created_ids.iter().any(|id| id == session.as_str())
+                && !self.unavailable.iter().any(|id| id == session.as_str())
+        }
+
         async fn spawn_sub_agent(
             &mut self,
             parent: &SessionId,
@@ -154,7 +183,9 @@ mod tests {
         ) -> Result<SessionId, SessionDriverError> {
             self.spawned
                 .push((parent.as_str().to_string(), title.to_string(), thinking));
-            Ok(self.next_id())
+            let session = self.next_id();
+            self.created_ids.push(session.as_str().to_string());
+            Ok(session)
         }
     }
 
@@ -224,6 +255,31 @@ mod tests {
                 ThinkingLevel::High
             )]
         );
+    }
+
+    #[tokio::test]
+    async fn session_available_reports_existence_and_archival_fail_soft() {
+        // add-session-recovery D1: available = exists + not archived; the
+        // check is a fail-soft bool (never an error), and every check is
+        // recorded — the reconnect path keys off it.
+        let mut driver = RecordingDriver::new();
+        let live = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
+        let gone = driver.create_session("KB-7 gone").await.unwrap();
+        driver.mark_unavailable(gone.as_str());
+
+        assert!(
+            driver.session_available(&live).await,
+            "an unmarked session reads available"
+        );
+        assert!(
+            !driver.session_available(&gone).await,
+            "a marked session reads unavailable"
+        );
+        assert!(
+            !driver.session_available(&SessionId::new("ses_missing")).await,
+            "an unknown session reads unavailable (fail-soft)"
+        );
+        assert_eq!(driver.availability_checked, ["ses_1", gone.as_str(), "ses_missing"]);
     }
 
     #[tokio::test]

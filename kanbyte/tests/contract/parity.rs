@@ -14,6 +14,11 @@
 //!   chains mint different references, so state and events are compared with
 //!   them normalized (the rule the ad-hoc parity tests in the api_* suites
 //!   each carried — now owned by ONE module).
+//! - **Run ids**: two equivalent chains also mint different `run_id`s (the
+//!   DB sequence) — the `run_id` field of a JSON event detail normalizes to
+//!   `<RUN>` (the same per-chain-ordinal reason as references; JSON-key
+//!   scoped — bare numbers elsewhere are untouched, non-JSON details pass
+//!   through reference-normalized).
 //! - **Event frames**: the parity projection of an event row is
 //!   `(kind, stage, normalized detail)` — the actor is EXCLUDED from the
 //!   frame and checked separately: [`assert_dual_path_parity`] proves the two
@@ -82,9 +87,28 @@ impl EventFrame {
         EventFrame {
             kind: event.kind.clone(),
             stage: event.stage.clone(),
-            detail: normalize_refs(&event.detail),
+            detail: normalize_detail(&event.detail),
         }
     }
+}
+
+/// The normalized event detail: references/todo ids ( [`normalize_refs`] )
+/// PLUS the per-chain run ordinal — two equivalent chains mint different
+/// `run_id`s exactly like different references, so a JSON detail's `run_id`
+/// field normalizes to `<RUN>`. JSON-key scoped: a bare number anywhere else
+/// in the detail is untouched; a non-JSON detail passes through
+/// reference-normalized.
+fn normalize_detail(detail: &str) -> String {
+    let normalized = normalize_refs(detail);
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&normalized) else {
+        return normalized;
+    };
+    if let Some(object) = value.as_object_mut()
+        && object.get("run_id").and_then(serde_json::Value::as_i64).is_some()
+    {
+        object.insert("run_id".to_string(), serde_json::json!("<RUN>"));
+    }
+    value.to_string()
 }
 
 /// The frames of an event list, in the list's order (the projection compared

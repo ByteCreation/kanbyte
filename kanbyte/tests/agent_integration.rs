@@ -49,6 +49,10 @@ impl SessionDriver for RecordingDriver {
         Ok(())
     }
 
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        true
+    }
+
     async fn spawn_sub_agent(
         &mut self,
         parent: &SessionId,
@@ -90,6 +94,10 @@ impl SessionDriver for MinimalDriver {
         Ok(())
     }
 
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        true
+    }
+
     async fn spawn_sub_agent(
         &mut self,
         _parent: &SessionId,
@@ -124,6 +132,10 @@ impl SessionDriver for FailingArchiveDriver {
     async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
         self.attempts.push(session.as_str().to_string());
         Err(SessionDriverError::Unreachable("test double: server down".to_string()))
+    }
+
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        true
     }
 
     async fn spawn_sub_agent(

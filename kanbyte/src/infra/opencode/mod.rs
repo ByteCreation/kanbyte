@@ -30,6 +30,12 @@
 //! - **Archive**: `PATCH /api/session/{id}` `{archived: true}` → 204, a SOFT
 //!   archive (`time.archived` stamped, session stays queryable). `DELETE` is a
 //!   hard delete and is NOT used: KanByte archives, never destroys.
+//! - **Availability** (add-session-recovery D1): `GET /api/session/{id}` →
+//!   200 `{"data": {...}}` carrying the session record — a live session's
+//!   `time` carries NO `archived` key, an archived one stamps
+//!   `time.archived`; a missing session answers 404 (`SessionNotFoundError`).
+//!   The domain check maps this fail-soft: 200 without an archive stamp →
+//!   available; archived / 404 / transport failure → unavailable.
 
 use std::time::Duration;
 
@@ -177,6 +183,20 @@ impl OpenCodeAdapter {
     }
 }
 
+/// The availability read (add-session-recovery D1): available = the session
+/// record EXISTS and its `time.archived` stamp is absent/null — the soft-
+/// archive state KanByte's own closures produce (spike-verified wire shape:
+/// `{"data": {..., "time": {...}}}`). A response without a `data` record is
+/// not confirmable available, so it reads unavailable (fail-soft).
+fn session_not_archived(response: &Value) -> bool {
+    let Some(data) = response.get("data") else {
+        return false;
+    };
+    data.get("time")
+        .and_then(|time| time.get("archived"))
+        .is_none_or(|archived| archived.is_null())
+}
+
 fn path_with_api_prefix(path: &str) -> String {
     format!("/api/{}", path.trim_start_matches('/'))
 }
@@ -236,6 +256,26 @@ impl SessionDriver for OpenCodeAdapter {
         Ok(())
     }
 
+    async fn session_available(&mut self, session: &SessionId) -> bool {
+        // Fail-soft by contract (add-session-recovery D1): every failure mode
+        // — 404, 5xx, transport, malformed body — reads as UNAVAILABLE, never
+        // as an error that blocks recovery; the restart path is the fallback.
+        match self
+            .request(reqwest::Method::GET, &format!("/session/{}", session.as_str()), None)
+            .await
+        {
+            Ok(response) => session_not_archived(&response),
+            Err(error) => {
+                tracing::warn!(
+                    session = session.as_str(),
+                    %error,
+                    "session availability check failed — reading the session as unavailable"
+                );
+                false
+            }
+        }
+    }
+
     async fn spawn_sub_agent(
         &mut self,
         parent: &SessionId,
@@ -281,6 +321,9 @@ fn parse_model_override(model: Option<&str>) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::sync::mpsc;
+
     use super::*;
 
     #[test]
@@ -321,5 +364,135 @@ mod tests {
     fn thinking_tags_match_the_spike_metadata_shape() {
         assert_eq!(thinking_tag(ThinkingLevel::Default), "default");
         assert_eq!(thinking_tag(ThinkingLevel::High), "high");
+    }
+
+    #[test]
+    fn the_availability_read_maps_the_documented_session_shape() {
+        // Pure (no client): the wire-shape mapping behind session_available.
+        assert!(session_not_archived(
+            &json!({ "data": { "id": "ses_1", "time": { "created": 1 } } })
+        ));
+        assert!(session_not_archived(
+            &json!({ "data": { "time": { "archived": null } } })
+        ));
+        assert!(
+            !session_not_archived(&json!({ "data": { "time": { "archived": 1_700_000_000_000_u64 } } })),
+            "an archived session is unavailable"
+        );
+        assert!(
+            !session_not_archived(&json!({ "_tag": "SessionNotFoundError" })),
+            "no record → unavailable"
+        );
+    }
+
+    /// Installs the process crypto provider once (idempotent upstream; the
+    /// Once keeps parallel shim tests from racing the first client build).
+    /// reqwest's TLS stack arrives via laravel-rust-http's feature
+    /// unification WITHOUT a provider, and `Client::builder().build()` panics
+    /// without one — even for plain HTTP.
+    fn ensure_crypto_provider() {
+        static PROVIDER: std::sync::Once = std::sync::Once::new();
+        PROVIDER.call_once(laravel_core::tls::install_crypto_provider);
+    }
+
+    /// Boots a one-shot HTTP shim: accepts the first connection, drains the
+    /// request head (sent back through the channel), and answers with
+    /// `response` (a complete raw HTTP/1.1 message with `Connection: close`).
+    /// Returns the shim's base URL + the request-head receiver.
+    fn shim_server(response: String) -> (String, mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("the shim binds an ephemeral port");
+        let addr = listener.local_addr().expect("the shim's local address");
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _peer)) = listener.accept() else {
+                return;
+            };
+            let mut head = Vec::new();
+            let mut chunk = [0u8; 256];
+            loop {
+                match stream.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        head.extend_from_slice(&chunk[..read]);
+                        if head.windows(4).any(|window| window == b"\r\n\r\n") || head.len() > 65_536 {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = sender.send(String::from_utf8_lossy(&head).into_owned());
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        });
+        (format!("http://{addr}"), receiver)
+    }
+
+    /// A complete raw HTTP/1.1 response message for the shim.
+    fn http_response(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn a_live_session_reads_available() {
+        ensure_crypto_provider();
+        let (url, _requests) = shim_server(http_response(
+            "200 OK",
+            r#"{"data":{"id":"ses_1","time":{"created":1700000000000}}}"#,
+        ));
+        let mut adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        assert!(adapter.session_available(&SessionId::new("ses_1")).await);
+    }
+
+    #[tokio::test]
+    async fn an_archived_session_reads_unavailable() {
+        ensure_crypto_provider();
+        let (url, _requests) = shim_server(http_response(
+            "200 OK",
+            r#"{"data":{"id":"ses_1","time":{"created":1700000000000,"archived":1700000009000}}}"#,
+        ));
+        let mut adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        assert!(!adapter.session_available(&SessionId::new("ses_1")).await);
+    }
+
+    #[tokio::test]
+    async fn a_missing_session_reads_unavailable() {
+        ensure_crypto_provider();
+        let (url, _requests) = shim_server(http_response(
+            "404 Not Found",
+            r#"{"_tag":"SessionNotFoundError","message":"Session not found"}"#,
+        ));
+        let mut adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        assert!(!adapter.session_available(&SessionId::new("ses_missing")).await);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_endpoint_reads_unavailable_fail_soft() {
+        ensure_crypto_provider();
+        // Port 1: nothing listens, the connection is refused — the transport-
+        // failure rung of the fail-soft ladder (never an error).
+        let mut adapter = OpenCodeAdapter::new("http://127.0.0.1:1", Duration::from_secs(2), None, None);
+
+        assert!(!adapter.session_available(&SessionId::new("ses_1")).await);
+    }
+
+    #[tokio::test]
+    async fn the_availability_check_targets_the_documented_get_path() {
+        ensure_crypto_provider();
+        let (url, requests) = shim_server(http_response("200 OK", r#"{"data":{"time":{}}}"#));
+        let mut adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        adapter.session_available(&SessionId::new("ses_42")).await;
+        let request = requests.recv().expect("the shim received the request");
+        assert!(
+            request.starts_with("GET /api/session/ses_42 "),
+            "the availability check's request line drifted: {request}"
+        );
     }
 }

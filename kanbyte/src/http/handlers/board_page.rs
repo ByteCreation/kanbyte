@@ -27,11 +27,13 @@ use serde_json::{Value, json};
 use crate::application::agent_registry::AgentRegistryService;
 use crate::application::agent_supervisor::AgentSupervisorService;
 use crate::application::dependencies::DependencyResolver;
+use crate::application::settings::SettingsService;
 use crate::application::tickets::TicketService;
 use crate::application::todos::TodoService;
 use crate::domain::{AgentRun, DependencyTarget, TodoId};
 use crate::http::handlers::board::BoardFilters;
-use crate::http::handlers::serializers::{agent_json, board_columns, todo_json};
+use crate::http::handlers::serializers::{agent_json, board_columns, run_summary_json, todo_json};
+use crate::infra::sqlite::runs::AgentRunRepository;
 
 /// `GET /[?tag=…]` — the Board page. Props:
 ///
@@ -53,6 +55,14 @@ use crate::http::handlers::serializers::{agent_json, board_columns, todo_json};
 ///   `assigned_agent` icon from the same list (gap G4 closure). The ticket
 ///   cards themselves carry `assigned_agent` through the shared
 ///   [`board_columns`] (the one assembly `GET /api/board` renders too).
+/// - `runs` — each ticket's agent-run summaries (add-session-recovery D6;
+///   single fetch, the registry-icon-map pattern — no N+1), keyed by ticket
+///   reference, owning run first: the launch menu's per-run lines. LIVE
+///   session availability is deliberately NOT here — the reconnect endpoint
+///   probes it server-side at action time.
+/// - `opencodeApiUrl` / `opencodeModel` — the launch menu's read-only endpoint
+///   display (D7: the single global endpoint — no per-session choice) and the
+///   global default model (the pin chain's last explicit tier).
 pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> {
     let service = TicketService::new();
 
@@ -141,6 +151,32 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
         .map(agent_json)
         .collect();
 
+    // The launch menu's per-card run summaries (add-session-recovery D6):
+    // every run in ONE fetch (the registry-icon-map pattern — no per-card
+    // query), filtered to the displayed tickets, grouped by reference with
+    // the OWNING run first (role `None` — a restart mints a fresh owning run
+    // at a higher id, so spawn order alone would not guarantee it), then the
+    // rest in spawn order.
+    let visible_refs: std::collections::HashSet<String> =
+        visible.iter().map(|ticket| ticket.reference.clone()).collect();
+    let mut all_runs = AgentRunRepository.all().await?;
+    all_runs.retain(|run| visible_refs.contains(&run.ticket_reference));
+    all_runs.sort_by_cached_key(|run| (run.role.is_some(), run.db_id));
+    let mut runs: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for run in &all_runs {
+        runs.entry(run.ticket_reference.clone())
+            .or_default()
+            .push(run_summary_json(run));
+    }
+
+    // The launch menu's settings (D6/D7): the endpoint display is the single
+    // global OpenCode URL, READ-ONLY (per-session endpoint choice is
+    // multi-node routing — out of scope); the global default model is the
+    // pin chain's last explicit tier, offered as a restart choice.
+    let settings = SettingsService::new();
+    let opencode_api_url = settings.opencode_api_url().await?;
+    let opencode_model = settings.opencode_model().await?;
+
     Ok(inertia::render(
         "Board",
         props! {
@@ -151,6 +187,9 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
             dependencies => dependencies,
             stalledTickets => stalled_tickets,
             agents => agents,
+            runs => runs,
+            opencodeApiUrl => opencode_api_url,
+            opencodeModel => opencode_model,
         },
     ))
 }

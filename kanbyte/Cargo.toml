@@ -22,6 +22,16 @@ thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 tracing = "0.1"
 
+[dev-dependencies]
+# Crypto provider for the OpenCode adapter's shim tests only (add-session-
+# recovery task 1.2): reqwest's TLS stack comes in via laravel-rust-http's
+# feature unification WITHOUT a provider, so building a client inside lib
+# tests panics unless one is installed. Renamed package: laravel-rust-core's
+# own [lib] name is `laravel`, which collides with laravel-rust's — the rename
+# exposes it as `laravel_core` (its `tls` module is not re-exported by
+# laravel-rust). Version matches the lock entry; no new lock packages.
+laravel-core = { package = "laravel-rust-core", version = "=0.4.0" }
+
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
 debug = "line-tables-only"

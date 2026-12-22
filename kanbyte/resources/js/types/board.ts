@@ -41,6 +41,29 @@ export interface AgentRegistryEntry {
     enabled: boolean;
 }
 
+/** One agent run's BOARD summary (add-session-recovery D6): the launch
+ * menu's per-run line — the board page's `runs` prop (single fetch, keyed by
+ * ticket reference, owning run first; no N+1). LIVE session availability is
+ * deliberately NOT here: the reconnect endpoint probes it server-side at
+ * action time (reconnect 409 → the menu offers restart), so the payload
+ * stays a pure DB read. */
+export interface RunSummary {
+    db_id: number;
+    /** The run's sub-agent role label; null for the ticket's owning run. */
+    role: string | null;
+    /** The run's OpenCode session name (reused across restarts — D8). */
+    session_name: string;
+    /** The run's liveness status (active / paused / stalled / completed). */
+    status: string;
+    /** The run carries a herdr tab handle. */
+    has_tab: boolean;
+    /** The run carries an OpenCode session on record (the reconnect
+     * candidate signal — availability itself is probed at action time). */
+    has_session: boolean;
+    /** True for the ticket's owning run (role null). */
+    owning: boolean;
+}
+
 /** One stage column of the board (the board prop's entries). */
 export interface BoardColumn {
     stage: Stage;

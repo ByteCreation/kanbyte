@@ -59,7 +59,7 @@ use laravel::time::{ExactDuration, Timestamp};
 
 use crate::application::event_log::EventLogService;
 use crate::application::settings::SettingsService;
-use crate::domain::{Actor, AgentRun, EventKind, RunStatus, SessionDriver, SessionId, Ticket, TicketStatus};
+use crate::domain::{Actor, AgentRun, EventKind, Herdr, RunStatus, SessionDriver, SessionId, Ticket, TicketStatus};
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
 use crate::infra::sqlite::tickets::TicketRepository;
 
@@ -299,15 +299,21 @@ impl AgentSupervisorService {
     /// unresponsiveness regenerates. Every attempt is logged
     /// ([`EventKind::StallRecoveryAttempted`] with attempt kind + outcome).
     /// Returns one outcome per stalled run (the sweep command prints them).
+    ///
+    /// The herdr port rides the regeneration leg (add-session-recovery D5):
+    /// a regenerated run's tab restores in the ticket's workspace — automatic
+    /// recovery is as visible as manual. The port carries `+ Send` because the
+    /// sweep handler's future must be `Send` (the Go path's bound).
     pub async fn recover_stalled_runs<D: SessionDriver>(
         &self,
         driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
         now: SystemTime,
         actor: Actor,
     ) -> laravel::Result<Vec<RecoveryOutcome>> {
         let mut outcomes = Vec::new();
         for run in self.runs.by_status(RunStatus::Stalled).await? {
-            outcomes.push(self.recover_stalled_run(driver, run.db_id, now, actor).await?);
+            outcomes.push(self.recover_stalled_run(driver, herdr, run.db_id, now, actor).await?);
         }
         Ok(outcomes)
     }
@@ -331,6 +337,7 @@ impl AgentSupervisorService {
     pub async fn recover_stalled_run<D: SessionDriver>(
         &self,
         driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
         run_db_id: i64,
         now: SystemTime,
         actor: Actor,
@@ -432,7 +439,7 @@ impl AgentSupervisorService {
 
         // Sustained unresponsiveness (or an impossible nudge): regenerate a
         // fresh AgentRun carrying the ticket history. Every attempt is logged.
-        match self.create_regenerated_run(driver, &run).await {
+        match self.create_regenerated_run(driver, herdr, &run).await {
             Ok(new_run) => {
                 self.events
                     .record(
@@ -614,9 +621,20 @@ impl AgentSupervisorService {
     /// history" is the shared ticket + event history). No artifacts or tickets
     /// are created: regeneration duplicates nothing but the run (R7
     /// idempotency).
-    async fn create_regenerated_run<D: SessionDriver>(
+    ///
+    /// The herdr tab restoration rides here too (add-session-recovery D5):
+    /// the new run's tab opens in the ticket's workspace bound to its new
+    /// session — automatic recovery becomes as visible and recoverable as
+    /// manual. Fail-soft: the [`Herdr`] port is infallible (the real adapter
+    /// degrades to a synthetic handle and warns), and a failure to RECORD the
+    /// tab is warned, never propagated — a tab failure never fails the
+    /// regeneration. The session-restart endpoint
+    /// ([`SessionRecoveryService`](crate::application::session_recovery))
+    /// reuses this method — the one regeneration pattern, both doors.
+    pub async fn create_regenerated_run<D: SessionDriver>(
         &self,
         driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
         run: &AgentRunView,
     ) -> Result<AgentRunView, String> {
         let title = format!("{} (regenerated)", run.session_name());
@@ -629,7 +647,8 @@ impl AgentSupervisorService {
             .send_prompt(&session, &regeneration_prompt(run.ticket_reference(), &history))
             .await
             .map_err(|error| error.to_string())?;
-        self.runs
+        let new_run = self
+            .runs
             .create(NewAgentRun {
                 ticket_reference: run.ticket_reference().to_string(),
                 role: run.role(),
@@ -637,7 +656,34 @@ impl AgentSupervisorService {
                 opencode_session_id: Some(session.as_str().to_string()),
             })
             .await
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+
+        // D5 — the tab restoration: the ticket's workspace, a tab bound to
+        // the NEW session under the run's session name (the herdr label —
+        // labels are not keys; a restart may leave two tabs carrying the same
+        // one), attached to the new run.
+        let workspace = herdr.ensure_workspace(run.ticket_reference());
+        let session_id = new_run
+            .opencode_session_id
+            .as_deref()
+            .unwrap_or(session.as_str())
+            .to_string();
+        let tab = herdr.open_tab_in_workspace(workspace, &new_run.session_name, &session_id);
+        // The ATTACHED view rides back to the caller (the response's tab
+        // presence reads it); the only fallible step of the restoration is
+        // warned, never propagated — a tab failure never fails the
+        // regeneration (the unattached view stands).
+        let new_run = match self.runs.attach_herdr_tab(new_run.db_id, tab).await {
+            Ok(attached) => attached,
+            Err(error) => {
+                tracing::warn!(
+                    run = new_run.db_id,
+                    "the regenerated run's herdr tab could not be recorded — the regeneration stands: {error}"
+                );
+                new_run
+            }
+        };
+        Ok(new_run)
     }
 
     /// The ticket's event history as prompt lines — what a regenerated run

@@ -21,7 +21,10 @@
 //   `dependency` creates a todo→todo / todo→ticket gating edge (the card's
 //                reference/dependencies element renders these).
 //   `run`        creates an agent_runs row for the ticket (the stall badge reads
-//                runs marked stalled through the supervisor service).
+//                runs marked stalled through the supervisor service; the
+//                session-recovery legs read runs carrying an OpenCode session —
+//                `--session <id>` sets it; the shim's `_gone`/`_archived`
+//                suffixes select the recovery refusal branches).
 //
 // Output: JSON on stdout ({ artifactId, todoIds } / { runId }) so the specs can
 // reference the seeded rows.
@@ -46,6 +49,7 @@ function parseArgs(argv) {
         lineage: null,
         runStatus: 'stalled',
         role: null,
+        session: null,
         blocked: null,
         targetKind: 'todo',
         target: null,
@@ -76,6 +80,9 @@ function parseArgs(argv) {
                 break;
             case '--role':
                 parsed.role = rest[++i];
+                break;
+            case '--session':
+                parsed.session = rest[++i];
                 break;
             case '--blocked':
                 parsed.blocked = rest[++i];
@@ -145,9 +152,20 @@ try {
     } else if (args.command === 'run') {
         const result = db
             .prepare(
-                'INSERT INTO agent_runs (ticket_reference, role, session_name, status, thinking, signoff_iterations, heartbeat_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO agent_runs (ticket_reference, role, session_name, opencode_session_id, status, thinking, signoff_iterations, heartbeat_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             )
-            .run(args.ticket, args.role, `${args.ticket} Brief KANBYTE`, args.runStatus, 'default', 0, 0, now, now);
+            .run(
+                args.ticket,
+                args.role,
+                `${args.ticket} Brief KANBYTE`,
+                args.session,
+                args.runStatus,
+                'default',
+                0,
+                0,
+                now,
+                now,
+            );
         console.log(JSON.stringify({ runId: Number(result.lastInsertRowid) }));
     } else {
         console.error(`seed.mjs: unknown command ${args.command} (expected todos|run)`);

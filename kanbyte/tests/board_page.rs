@@ -163,6 +163,67 @@ async fn the_done_column_carries_the_database_id_for_the_display(app: Applicatio
 }
 
 #[laravel::test]
+async fn the_board_page_carries_the_run_summaries_for_the_launch_menu(app: Application) {
+    // add-session-recovery D6: the launch menu's per-card run summaries ride
+    // the page in ONE fetch (the registry-icon-map pattern) — owning run
+    // first, then roster runs, each with the menu's fields. A restart-minted
+    // owning run (higher id than a roster run) STILL sorts first (the role,
+    // not the id, leads).
+    let ticket = TicketRepository
+        .create(NewTicket {
+            title: "launch work".to_string(),
+            description: String::new(),
+            stage: Stage::Tasks,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+    let roster = AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: ticket.reference.to_string(),
+            role: Some(app::domain::SubAgentRole::TaskExecutor),
+            session_name: format!("{} Tasks TASK-EXECUTOR", ticket.reference),
+            opencode_session_id: Some("ses_roster".to_string()),
+        })
+        .await
+        .unwrap();
+    let owning = AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: ticket.reference.to_string(),
+            role: None,
+            session_name: owning_session_name(ticket.reference()),
+            opencode_session_id: None,
+        })
+        .await
+        .unwrap();
+
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Board")
+        .satisfies("runs", move |runs: serde_json::Value| {
+            let Some(entries) = runs.get(ticket.reference()).and_then(|items| items.as_array()) else {
+                return false;
+            };
+            entries.len() == 2
+                // Owning first despite the roster run's lower id.
+                && entries[0]["db_id"] == json!(owning.db_id)
+                && entries[0]["owning"] == json!(true)
+                && entries[0]["has_session"] == json!(false)
+                && entries[0]["has_tab"] == json!(false)
+                && entries[1]["db_id"] == json!(roster.db_id)
+                && entries[1]["owning"] == json!(false)
+                && entries[1]["has_session"] == json!(true)
+                && entries[1]["role"] == json!("TASK-EXECUTOR")
+        })
+        // The launch menu's settings (D6/D7): the read-only endpoint display
+        // + the global default model (null when unset).
+        .has("opencodeApiUrl")
+        .has("opencodeModel");
+}
+
+#[laravel::test]
 async fn the_board_page_flags_tickets_with_stalled_runs_for_the_badge(app: Application) {
     // F9 stall badge (agent-integration R6; derived display state — no new
     // endpoint): the page carries the ticket references whose agent run the

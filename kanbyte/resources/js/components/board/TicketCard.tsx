@@ -1,9 +1,10 @@
-import type { AgentRegistryEntry, DependencyEdge, TicketResource, TodoResource } from '../../types/board';
+import type { AgentRegistryEntry, DependencyEdge, RunSummary, TicketResource, TodoResource } from '../../types/board';
 import { ActionButton } from './ActionButton';
 import { AgentAvatar } from './AgentAvatar';
 import { AssignControl } from './AssignControl';
 import { DeleteControl } from './DeleteControl';
 import { HistoryDropdown } from './HistoryDropdown';
+import { LaunchControl } from './LaunchControl';
 import { PromptDialog } from './PromptDialog';
 import { TodoRow } from './TodoRow';
 import { WarningIcon } from './icons';
@@ -28,10 +29,11 @@ import { WarningIcon } from './icons';
 //   - the Assign control (add-agent-registry; board-ui — the enabled agents +
 //     "unassigned" dropdown, footer control row; Done cards render none),
 //   - stage controls (board-ui R3/R5), the Review button (board-ui R4 —
-//     the review-prompt channel to the owning KanByte agent), and the red X
-//     delete with confirmation sharing the footer control slot — one row:
-//     the Assign control first, then the stage controls grouped together,
-//     then Review, then the X.
+//     the review-prompt channel to the owning KanByte agent), the red X
+//     delete with confirmation, and the launch menu (add-session-recovery
+//     D6 — the session management rocket) sharing the footer control slot —
+//     one row: the Assign control first, then the launch menu, then the
+//     stage controls grouped together, then Review, then the X.
 //
 // Control display state (decision: the UI never pre-gates beyond what the
 // payload already shows — stage/status ARE the payload):
@@ -69,13 +71,31 @@ interface Props {
      * the Assign control's enabled pool + the card/todo avatars' icon source
      * (add-agent-registry; gap G4 closure). */
     agents: AgentRegistryEntry[];
+    /** The ticket's run summaries (add-session-recovery D6; owning run
+     * first) — the launch menu's per-run lines. */
+    runs: RunSummary[];
+    /** The single global OpenCode endpoint — the launch menu's read-only
+     * display (D7). */
+    opencodeApiUrl: string;
+    /** The global default model (the pin chain's last explicit tier) — a
+     * restart model choice. */
+    opencodeModel: string | null;
 }
 
 function dependencySummary(edges: DependencyEdge[]): string {
     return edges.map((edge) => `${edge.blocked} → ${edge.target}`).join(', ');
 }
 
-export function TicketCard({ ticket, todoItems, dependencyEdges, stalled, agents }: Props) {
+export function TicketCard({
+    ticket,
+    todoItems,
+    dependencyEdges,
+    stalled,
+    agents,
+    runs,
+    opencodeApiUrl,
+    opencodeModel,
+}: Props) {
     const isDoneCard = ticket.stage === 'done';
     const isTerminal = isDoneCard || ticket.status === 'done';
     const isExecutable = ticket.stage === 'tasks' || ticket.stage === 'review' || ticket.stage === 'test';
@@ -174,15 +194,24 @@ export function TicketCard({ ticket, todoItems, dependencyEdges, stalled, agents
             ) : (
                 /* Footer control slot: the Assign control (add-agent-registry
                    — the enabled agents + "unassigned" dropdown), then the
-                   stage controls (board-ui R3/R5) grouped together, then the
-                   Review button (board-ui R4), then the red X delete with its
-                   confirmation popup (board-ui R3). Dismissing the popup makes
-                   no call and emits no event. */
+                   launch menu (add-session-recovery D6 — the session
+                   management rocket: reconnect / restart / model choice),
+                   then the stage controls (board-ui R3/R5) grouped together,
+                   then the Review button (board-ui R4), then the red X delete
+                   with its confirmation popup (board-ui R3). Dismissing the
+                   popup makes no call and emits no event. */
                 <div
                     data-slot="card-footer-controls"
                     className="flex flex-wrap items-center justify-end gap-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800"
                 >
                     <AssignControl reference={ticket.reference} assigned={ticket.assigned_agent} agents={agents} />
+                    <LaunchControl
+                        reference={ticket.reference}
+                        runs={runs}
+                        agents={agents}
+                        opencodeApiUrl={opencodeApiUrl}
+                        opencodeModel={opencodeModel}
+                    />
                     {ticket.stage === 'brief' && ticket.status === 'pending' && (
                         <ActionButton
                             label="Green Light"

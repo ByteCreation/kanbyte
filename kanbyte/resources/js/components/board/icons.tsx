@@ -176,6 +176,38 @@ export function MoonIcon({ className = 'h-4 w-4' }: IconProps) {
     );
 }
 
+// Launch rocket (add-session-recovery D6): the launch menu's control on
+// every actionable card's footer row. Distinct from AgentIcon (the registry
+// avatar glyph) — this one is the session-management affordance.
+export function RocketIcon({ className = 'h-3.5 w-3.5' }: IconProps) {
+    return (
+        <svg
+            className={className}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            aria-hidden="true"
+        >
+            <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 2.75c2.9 2 4.5 5.1 4.5 8.5 0 1.5-.24 2.93-.68 4.25H8.18a12.5 12.5 0 0 1-.68-4.25c0-3.4 1.6-6.5 4.5-8.5Z"
+            />
+            <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M13.6 10.1a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Z"
+            />
+            <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m9.3 17-1.55 4.25L10.5 19.6l1.5 1.65 1.5-1.65 2.75 1.65L14.7 17"
+            />
+        </svg>
+    );
+}
+
 // Settings gear (add-settings-page board-ui): the board-header affordance
 // into the /settings page.
 export function GearIcon({ className = 'h-4 w-4' }: IconProps) {

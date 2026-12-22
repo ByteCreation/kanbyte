@@ -14,6 +14,15 @@
 //! CRUD path (ticketless `agent_registry_changed` events split by actor,
 //! the settings pilot's pattern).
 //!
+//! Add-session-recovery (task 6.1) stacks the two recovery pilots on the
+//! same harness — reconnect and restart via both channels. Hermetic: the
+//! OpenCode endpoint is the rule-based shim (`session_recovery/support.rs`
+//! — the developer's server is NEVER touched), `HERDR_BIN` is a dead path
+//! (the adapter degrades; the DB tab records still attach — what the
+//! assertions read). The harness's run-id normalization (a JSON detail's
+//! `run_id` → `<RUN>`) carries the per-chain run ordinals the same way it
+//! carries references.
+//!
 //! These pilots formalize the comparison the ad-hoc parity tests in the api_*
 //! suites carried by hand (those stay green, untouched — additive): the
 //! harness now owns the normalization rules, and the pilots assert FULL-chain
@@ -34,17 +43,28 @@
 #[path = "contract/parity.rs"]
 mod parity;
 
+// The session-recovery legs share the hermetic OpenCode shim + app fixture
+// with tests/api_session_recovery.rs (add-session-recovery task 6.1).
+#[path = "session_recovery/support.rs"]
+mod support;
+
 use laravel::Application;
 use laravel::testing::prelude::*;
 
 use app::application::agent_registry::{AgentRegistryService, NewAgent};
 use app::application::event_log::EventLogService;
-use app::domain::{Actor, Stage};
+use app::domain::{Actor, RunStatus, Stage, owning_session_name};
 use app::infra::sqlite::artifacts::ArtifactRepository;
+use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::todos::TodoRepository;
+
+use support::app_recovery;
 
 /// Fake, non-secret placeholder token value (reviewer N2).
 const AGENT_TOKEN: &str = "fake-test-token-contract-agent-000000000000000000000";
+
+/// The recovery pilots' agent-channel token (fake placeholder — reviewer N2).
+const RECOVERY_TOKEN: &str = "fake-test-token-contract-recovery-00000000000000";
 
 /// The api-parity R2 scenario 1 — the stage trigger (create-spec) via both
 /// paths on equivalent state: identical resulting state + identical
@@ -624,5 +644,205 @@ async fn the_registry_crud_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
         updated_detail["fields"],
         json!({ "role": "the reviewer" }),
         "the update's audit carries the changed fields only"
+    );
+}
+
+/// Seeds the recovery pilots' pre-state: one ticket's OWNING run (role
+/// `None`) on a given session — repository-level (the established pre-state
+/// fixture pattern; the API's creation path would spawn, and these pilots
+/// drive the recovery endpoints, not the spawn).
+async fn seed_owning_run(reference: &str, session: &str) {
+    AgentRunRepository
+        .create(NewAgentRun {
+            ticket_reference: reference.to_string(),
+            role: None,
+            session_name: owning_session_name(reference),
+            opencode_session_id: Some(session.to_string()),
+        })
+        .await
+        .unwrap();
+}
+
+/// One ticket's run records in their cross-chain-comparable shape: role,
+/// session NAME (normalized — the owning session name embeds the minted
+/// reference), status, tab presence, session presence, owning flag. The
+/// db_id/ticket_reference are per-chain ordinals (excluded, exactly like the
+/// harness's reference normalization); D8's name reuse makes the session
+/// name the comparable identity within a chain.
+async fn run_shapes(reference: &str) -> Vec<(Option<String>, String, RunStatus, bool, bool, bool)> {
+    AgentRunRepository
+        .for_ticket(reference)
+        .await
+        .unwrap()
+        .iter()
+        .map(|run| {
+            (
+                run.role.map(|role| role.display_name().to_string()),
+                parity::normalize_refs(&run.session_name),
+                run.status,
+                run.herdr_tab.is_some(),
+                run.opencode_session_id.is_some(),
+                run.role.is_none(),
+            )
+        })
+        .collect()
+}
+
+/// The reconnect-session pilot (add-session-recovery task 6.1): the launch
+/// menu's Reconnect via BOTH channels on equivalent state — identical ticket
+/// snapshots + identical run shapes (the tab attached, the session untouched)
+/// + identical event-log shape (`ticket_created` + `session_recovered`),
+/// only the actor differing. Hermetic (the module doc's fixture).
+#[laravel::test(app = app_recovery)]
+async fn the_reconnect_session_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token(
+        "contract-recovery-agent",
+        RECOVERY_TOKEN,
+        &["tickets:write", "actor:kanbyte-agent"],
+    )
+    .await;
+
+    // Chain A — the UI path (no bearer token ⇒ HumanUi, gap G5).
+    app.post("/api/tickets")
+        .json(json!({
+            "title": "recovery parity pilot",
+            "description": "the dual-path reconnect pilot",
+            "tags": ["parity"],
+        }))
+        .await
+        .assert_created();
+    seed_owning_run("KB-1", "ses_live").await;
+    app.post("/api/tickets/KB-1/reconnect-session")
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // equivalent state: identical input, references shifted by one.
+    app.post("/api/tickets")
+        .token(RECOVERY_TOKEN)
+        .json(json!({
+            "title": "recovery parity pilot",
+            "description": "the dual-path reconnect pilot",
+            "tags": ["parity"],
+        }))
+        .await
+        .assert_created();
+    seed_owning_run("KB-2", "ses_live").await;
+    app.post("/api/tickets/KB-2/reconnect-session")
+        .token(RECOVERY_TOKEN)
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    // Identical resulting state: the tickets' snapshots (unchanged by a
+    // reconnect — it rebinds, it does not mutate the ticket) AND the runs'
+    // shapes (the tab attached on both sides).
+    assert_eq!(
+        parity::ticket_snapshots(&["KB-1".to_string()]).await,
+        parity::ticket_snapshots(&["KB-2".to_string()]).await,
+        "the reconnect produced different ticket state on the two paths"
+    );
+    assert_eq!(
+        run_shapes("KB-1").await,
+        run_shapes("KB-2").await,
+        "the reconnect produced different run state on the two paths"
+    );
+
+    // Identical event-log shape, only the actor differing (api-parity R2).
+    let all = EventLogService::new().all_events().await.unwrap();
+    let ui_events = parity::chain_events(&all, &["KB-1".to_string()]);
+    let agent_events = parity::chain_events(&all, &["KB-2".to_string()]);
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "KanByte agent");
+
+    let ui_frames = parity::frames(&ui_events);
+    let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["ticket_created", "session_recovered"],
+        "the reconnect pilot's event shape drifted from the pinned contract"
+    );
+}
+
+/// The restart-session pilot (add-session-recovery task 6.1): the launch
+/// menu's Start-new-session via BOTH channels on equivalent state — the old
+/// run record STAYS (D4), the fresh run re-pairs carrying the ticket history
+/// and REUSING the session name (D8), no model chosen (the pin chain resolves
+/// — the fixture blanks `OPENCODE_MODEL`, so the event carries no model on
+/// either side). Identical ticket snapshots + run shapes + event-log shape,
+/// only the actor differing. Hermetic (the module doc's fixture).
+#[laravel::test(app = app_recovery)]
+async fn the_restart_session_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token(
+        "contract-recovery-agent",
+        RECOVERY_TOKEN,
+        &["tickets:write", "actor:kanbyte-agent"],
+    )
+    .await;
+
+    // Chain A — the UI path (no bearer token ⇒ HumanUi, gap G5).
+    app.post("/api/tickets")
+        .json(json!({
+            "title": "recovery parity pilot",
+            "description": "the dual-path restart pilot",
+            "tags": ["parity"],
+        }))
+        .await
+        .assert_created();
+    // The old run's session is GONE (the shim's rule) — the realistic
+    // restart target; the restart does not probe it (a fresh session).
+    seed_owning_run("KB-1", "ses_gone").await;
+    app.post("/api/tickets/KB-1/restart-session")
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // equivalent state: identical input, references shifted by one.
+    app.post("/api/tickets")
+        .token(RECOVERY_TOKEN)
+        .json(json!({
+            "title": "recovery parity pilot",
+            "description": "the dual-path restart pilot",
+            "tags": ["parity"],
+        }))
+        .await
+        .assert_created();
+    seed_owning_run("KB-2", "ses_gone").await;
+    app.post("/api/tickets/KB-2/restart-session")
+        .token(RECOVERY_TOKEN)
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    // Identical resulting state: the tickets' snapshots (unchanged — the
+    // restart re-pairs runs, it does not mutate the ticket) AND the runs'
+    // shapes: TWO runs per chain (the old record stays), the new run
+    // reusing the session name (D8) on the shim's deterministic fresh
+    // session, both carrying the tab.
+    assert_eq!(
+        parity::ticket_snapshots(&["KB-1".to_string()]).await,
+        parity::ticket_snapshots(&["KB-2".to_string()]).await,
+        "the restart produced different ticket state on the two paths"
+    );
+    assert_eq!(run_shapes("KB-1").await.len(), 2, "the old run record stays (D4)");
+    assert_eq!(
+        run_shapes("KB-1").await,
+        run_shapes("KB-2").await,
+        "the restart produced different run state on the two paths"
+    );
+
+    // Identical event-log shape, only the actor differing (api-parity R2).
+    let all = EventLogService::new().all_events().await.unwrap();
+    let ui_events = parity::chain_events(&all, &["KB-1".to_string()]);
+    let agent_events = parity::chain_events(&all, &["KB-2".to_string()]);
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "KanByte agent");
+
+    let ui_frames = parity::frames(&ui_events);
+    let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["ticket_created", "session_recovered"],
+        "the restart pilot's event shape drifted from the pinned contract"
     );
 }

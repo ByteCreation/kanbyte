@@ -64,6 +64,14 @@
 //!   API both resolve and write through it; every consumer reads settings
 //!   through it (task 3.3).
 //!
+//! Session recovery (add-session-recovery D2–D4, D8):
+//!
+//! - [`session_recovery`] — the two parity endpoints' service layer:
+//!   reconnect (restore the binding of a still-available session — no
+//!   recreation, no prompt) and restart (a fresh session on the chosen model
+//!   or the pin chain, re-paired as a new run record carrying the ticket
+//!   history — the supervisor's regeneration pattern, both doors).
+//!
 //! The domain `EventLog` trait deliberately has NO DB-backed impl: the trait is
 //! sync (`fn append(&mut self, …) -> Event`) while the repositories are async,
 //! and blocking on async DB work inside a sync trait method is unsound on an
@@ -82,6 +90,7 @@ pub mod dependencies;
 pub mod event_log;
 pub mod live_spawn;
 pub mod pipeline;
+pub mod session_recovery;
 pub mod settings;
 pub mod stage_prompts;
 pub mod tickets;

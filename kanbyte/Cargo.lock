@@ -2050,6 +2050,7 @@ name = "kanbyte"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "laravel-rust-core",
  "mimalloc",
  "reqwest",
  "serde",

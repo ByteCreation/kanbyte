@@ -54,6 +54,10 @@ impl SessionDriver for RecordingDriver {
         Ok(())
     }
 
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        true
+    }
+
     async fn spawn_sub_agent(
         &mut self,
         _parent: &SessionId,
@@ -93,6 +97,10 @@ impl SessionDriver for FailingDriver {
         Err(SessionDriverError::Unreachable("test: server down".to_string()))
     }
 
+    async fn session_available(&mut self, _session: &SessionId) -> bool {
+        false
+    }
+
     async fn spawn_sub_agent(
         &mut self,
         _parent: &SessionId,
@@ -108,6 +116,11 @@ impl SessionDriver for FailingDriver {
 struct RecordingHerdr {
     opened: Vec<String>,
     opened_ids: Vec<String>,
+    /// The workspace handles the tabs opened in (add-session-recovery D5:
+    /// the regenerated run's tab lands in the TICKET's workspace).
+    opened_in: Vec<HerdrWorkspaceId>,
+    /// Every `ensure_workspace` reference, in call order.
+    ensured: Vec<String>,
     closed: Vec<HerdrTabId>,
     closed_workspaces: Vec<String>,
     archived: Vec<String>,
@@ -115,16 +128,18 @@ struct RecordingHerdr {
 }
 
 impl Herdr for RecordingHerdr {
-    fn ensure_workspace(&mut self, _ticket_ref: &str) -> HerdrWorkspaceId {
+    fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId {
+        self.ensured.push(ticket_ref.to_string());
         HerdrWorkspaceId::new(1)
     }
 
     fn open_tab_in_workspace(
         &mut self,
-        _workspace: HerdrWorkspaceId,
+        workspace: HerdrWorkspaceId,
         session_name: &str,
         session_id: &str,
     ) -> HerdrTabId {
+        self.opened_in.push(workspace);
         self.opened.push(session_name.to_string());
         self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);
@@ -143,6 +158,42 @@ impl Herdr for RecordingHerdr {
     fn archive_session(&mut self, session_name: &str) {
         self.archived.push(session_name.to_string());
     }
+}
+
+/// A degraded-workspace fake (the add-herdr-ticket-workspaces fail-soft
+/// double, reused by add-session-recovery D5): `ensure_workspace` always
+/// answers the adapter's synthetic (unregistered) handle — the create-failure
+/// rung — while tabs still open. The regeneration must treat workspace
+/// acquisition as degradable: it stands, the tab opens in the default
+/// workspace.
+#[derive(Default)]
+struct DegradedWorkspaceHerdr {
+    opened: Vec<String>,
+    next_tab_id: u64,
+}
+
+impl Herdr for DegradedWorkspaceHerdr {
+    fn ensure_workspace(&mut self, _ticket_ref: &str) -> HerdrWorkspaceId {
+        HerdrWorkspaceId::new(0) // synthetic — never registered
+    }
+
+    fn open_tab_in_workspace(
+        &mut self,
+        _workspace: HerdrWorkspaceId,
+        session_name: &str,
+        _session_id: &str,
+    ) -> HerdrTabId {
+        self.opened.push(session_name.to_string());
+        let tab = HerdrTabId::new(self.next_tab_id);
+        self.next_tab_id += 1;
+        tab
+    }
+
+    fn close_tab(&mut self, _tab: HerdrTabId) {}
+
+    fn close_workspace(&mut self, _ticket_ref: &str) {}
+
+    fn archive_session(&mut self, _session_name: &str) {}
 }
 
 /// The configured supervisor timeouts (detection, recovery), read from the
@@ -393,6 +444,7 @@ async fn recovery_nudges_a_stalled_run_and_logs_the_attempt(_app: Application) {
     let tickets = TicketRepository;
     let (heartbeat_timeout, stall_timeout) = timeouts();
     let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
 
     let ticket = tickets
         .create(NewTicket {
@@ -416,7 +468,7 @@ async fn recovery_nudges_a_stalled_run_and_logs_the_attempt(_app: Application) {
 
     // Too young: the stall is younger than the stall timeout — no attempt yet.
     let outcomes = supervisor
-        .recover_stalled_runs(&mut driver, future(Duration::from_secs(60)), Actor::Auto)
+        .recover_stalled_runs(&mut driver, &mut herdr, future(Duration::from_secs(60)), Actor::Auto)
         .await
         .unwrap();
     assert_eq!(outcomes, [RecoveryOutcome::TooYoung { run_db_id: run.db_id }]);
@@ -426,6 +478,7 @@ async fn recovery_nudges_a_stalled_run_and_logs_the_attempt(_app: Application) {
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(60)),
             Actor::Auto,
         )
@@ -461,6 +514,7 @@ async fn gated_stops_are_never_recovered(_app: Application) {
     let tickets = TicketRepository;
     let (heartbeat_timeout, stall_timeout) = timeouts();
     let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
 
     // Created tickets default to Pending — the awaiting-green-light gate.
     let pending = tickets
@@ -496,6 +550,7 @@ async fn gated_stops_are_never_recovered(_app: Application) {
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(60)),
             Actor::Auto,
         )
@@ -550,6 +605,7 @@ async fn an_unresponsive_run_is_regenerated_carrying_history_without_duplicates(
     let artifacts = ArtifactRepository;
     let (heartbeat_timeout, stall_timeout) = timeouts();
     let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
 
     let ticket = tickets
         .create(NewTicket {
@@ -579,6 +635,7 @@ async fn an_unresponsive_run_is_regenerated_carrying_history_without_duplicates(
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(60)),
             Actor::Auto,
         )
@@ -590,6 +647,7 @@ async fn an_unresponsive_run_is_regenerated_carrying_history_without_duplicates(
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(120)),
             Actor::Auto,
         )
@@ -658,6 +716,165 @@ async fn an_unresponsive_run_is_regenerated_carrying_history_without_duplicates(
     assert!(attempts.iter().any(|event| event.detail.contains("regenerate")));
 }
 
+/// add-session-recovery D5 — automatic-recovery parity: the regenerated run's
+/// herdr tab restores in the TICKET's workspace, bound to its new session —
+/// automatic recovery becomes as visible and recoverable as manual. The
+/// stall events and the ledger stand unchanged (the test above still pins
+/// them).
+#[laravel::test]
+async fn the_regenerated_run_carries_a_herdr_tab_in_the_tickets_workspace(_app: Application) {
+    let supervisor = AgentSupervisorService::new();
+    let runs = AgentRunRepository;
+    let tickets = TicketRepository;
+    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    let ticket = tickets
+        .create(NewTicket {
+            title: "auth refactor".to_string(),
+            description: String::new(),
+            stage: Stage::Spec,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+    tickets
+        .set_status(&ticket.reference, app::domain::TicketStatus::InProgress)
+        .await
+        .unwrap();
+    let run = owning_run(runs, &ticket.reference, "ses_tabbed").await;
+    supervisor
+        .sweep_stalls(future(heartbeat_timeout + Duration::from_secs(60)), Actor::Auto)
+        .await
+        .unwrap();
+
+    // Pass 1 nudges, pass 2 regenerates (the established escalation).
+    supervisor
+        .recover_stalled_runs(
+            &mut driver,
+            &mut herdr,
+            future(stall_timeout + Duration::from_secs(60)),
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    let outcomes = supervisor
+        .recover_stalled_runs(
+            &mut driver,
+            &mut herdr,
+            future(stall_timeout + Duration::from_secs(120)),
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [RecoveryOutcome::Regenerated { new_run_db_id, .. }] if *new_run_db_id > 0
+        ),
+        "got {outcomes:?}"
+    );
+
+    // The ticket's workspace was ensured, and the new run's tab opened inside
+    // it, bound to the NEW session under the run's session name (the label
+    // reuse is intentional — D8).
+    assert!(
+        herdr.ensured.contains(&ticket.reference),
+        "the regeneration ensures the ticket's workspace: {:?}",
+        herdr.ensured
+    );
+    let new_run = runs
+        .for_ticket(&ticket.reference)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|candidate| candidate.db_id != run.db_id)
+        .expect("the regenerated run exists");
+    assert_eq!(
+        herdr.opened,
+        [new_run.session_name.as_str()],
+        "exactly one tab opens for the regeneration"
+    );
+    assert_eq!(
+        herdr.opened_ids,
+        [new_run.opencode_session_id.clone().unwrap()],
+        "the tab binds the NEW session"
+    );
+    assert!(
+        new_run.herdr_tab.is_some(),
+        "the regenerated run carries the tab handle"
+    );
+}
+
+/// add-session-recovery D5 fail-soft leg — a herdr failure NEVER fails the
+/// regeneration: with the adapter's degraded (synthetic) workspace, the
+/// regeneration stands and the run still attaches its tab.
+#[laravel::test]
+async fn a_tab_failure_never_fails_the_regeneration(_app: Application) {
+    let supervisor = AgentSupervisorService::new();
+    let runs = AgentRunRepository;
+    let tickets = TicketRepository;
+    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let mut driver = RecordingDriver::default();
+    let mut herdr = DegradedWorkspaceHerdr::default();
+
+    let ticket = tickets
+        .create(NewTicket {
+            title: "auth refactor".to_string(),
+            description: String::new(),
+            stage: Stage::Spec,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+    tickets
+        .set_status(&ticket.reference, app::domain::TicketStatus::InProgress)
+        .await
+        .unwrap();
+    let run = owning_run(runs, &ticket.reference, "ses_degraded").await;
+    supervisor
+        .sweep_stalls(future(heartbeat_timeout + Duration::from_secs(60)), Actor::Auto)
+        .await
+        .unwrap();
+
+    supervisor
+        .recover_stalled_runs(
+            &mut driver,
+            &mut herdr,
+            future(stall_timeout + Duration::from_secs(60)),
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    let outcomes = supervisor
+        .recover_stalled_runs(
+            &mut driver,
+            &mut herdr,
+            future(stall_timeout + Duration::from_secs(120)),
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcomes.as_slice(), [RecoveryOutcome::Regenerated { .. }]),
+        "the degraded workspace never fails the regeneration: got {outcomes:?}"
+    );
+
+    let new_run = runs
+        .for_ticket(&ticket.reference)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|candidate| candidate.db_id != run.db_id)
+        .expect("the regenerated run exists");
+    assert!(
+        new_run.herdr_tab.is_some(),
+        "the run still attaches its tab (the degradation rung)"
+    );
+    assert_eq!(herdr.opened.len(), 1, "the tab opened in the default workspace");
+}
+
 /// R7 — regeneration happens once per stalled run: after the superseded run
 /// is Completed and the new run Active, further recovery passes are no-ops
 /// (no runaway regeneration).
@@ -668,6 +885,7 @@ async fn regeneration_happens_once_per_stalled_run(_app: Application) {
     let tickets = TicketRepository;
     let (heartbeat_timeout, stall_timeout) = timeouts();
     let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
 
     let ticket = tickets
         .create(NewTicket {
@@ -690,6 +908,7 @@ async fn regeneration_happens_once_per_stalled_run(_app: Application) {
     supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(60)),
             Actor::Auto,
         )
@@ -698,6 +917,7 @@ async fn regeneration_happens_once_per_stalled_run(_app: Application) {
     supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(120)),
             Actor::Auto,
         )
@@ -708,6 +928,7 @@ async fn regeneration_happens_once_per_stalled_run(_app: Application) {
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(300)),
             Actor::Auto,
         )
@@ -732,6 +953,7 @@ async fn a_superseded_run_is_never_recovered_again(_app: Application) {
     let tickets = TicketRepository;
     let (stall_timeout, _) = timeouts();
     let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
 
     let ticket = tickets
         .create(NewTicket {
@@ -765,6 +987,7 @@ async fn a_superseded_run_is_never_recovered_again(_app: Application) {
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(60)),
             Actor::Auto,
         )
@@ -782,11 +1005,12 @@ async fn a_stalled_run_referencing_no_ticket_is_skipped_fail_closed(_app: Applic
     let supervisor = AgentSupervisorService::new();
     let runs = AgentRunRepository;
     let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
     let run = owning_run(runs, "KB-GHOST", "ses_ghost").await;
     runs.set_status(run.db_id, RunStatus::Stalled).await.unwrap();
 
     let outcomes = supervisor
-        .recover_stalled_runs(&mut driver, future(Duration::from_secs(60)), Actor::Auto)
+        .recover_stalled_runs(&mut driver, &mut herdr, future(Duration::from_secs(60)), Actor::Auto)
         .await
         .unwrap();
     assert_eq!(outcomes, [RecoveryOutcome::TicketMissing { run_db_id: run.db_id }]);
@@ -804,6 +1028,7 @@ async fn failed_nudge_and_regeneration_are_logged_and_escalate(_app: Application
     let tickets = TicketRepository;
     let (heartbeat_timeout, stall_timeout) = timeouts();
     let mut driver = FailingDriver;
+    let mut herdr = RecordingHerdr::default();
 
     let ticket = tickets
         .create(NewTicket {
@@ -828,6 +1053,7 @@ async fn failed_nudge_and_regeneration_are_logged_and_escalate(_app: Application
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(60)),
             Actor::Auto,
         )
@@ -843,6 +1069,7 @@ async fn failed_nudge_and_regeneration_are_logged_and_escalate(_app: Application
     let outcomes = supervisor
         .recover_stalled_runs(
             &mut driver,
+            &mut herdr,
             future(stall_timeout + Duration::from_secs(120)),
             Actor::Auto,
         )

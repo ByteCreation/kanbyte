@@ -67,6 +67,26 @@ export function seedStalledRun(ticketReference: string): number {
     return result['runId'] as number;
 }
 
+/** Seeds an agent_runs row for a ticket with an OpenCode session on record
+ * (the session-recovery legs — add-session-recovery). `status` defaults to
+ * `active`; `role` absent ⇒ the OWNING run (role null); `session` is the
+ * OpenCode session id the e2e shim's rules answer for — a `_gone`/`_archived`
+ * suffix selects the recovery REFUSAL branches (unavailable session). */
+export function seedRun(
+    ticketReference: string,
+    options: { status?: string; role?: string; session?: string } = {},
+): number {
+    const args = ['run', '--ticket', ticketReference, '--run-status', options.status ?? 'active'];
+    if (options.role !== undefined) {
+        args.push('--role', options.role);
+    }
+    if (options.session !== undefined) {
+        args.push('--session', options.session);
+    }
+    const result = seed(args);
+    return result['runId'] as number;
+}
+
 // --- API-side drivers -------------------------------------------------------
 
 /** Issues a scoped token via POST /api/tokens (HumanUi carries tokens:admin). */

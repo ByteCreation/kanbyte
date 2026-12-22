@@ -2,6 +2,7 @@ import type {
     AgentRegistryEntry,
     BoardColumn as BoardColumnData,
     DependencyEdge,
+    RunSummary,
     Stage,
     TicketResource,
     TodoResource,
@@ -24,6 +25,14 @@ interface Props {
     /** The agent registry (the board page's `agents` prop, single fetch):
      * the Assign control's pool + the avatars' icon source. */
     agents: AgentRegistryEntry[];
+    /** All tickets' run summaries (add-session-recovery D6), keyed by ticket
+     * reference — the launch menu's per-run lines. */
+    runs: Record<string, RunSummary[]>;
+    /** The single global OpenCode endpoint — the launch menu's read-only
+     * display (D7). */
+    opencodeApiUrl: string;
+    /** The global default model (the pin chain's last explicit tier). */
+    opencodeModel: string | null;
 }
 
 const STAGE_LABELS: Record<Stage, string> = {
@@ -39,7 +48,16 @@ function columnTicketsLabel(tickets: TicketResource[]): string {
     return `${tickets.length} ${tickets.length === 1 ? 'ticket' : 'tickets'}`;
 }
 
-export function BoardColumn({ column, todos, dependencies, stalledTickets, agents }: Props) {
+export function BoardColumn({
+    column,
+    todos,
+    dependencies,
+    stalledTickets,
+    agents,
+    runs,
+    opencodeApiUrl,
+    opencodeModel,
+}: Props) {
     return (
         <section aria-label={`${STAGE_LABELS[column.stage]} column`} className="flex w-80 shrink-0 flex-col gap-3">
             <header className="flex items-baseline gap-2">
@@ -55,6 +73,9 @@ export function BoardColumn({ column, todos, dependencies, stalledTickets, agent
                         dependencyEdges={dependencies[ticket.reference] ?? []}
                         stalled={stalledTickets.includes(ticket.reference)}
                         agents={agents}
+                        runs={runs[ticket.reference] ?? []}
+                        opencodeApiUrl={opencodeApiUrl}
+                        opencodeModel={opencodeModel}
                     />
                 ))}
             </div>
