@@ -18,7 +18,7 @@
 
 ## 4. Done full closure (`live_spawn.rs` chain close + `pipeline.rs` handler)
 
-- [ ] 4.1 Chain close gains the herdr port and extends, in order: (a) every live stage roster chain-wide (tab closed + handle cleared + session soft-archived — TEST-* included), (b) the lifetime owning agent (tab closed + handle cleared + session archived — the owning-tab gap), (c) the chain's workspaces closed AFTER the tabs are gone (label-resolved per chain refs); fail-soft per item, idempotent (Completed/closed skipped)
+- [ ] 4.1 Chain close gains the herdr port and extends, in order: (a) every live stage roster chain-wide (tab closed + handle cleared + session soft-archived — TEST-* included), (b) the lifetime owning agent (tab closed + handle cleared + session archived — the owning-tab gap), (c) the chain's workspaces closed AFTER the tabs are gone (label-resolved per chain refs); fail-soft per item, idempotent (Completed/closed skipped). REVIEWER NOTE: keep the R4 test green (agent_integration.rs "the owning agent's tab survives stage advance") — the lifetime agent must survive EVERY stage transition (spec scenario); stage-advance survival and Done closure are different points; only chain close gains the herdr port
 - [ ] 4.2 `test_outcome` handler passes the herdr port to chain close; feature tests: Done closes roster + owning tab + sessions + workspaces; a non-Done ticket's workspace untouched; retried chain close skips completed work; fail-soft legs (herdr absent → OpenCode archive still attempted)
 
 ## 5. Docs + gates
@@ -28,4 +28,4 @@
 
 ## 6. Close-out
 
-- [ ] 6.1 Done-checklist vs the flow diagram's per-stage panels: lifetime agent at brief; every stage's roster in its group; previous-stage closure at each trigger; Done closes roster + owning agent + workspaces; full `cargo test` green; additive commit; report at each phase gate per §8 mechanics
+- [ ] 6.1 Done-checklist vs the flow diagram's per-stage panels: lifetime agent at brief; every stage's roster in its group; previous-stage closure at each trigger; Done closes roster + owning agent + workspaces; full `cargo test` green; additive commit; report at each phase gate per §8 mechanics. REVIEWER NOTES for the gate report: (a) the old live-spawn scenario "Go spawns the owning agent and roster" becomes PARTIALLY STALE after supersession (owning-agent portion superseded; roster/archival/prompt-delivery portions remain) — flag it so the supersession is auditable; (b) record the chosen stage→RosterKey mapping (incl. the ExecuteTasks key's trigger point — builder's discretion per D2) in the report
