@@ -19,14 +19,20 @@
 //!   only Done and Inactive refuse actions.
 
 use crate::application::event_log::EventLogService;
-use crate::domain::{Actor, EventKind, Stage, Ticket as TicketTrait};
+use crate::domain::{Actor, AgentRepository, EventKind, Stage, Ticket as TicketTrait};
+use crate::infra::sqlite::agent_registry::SqliteAgentRepository;
 use crate::infra::sqlite::tickets::{TicketContentUpdate, TicketRepository, TicketView};
+use serde_json::json;
 
 /// The ticket service: the ticket-resource endpoint surface (list/get/
 /// update/delete/restore/board/review-prompt).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TicketService {
     tickets: TicketRepository,
+    /// The agent registry (add-agent-registry D3): the assign-agent write
+    /// path validates the assigned name against it (404 unknown) — concrete
+    /// repository dependency, the house pattern.
+    agents: SqliteAgentRepository,
     events: EventLogService,
 }
 
@@ -171,6 +177,59 @@ impl TicketService {
             )
             .await?;
         Ok(ticket)
+    }
+
+    /// Ticket agent assignment (add-agent-registry D3): sets or clears the
+    /// ticket's assigned agent (a registry name; `None` unassigns). Guards:
+    /// 404 unknown ticket ([`get`](Self::get)), 404 unknown agent (a non-empty
+    /// name must exist in the registry), 409 Done (terminal). The assignment
+    /// writes the plain column ([`set_assigned_agent`](TicketRepository::
+    /// set_assigned_agent)); this method adds the guards + the `agent_assigned`
+    /// event on the ticket's History carrying `{agent, previous}` —
+    /// assignment IS ticket state, so it rides the timeline. Idempotent: an
+    /// assignment that changes nothing returns as-is WITHOUT a second event
+    /// (the soft-delete precedent).
+    pub async fn assign_agent(
+        &self,
+        reference: &str,
+        agent: Option<String>,
+        actor: Actor,
+    ) -> laravel::Result<TicketView> {
+        let ticket = self.get(reference).await?;
+        if ticket.is_terminal() {
+            return Err(laravel::abort_with(
+                409,
+                format!(
+                    "ticket {} is Done — Done is terminal, no further action is accepted",
+                    ticket.reference()
+                ),
+            ));
+        }
+        // The assigned name must exist in the registry (404 unknown) — the
+        // empty-clears convention already turned "" into `None` (unassign),
+        // and an unassign never needs a registry lookup.
+        if let Some(name) = &agent {
+            self.agents
+                .get(name)
+                .await
+                .map_err(|error| laravel::abort_with(500, error.to_string()))?
+                .ok_or_else(|| laravel::abort_with(404, format!("agent {name} is not registered")))?;
+        }
+
+        let previous = ticket.assigned_agent.clone();
+        if previous == agent {
+            // Idempotent: the assignment stands as-is, no second event.
+            return Ok(ticket);
+        }
+        let updated = self.tickets.set_assigned_agent(reference, agent.clone()).await?;
+        let detail = json!({
+            "agent": agent,
+            "previous": previous,
+        });
+        self.events
+            .record(reference, EventKind::AgentAssigned, actor, detail.to_string())
+            .await?;
+        Ok(updated)
     }
 
     /// The engine's actionable rule for ticket-resource mutations: Done

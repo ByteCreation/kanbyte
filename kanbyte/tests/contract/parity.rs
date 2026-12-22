@@ -126,7 +126,8 @@ pub fn assert_dual_path_parity(side_a: &[StoredEvent], actor_a: &str, side_b: &[
 
 /// One ticket's normalized state snapshot — what "identical resulting state"
 /// means across the two paths (references normalized; tags are agent-generated
-/// words, compared as-is).
+/// words, compared as-is; `assigned_agent` is the registry name add-agent-
+/// registry put on the ticket resource — compared as-is, null when unassigned).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TicketSnapshot {
     pub stage: String,
@@ -134,6 +135,7 @@ pub struct TicketSnapshot {
     pub title: String,
     pub description: String,
     pub tags: Vec<String>,
+    pub assigned_agent: Option<String>,
 }
 
 /// The ticket snapshots of the given references, in the given order (chain
@@ -153,6 +155,7 @@ pub async fn ticket_snapshots(references: &[String]) -> Vec<TicketSnapshot> {
             title: normalize_refs(&ticket.title),
             description: normalize_refs(&ticket.description),
             tags: ticket.tags.clone(),
+            assigned_agent: ticket.assigned_agent.clone(),
         });
     }
     snapshots

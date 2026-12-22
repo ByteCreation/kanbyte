@@ -61,6 +61,15 @@ pub struct UpdatePrompt {
     pub message: String,
 }
 
+/// Assign-agent input (add-agent-registry D3): the registry name to assign.
+/// The empty-clears convention turns an empty string into `None` — both empty
+/// and absent UNASSIGN the ticket (the control's "unassigned" choice).
+#[laravel::input]
+#[validate(anyone)]
+pub struct AssignAgent {
+    pub agent: Option<String>,
+}
+
 /// `GET /api/tickets` — every ticket (inactive included; the board filters).
 pub async fn index() -> laravel::Result<Json<Value>> {
     let tickets = TicketService::new().list().await?;
@@ -156,5 +165,22 @@ pub async fn update_prompt(
         .update_prompt(&reference, &input.message, actor)
         .await?;
     crate::application::delivery::deliver_to_owning_agent(&reference, &input.message).await;
+    Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
+}
+
+/// `POST /api/tickets/{reference}/assign-agent` — the Assign control's parity
+/// endpoint (add-agent-registry D3; board-ui): sets or clears the ticket's
+/// assigned agent. Body `{agent}` — a registry name, or empty/absent to
+/// unassign. 404 unknown ticket/agent, 409 Done; the `agent_assigned` event
+/// (`{agent, previous}`) rides the ticket's History. No live delivery — the
+/// assignment takes effect at the NEXT Go (the pin chain reads it there).
+pub async fn assign_agent(
+    Params(reference): Params<String>,
+    Valid(input): Valid<AssignAgent>,
+) -> laravel::Result<Json<Value>> {
+    let actor = authenticated_actor()?;
+    let ticket = TicketService::new()
+        .assign_agent(&reference, input.agent, actor)
+        .await?;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }

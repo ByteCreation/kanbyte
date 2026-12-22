@@ -34,7 +34,7 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
     let body = app.get("/api/settings").await.assert_ok().json();
 
     let settings = body["settings"].as_array().expect("the settings array");
-    assert_eq!(settings.len(), 10, "every registry item is listed");
+    assert_eq!(settings.len(), 11, "every registry item is listed");
 
     // A fresh store: no overrides — every item resolves from env/default.
     assert!(settings.iter().all(|item| item["source"] != "db"));
@@ -71,6 +71,20 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
         .find(|item| item["key"] == "heartbeat_timeout_seconds")
         .expect("heartbeat_timeout_seconds is listed");
     assert!(heartbeat["value"].is_number());
+
+    // The Agents group item (add-agent-registry, gap G4): listed, choice-typed,
+    // unset by default (the pin chain falls through), no env tier.
+    let default_assigned = settings
+        .iter()
+        .find(|item| item["key"] == "agent.default_assigned")
+        .expect("agent.default_assigned is listed");
+    assert_eq!(default_assigned["group"], "Agents");
+    assert_eq!(default_assigned["type"], "choice");
+    assert_eq!(default_assigned["source"], "default");
+    assert!(
+        default_assigned["value"].is_null(),
+        "unset ⇒ the pin chain falls through"
+    );
 }
 
 #[laravel::test]

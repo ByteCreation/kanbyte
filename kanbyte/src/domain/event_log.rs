@@ -57,7 +57,10 @@ impl Actor {
 /// `TodoCreated` and `TodoDescriptionUpdated` are beyond R1 as well
 /// (add-todo-creation): todo creation and description edits are distinct
 /// logged events, so History separates a todo being minted, an edit being
-/// recorded on it, and a status move on it.
+/// recorded on it, and a status move on it. `AgentRegistryChanged` and
+/// `AgentAssigned` are beyond R1 too (add-agent-registry): the registry audit
+/// (ticketless, like `ConfigChanged`) and the ticket's agent assignment
+/// (ticket state, `{agent, previous}`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     TicketCreated,
@@ -122,6 +125,18 @@ pub enum EventKind {
     /// previous-stage sub-agent archival keeps using `SubAgentArchived` —
     /// one act, one kind.
     OwningSessionArchived,
+    /// Agent registry audit (add-agent-registry D2) — every create/update/
+    /// remove of a registry entry, ticketless (system-scoped, like
+    /// `ConfigChanged`), carrying `{action, name, fields}` in the detail with
+    /// the request's actor channel. The registry is configuration, not ticket
+    /// state. Beyond history-and-event-log R1, additive.
+    AgentRegistryChanged,
+    /// Ticket agent assignment (add-agent-registry D3) — logged on the
+    /// ticket's History when `POST /api/tickets/{ref}/assign-agent` sets or
+    /// clears the ticket's assigned agent, carrying `{agent, previous}`.
+    /// Assignment IS ticket state, so it rides the ticket's timeline. Beyond
+    /// history-and-event-log R1, additive.
+    AgentAssigned,
 }
 
 /// An appended event. Private fields with read-only accessors: once appended,

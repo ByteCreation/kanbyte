@@ -41,6 +41,12 @@ pub struct Ticket {
     pub status: TicketStatus,
     #[default]
     pub tags: Json<Vec<String>>,
+    /// The ticket's assigned agent (add-agent-registry D3): a registry name,
+    /// optional — an unassigned ticket resolves its spawn pin through
+    /// `agent.default_assigned` → the global `opencode_model` → the server
+    /// default. No FK: a removed registry name degrades to the documented
+    /// fallback. Set through `POST /api/tickets/{reference}/assign-agent`.
+    pub assigned_agent: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

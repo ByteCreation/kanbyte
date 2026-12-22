@@ -18,9 +18,12 @@
 //! no framework/DB/HTTP types in signatures.
 //!
 //! **Reserved namespace (D6)**: `agent.*` keys belong to the gap-G4 change
-//! (agent-identity model → avatar/assignment defaults). This change reserves
-//! the namespace only — no `agent.*` item is implemented, and
-//! [`SettingKey::parse`] refuses them (404 at the HTTP layer).
+//! (agent-identity model → avatar/assignment defaults). add-agent-registry
+//! lands the first item there — `agent.default_assigned` (the pin-chain tier
+//! between the ticket's assigned agent and the global `opencode_model`) — and
+//! [`SettingKey::parse`] accepts exactly that key; every other `agent.*` name
+//! still refuses (404 at the HTTP layer), so the namespace stays an additive
+//! extension point.
 
 use std::fmt;
 use std::future::Future;
@@ -114,7 +117,8 @@ impl SettingValueType {
 /// key → group/label/value-type/validation/secret/take-effect metadata.
 /// Deployment-level values (bind address, published ports, app URL, app key,
 /// database/volume paths — D4) are deliberately ABSENT: they stay env-owned
-/// per DEPLOYMENT.md. The `agent.*` namespace is reserved for gap G4 (D6).
+/// per DEPLOYMENT.md. The `agent.*` namespace opened with add-agent-registry
+/// (gap G4): `agent.default_assigned` is the first item there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingKey {
     /// Appearance (D3): light | dark; unset = follow the OS. No env tier.
@@ -140,11 +144,16 @@ pub enum SettingKey {
     /// The OpenCode server password (D5): env-only secret, listed valueless,
     /// never read/stored/served, PUT/DELETE ⇒ 404.
     OpencodePassword,
+    /// The default assigned agent (add-agent-registry D3, gap G4): a registry
+    /// name (choice — validated against the enabled pool on save), the pin
+    /// tier between the ticket's assigned agent and the global
+    /// `opencode_model`. No env tier; unset ⇒ the chain falls through.
+    AgentDefaultAssigned,
 }
 
 impl SettingKey {
     /// Every key in registry order (the page lists them in this order, grouped).
-    pub const ALL: [SettingKey; 10] = [
+    pub const ALL: [SettingKey; 11] = [
         SettingKey::Theme,
         SettingKey::LiveSpawn,
         SettingKey::OpencodeModel,
@@ -155,6 +164,7 @@ impl SettingKey {
         SettingKey::HighThinking,
         SettingKey::KanbyteApiBase,
         SettingKey::OpencodePassword,
+        SettingKey::AgentDefaultAssigned,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -169,20 +179,24 @@ impl SettingKey {
             Self::HighThinking => "high_thinking",
             Self::KanbyteApiBase => "kanbyte_api_base",
             Self::OpencodePassword => "opencode_password",
+            Self::AgentDefaultAssigned => "agent.default_assigned",
         }
     }
 
-    /// Parses a key string; `None` for unknown keys AND the reserved `agent.*`
-    /// namespace (D6 — G4's change registers its own items there).
+    /// Parses a key string; `None` for unknown keys and for every `agent.*`
+    /// name EXCEPT `agent.default_assigned` (add-agent-registry landed the
+    /// first item in the reserved namespace; the rest still refuse — 404 at
+    /// the HTTP layer, so the namespace stays an additive extension point).
     pub fn parse(value: &str) -> Option<SettingKey> {
         SettingKey::ALL.into_iter().find(|key| key.as_str() == value)
     }
 
     /// The page group (data-driven from the registry — new groups are additive;
-    /// the reserved Agents group has no items yet, D6).
+    /// the Agents group opened with add-agent-registry, gap G4).
     pub fn group(self) -> &'static str {
         match self {
             Self::Theme => "Appearance",
+            Self::AgentDefaultAssigned => "Agents",
             _ => "Agent runtime",
         }
     }
@@ -199,12 +213,13 @@ impl SettingKey {
             Self::HighThinking => "High thinking",
             Self::KanbyteApiBase => "KanByte API base",
             Self::OpencodePassword => "OpenCode password",
+            Self::AgentDefaultAssigned => "Default assigned agent",
         }
     }
 
     pub fn value_type(self) -> SettingValueType {
         match self {
-            Self::Theme => SettingValueType::Choice,
+            Self::Theme | Self::AgentDefaultAssigned => SettingValueType::Choice,
             Self::LiveSpawn | Self::HighThinking => SettingValueType::Boolean,
             Self::HeartbeatTimeoutSeconds | Self::StallTimeoutSeconds => SettingValueType::Integer,
             Self::OpencodeApiUrl | Self::KanbyteApiBase => SettingValueType::Url,
@@ -231,6 +246,7 @@ impl SettingKey {
             Self::OpencodeApiUrl | Self::KanbyteApiBase => "http(s) URL",
             Self::HerdrBin => "non-empty string",
             Self::OpencodePassword => "env-only secret — not configurable here",
+            Self::AgentDefaultAssigned => "an enabled agent's name (the Agents pool), or unset",
         }
     }
 
@@ -248,17 +264,19 @@ impl SettingKey {
             Self::HighThinking => "live (read at roster spawn)",
             Self::KanbyteApiBase => "live (read at spawn, connection header)",
             Self::OpencodePassword => "live (read per call, env-only)",
+            Self::AgentDefaultAssigned => "live (read at spawn)",
         }
     }
 
     /// The built-in default — the final tier of the resolution order (D1).
     /// `None` = no default: theme (unset = follow the OS, D3), the optional
-    /// model pin (unset ⇒ the OpenCode server's default), and the secret (never
+    /// model pin (unset ⇒ the OpenCode server's default), the default assigned
+    /// agent (unset ⇒ the pin chain falls through), and the secret (never
     /// read — D5). Mirrors the config-section defaults in
     /// `src/config/services.rs`.
     pub fn default_value(self) -> Option<&'static str> {
         match self {
-            Self::Theme | Self::OpencodeModel | Self::OpencodePassword => None,
+            Self::Theme | Self::OpencodeModel | Self::OpencodePassword | Self::AgentDefaultAssigned => None,
             Self::LiveSpawn => Some("false"),
             Self::OpencodeApiUrl => Some("http://127.0.0.1:4096"),
             Self::HerdrBin => Some("herdr"),
@@ -310,6 +328,17 @@ impl SettingKey {
                 }
             }
             Self::OpencodePassword => Err("secret keys are not configurable through settings".to_string()),
+            Self::AgentDefaultAssigned => {
+                // The name shape (the registry's unique-name rule); the POOL
+                // membership check (enabled entries only) lives in the service's
+                // save path — the domain stays pure (no store access).
+                let trimmed = value.trim();
+                if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) || trimmed.chars().count() > 64 {
+                    Err("expected an enabled agent's name (no whitespace, max 64 chars)".to_string())
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 }
@@ -500,15 +529,22 @@ mod tests {
                 "every item takes effect live (D4)"
             );
         }
-        assert_eq!(SettingKey::ALL.len(), 10);
+        assert_eq!(SettingKey::ALL.len(), 11);
     }
 
     #[test]
-    fn the_reserved_agent_namespace_is_not_a_key() {
-        // D6: the namespace is reserved for gap G4 — no item ships here, and
-        // parse refuses it (404 at the HTTP layer).
+    fn the_agent_namespace_accepts_only_the_default_assigned_key() {
+        // add-agent-registry (gap G4) lifted the parse guard for exactly one
+        // key: `agent.default_assigned` parses, and every OTHER `agent.*` name
+        // still refuses (404 at the HTTP layer — the namespace stays an
+        // additive extension point).
+        assert_eq!(
+            SettingKey::parse("agent.default_assigned"),
+            Some(SettingKey::AgentDefaultAssigned)
+        );
         assert_eq!(SettingKey::parse("agent.avatar"), None);
         assert_eq!(SettingKey::parse("agent."), None);
+        assert_eq!(SettingKey::parse("agent.default_assigned_x"), None);
         assert_eq!(SettingKey::parse("theme"), Some(SettingKey::Theme));
         assert_eq!(SettingKey::parse("nonsense"), None);
     }
@@ -566,6 +602,13 @@ mod tests {
 
         // D5: the secret key is refused structurally — never valid.
         assert!(SettingKey::OpencodePassword.validate("anything").is_err());
+
+        // add-agent-registry: the name shape (the pool membership check lives
+        // in the service's save path — the domain stays pure).
+        assert!(SettingKey::AgentDefaultAssigned.validate("spec-writer").is_ok());
+        assert!(SettingKey::AgentDefaultAssigned.validate("").is_err());
+        assert!(SettingKey::AgentDefaultAssigned.validate("two words").is_err());
+        assert!(SettingKey::AgentDefaultAssigned.validate(&"x".repeat(65)).is_err());
     }
 
     #[test]
@@ -590,5 +633,10 @@ mod tests {
             Some("http://127.0.0.1:8000/api")
         );
         assert_eq!(SettingKey::OpencodePassword.default_value(), None, "never read (D5)");
+        assert_eq!(
+            SettingKey::AgentDefaultAssigned.default_value(),
+            None,
+            "unset ⇒ the pin chain falls through (add-agent-registry D3)"
+        );
     }
 }

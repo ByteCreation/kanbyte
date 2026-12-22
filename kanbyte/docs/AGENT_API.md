@@ -17,7 +17,7 @@ path (api-parity R4).
 
 - **Parity matrix** (control → endpoint → pre-state → delta → events →
   actor → contract-test): [`parity-matrix.md`](parity-matrix.md)
-- **Route surface**: `src/routes/api.rs` (39 routes: 38 scoped + the
+- **Route surface**: `src/routes/api.rs` (44 routes: 43 scoped + the
   framework demo `GET /api/version`)
 - **Base URL**: `http://<host>:<port>/api` (dev: `:8000`; container
   deployments: the `KANBYTE_PORT` published port — see
@@ -121,6 +121,8 @@ Resource scopes (the `require_scope` vocabulary,
 | `runs:write` | the agent heartbeat endpoint |
 | `settings:read` | the settings listing (`GET /api/settings` — every registry item resolved; secrets valueless) |
 | `settings:write` | settings override writes (`PUT`/`DELETE /api/settings/{key}`; secret keys stay env-only) |
+| `agents:read` | the agent registry listing (`GET /api/agents` — every entry, disabled included) |
+| `agents:write` | agent registry writes (`POST /api/agents`, `PATCH`/`DELETE /api/agents/{name}`) |
 
 Special entries:
 
@@ -195,17 +197,18 @@ instead of guessing. Config: `OPENCODE_API_URL` /
 | --- | --- |
 | 401 | invalid or revoked token; request not authenticated |
 | 403 | the token lacks the route's scope |
-| 404 | unknown ticket / todo / run / prompt stage / artifact / setting key (including secret keys — they are not configurable, add-settings-page D5) — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
+| 404 | unknown ticket / todo / run / prompt stage / artifact / setting key / agent name (including secret keys — they are not configurable, add-settings-page D5) — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
 | 409 | **Done is terminal** — no action is accepted on a Done ticket (ticket-lifecycle R5); also state conflicts (restore of an active ticket, green light on a non-Pending Brief) |
-| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an invalid settings value — the reason names the key's rules, §3.7) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
+| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an invalid settings value — the reason names the key's rules, §3.7; an invalid agent registry field — duplicate name / bad pin or icon shape, §3.8; an `agent.default_assigned` value outside the enabled pool) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
 
 ## 3. Endpoint reference
 
 Every endpoint below is a parity endpoint unless marked agent-API-only (the
 trigger mapping is in [`parity-matrix.md`](parity-matrix.md) § Reverse
 coverage). Shapes: a ticket is `{db_id, reference, title, description, stage,
-status, tags}` (`stage`: `brief|spec|tasks|review|test|done`; `status`:
-`pending|green-lit|in-progress|closed|done|inactive`); the compact todo is
+status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
+`status`: `pending|green-lit|in-progress|closed|done|inactive`;
+`assigned_agent`: a registry agent name or `null`); the compact todo is
 `{db_id, id, status}` (`status`: `future|in-progress|complete|paused|record-only`).
 
 ### 3.1 Tickets
@@ -220,6 +223,7 @@ status, tags}` (`stage`: `brief|spec|tasks|review|test|done`; `status`:
 | `POST /api/tickets/{reference}/restore` | **tickets:write** — agent-API-only: returns an `inactive` ticket to active + `ticket_restored` event. → `{ticket}`. 409 unless inactive. |
 | `POST /api/tickets/{reference}/review-prompt` | **tickets:write** — the Review-link channel (board-ui R4/F8): a central prompt to the owning KanByte agent to review/edit the ticket. Body `{message (required)}`. → `{ticket}`; logs `message_injected` + best-effort live delivery (§2.5). 409 Done; 422 inactive. |
 | `POST /api/tickets/{reference}/update-prompt` | **tickets:write** — the Update control's channel (board-ui R3/F3): a prompt to the agent executing this ticket (Tasks/Review/Test cards) — distinct from the review-prompt channel (R4 is a review/edit request): the event carries the update-specific detail. Body `{message (required)}`. → `{ticket}`; logs `message_injected` ("update prompt to the executing agent: …") + best-effort live delivery (§2.5). 409 Done; 422 inactive / empty message. |
+| `POST /api/tickets/{reference}/assign-agent` | **tickets:write** — the board's Assign control (add-agent-registry): sets or clears the ticket's assigned agent. Body `{agent (required; "" or absent unassigns)}` — the name must exist in the registry (§3.8). → `{ticket}` (carries `assigned_agent`); logs `agent_assigned` (`{agent, previous}`) on the ticket's History. Idempotent — an unchanged assignment stands as-is, no second event. 404 unknown ticket / unknown agent name; 409 Done. |
 
 ### 3.2 Pipeline triggers, the gate, and stage outcomes
 
@@ -249,7 +253,10 @@ authenticates with when `KANBYTE_SEED_TOKEN` is set (§2.4), and the
 **heartbeat guidance** for the runs the spawn minted (the owning run's id +
 its `POST /api/agent-runs/{id}/heartbeat` endpoint, plus the roster run ids —
 agent-integration R6: the supervisor sweep marks silent runs stalled, so the
-agent must be told how to keep its runs alive). Spawn is
+agent must be told how to keep its runs alive). The owning session's model pin
+resolves through the **pin chain** (§3.8): the ticket's assigned agent's pin →
+`agent.default_assigned`'s pin → the global `opencode_model` → the server
+default. Spawn is
 **idempotent** (a ticket that already has runs skips it — a retried `go`
 never duplicates a roster) and **fail-soft by contract**: any adapter failure
 (OpenCode unreachable, herdr absent, unseeded stage prompt) is audited as an
@@ -311,19 +318,48 @@ use, so an override takes effect on the next use without a restart.
 The registry (`src/domain/settings.rs`): `theme`, `live_spawn`,
 `opencode_model`, `opencode_api_url`, `herdr_bin`,
 `heartbeat_timeout_seconds`, `stall_timeout_seconds`, `high_thinking`,
-`kanbyte_api_base`, plus the env-only secret `opencode_password` (listed
-valueless; PUT/DELETE ⇒ 404 — secrets are never configurable through
-settings, D5). Deployment-level values (bind address, ports, app URL/key,
-database paths) are excluded and stay env-owned (DEPLOYMENT.md). The `agent.*`
-namespace is reserved for gap G4 (no items yet).
+`kanbyte_api_base`, `agent.default_assigned`, plus the env-only secret
+`opencode_password` (listed valueless; PUT/DELETE ⇒ 404 — secrets are never
+configurable through settings, D5). Deployment-level values (bind address,
+ports, app URL/key, database paths) are excluded and stay env-owned
+(DEPLOYMENT.md). `agent.default_assigned` (the Agents group,
+add-agent-registry) is a CHOICE key: a registry agent name or unset — validated
+against the ENABLED pool on save (a non-pool name ⇒ 422); it is the second
+tier of the Go-time model-pin chain (§3.2). The rest of the `agent.*`
+namespace stays reserved.
 
-### 3.8 Tokens
+### 3.8 Agent registry + assignment (add-agent-registry)
+
+The registry is kanbyte's OWN server-side agent inventory (design decision
+13): its own SQLite table, its own events, its own portability story (a fresh
+DB starts empty). kanbyte NEVER calls the OpenCode server's agent endpoints —
+the registry's `model` pin travels the already-wired `POST /api/session` body
+path (§3.2), and the icon is kanbyte-rendered. One state, two doors: the
+settings Agents group and agents read/write through these SAME endpoints
+(decision 9).
+
+| | |
+| --- | --- |
+| `GET /api/agents` | **agents:read** — every registry entry, name order (DISABLED entries included — the settings group renders them; the board's Assign dropdown filters to the enabled pool client-side). → `{agents: [{name, role, model, icon, enabled}, …]}` — `model` is the optional `providerID/modelID` pin, `icon` the optional glyph key or image URL, `enabled` the pool membership. |
+| `POST /api/agents` | **agents:write** — registers a new entry. Body `{name (required, ≤64, no whitespace), role (required), model?, icon?, enabled? (default true — a new agent joins the pool)}`. → **201** `{agent}`; logs `agent_registry_changed` (ticketless; `{action: "created", name, fields}` — the full field set). 422 duplicate name / invalid field shape. |
+| `PATCH /api/agents/{name}` | **agents:write** — merge-update (the framework's `Sometimes` three states): a field the request leaves out keeps its stored value, an explicit null/blank clears it, a value replaces it. Body: every field optional (`role`, `model`, `icon`, `enabled`). → `{agent}`; logs `agent_registry_changed` (`{action: "updated", name, fields}` — the CHANGED fields only). 404 unknown name (NO event); 422 invalid value. |
+| `DELETE /api/agents/{name}` | **agents:write** — removes the entry (hard delete — the registry is configuration, not ticket state). → `{agent}` (the removed entry's fields); logs `agent_registry_changed` (`{action: "removed", name, fields}` — the full field set, the only record). 404 unknown name (NO event). An assignment naming a removed agent degrades to the documented fallback (no FK — D3). |
+
+**The Go-time model-pin chain** (add-agent-registry D3; `src/application/live_spawn.rs`):
+at Go time the live spawn resolves the owning session's model pin in order —
+**the ticket's assigned agent's pin → `agent.default_assigned`'s pin → the
+global `opencode_model` setting → the server default**. The front two tiers
+are fail-soft (a broken pin warns and falls through); the global tier and its
+error behavior are unchanged. The chain runs on BOTH the spawn and the
+archive path (the owning session's pin resolves identically either way).
+
+### 3.9 Tokens
 
 See §2.3: `GET /api/tokens` (list, value-free), `POST /api/tokens` (issue —
 value shown once), `DELETE /api/tokens/{id}` (revoke, idempotent). All
 **tokens:admin**.
 
-### 3.9 Events, board, history
+### 3.10 Events, board, history
 
 | | |
 | --- | --- |
@@ -361,6 +397,8 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
 | `agent_spawn_failed` | a failed Go-triggered live agent spawn (add-live-agent-spawn L7) — an audit of an ATTEMPT; the ticket transition stands |
 | `config_changed` | a settings override set/cleared (add-settings-page D9) — ticketless (system-scoped, like `stage_prompt_version_appended`); the detail carries `{key, old_value, new_value, old_source, new_source}` and the request's actor channel |
+| `agent_registry_changed` | an agent registry create/update/remove (add-agent-registry D2) — ticketless (the registry is configuration, like `config_changed`); the detail carries `{action, name, fields}` (the changed fields only on update; the full set on create/remove) and the request's actor channel |
+| `agent_assigned` | a ticket's assigned agent set/cleared (add-agent-registry D3; logged on the ticket's History) — the detail carries `{agent, previous}` (nulls when unset/unassigned); idempotent (an unchanged assignment logs no second event) |
 
 Actors on events: `human-UI` / `Overseer-Agent` / `KanByte agent` / `auto`
 (§1.3). The event log is append-only — never edited or deleted.

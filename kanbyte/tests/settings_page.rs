@@ -17,15 +17,20 @@ async fn the_settings_page_renders_every_registry_item_resolved(app: Application
         .assert_ok()
         .assert_inertia()
         .component("Settings")
-        .has_count("settings", 10)
-        // Registry order: theme first, the secret last (D5 — valueless).
+        .has_count("settings", 11)
+        // Registry order: theme first, the secret at 9, the Agents-group item
+        // appended last (add-agent-registry — index 9 stays the secret's).
         .equals("settings.0.key", "theme")
         .equals("settings.0.group", "Appearance")
         .equals("settings.0.value", json!(null))
         .equals("settings.0.source", "default")
         .equals("settings.9.key", "opencode_password")
         .equals("settings.9.secret", json!(true))
-        .equals("settings.9.value", json!(null));
+        .equals("settings.9.value", json!(null))
+        .equals("settings.10.key", "agent.default_assigned")
+        .equals("settings.10.group", "Agents")
+        .equals("settings.10.type", "choice")
+        .equals("settings.10.value", json!(null));
 }
 
 #[laravel::test]

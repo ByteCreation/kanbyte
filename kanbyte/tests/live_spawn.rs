@@ -11,10 +11,13 @@ use laravel::Application;
 use laravel::testing::prelude::*;
 
 use app::application::live_spawn::LiveSpawnService;
+use app::application::settings::SettingsService;
 use app::application::stage_prompts::StagePromptStore;
 use app::domain::{
-    Actor, EdgeKind, Herdr, HerdrTabId, RunStatus, SessionDriver, SessionDriverError, SessionId, Stage, ThinkingLevel,
+    Actor, AgentRegistryEntry, AgentRepository, EdgeKind, Herdr, HerdrTabId, RunStatus, SessionDriver,
+    SessionDriverError, SessionId, SettingKey, Stage, ThinkingLevel,
 };
+use app::infra::sqlite::agent_registry::SqliteAgentRepository;
 use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
@@ -826,5 +829,173 @@ async fn test_outcome_advance_stands_when_the_chain_close_archive_fails(app: App
     assert!(
         events.iter().any(|event| event.kind == "ticket_closed"),
         "the transition's own events stand"
+    );
+}
+
+// --- add-agent-registry task 4.3: the Go-time pin chain (D3) ----------------
+//
+// The chain: the ticket's assigned agent's pin → `agent.default_assigned`'s
+// pin → the global `opencode_model` setting → the server default. Hermetic by
+// construction — `resolve_model_pin` reads the stores and returns the pin; no
+// driver, no spawn, no OpenCode server is ever touched (owner guardrail: no
+// live agents from test activity).
+
+fn registry_entry(name: &str, model: Option<&str>) -> AgentRegistryEntry {
+    AgentRegistryEntry {
+        name: name.to_string(),
+        role: "the test agent".to_string(),
+        model: model.map(str::to_string),
+        icon: None,
+        enabled: true,
+    }
+}
+
+/// The tier-4 app: the global model env tier cleared (a blank env value reads
+/// as unset — the framework filters blanks), so an unconfigured ticket
+/// resolves to NO pin at all: the server default.
+fn app_no_global_model() -> Application {
+    app::testing::configure().with_env("OPENCODE_MODEL", "").create()
+}
+
+/// Tier 4 — nothing configured anywhere: no pin, the server default applies.
+#[laravel::test(app = app_no_global_model)]
+async fn the_pin_chain_falls_through_to_the_server_default(_app: Application) {
+    let reference = tasks_ticket("unconfigured pin").await;
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        None,
+        "no assignment, no default, no global model ⇒ the server default"
+    );
+}
+
+/// Tier 3 — the global `opencode_model` setting carries an unassigned ticket.
+#[laravel::test]
+async fn the_global_model_tier_covers_an_unassigned_ticket(_app: Application) {
+    SettingsService::new()
+        .set(SettingKey::OpencodeModel, "global/model", Actor::HumanUi)
+        .await
+        .unwrap();
+    let reference = tasks_ticket("global pin").await;
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        Some("global/model".to_string())
+    );
+}
+
+/// Tier 2 — `agent.default_assigned` names a registry agent with a pin: it
+/// beats the global tier for every unassigned ticket.
+#[laravel::test]
+async fn the_default_assigned_tier_beats_the_global_tier(_app: Application) {
+    let agents = SqliteAgentRepository;
+    agents
+        .create(&registry_entry("bo", Some("provider/default-model")))
+        .await
+        .unwrap();
+    SettingsService::new()
+        .set(SettingKey::AgentDefaultAssigned, "bo", Actor::HumanUi)
+        .await
+        .unwrap();
+    SettingsService::new()
+        .set(SettingKey::OpencodeModel, "global/model", Actor::HumanUi)
+        .await
+        .unwrap();
+
+    let reference = tasks_ticket("default pin").await;
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        Some("provider/default-model".to_string()),
+        "the default assigned agent's pin fronts the global tier"
+    );
+}
+
+/// Tier 1 — the ticket's assigned agent's pin beats both the default and the
+/// global tier.
+#[laravel::test]
+async fn the_assigned_agents_pin_wins(_app: Application) {
+    let agents = SqliteAgentRepository;
+    agents
+        .create(&registry_entry("ada", Some("provider/assigned-model")))
+        .await
+        .unwrap();
+    agents
+        .create(&registry_entry("bo", Some("provider/default-model")))
+        .await
+        .unwrap();
+    let settings = SettingsService::new();
+    settings
+        .set(SettingKey::AgentDefaultAssigned, "bo", Actor::HumanUi)
+        .await
+        .unwrap();
+    settings
+        .set(SettingKey::OpencodeModel, "global/model", Actor::HumanUi)
+        .await
+        .unwrap();
+
+    let reference = tasks_ticket("assigned pin").await;
+    TicketRepository
+        .set_assigned_agent(&reference, Some("ada".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        Some("provider/assigned-model".to_string()),
+        "the assigned agent's pin is the first tier"
+    );
+}
+
+/// The documented fall-throughs: an assigned agent WITHOUT a pin, an assigned
+/// name the registry no longer carries (removed later — no FK, D3), and an
+/// unknown assignment all degrade to the next tier instead of failing.
+#[laravel::test]
+async fn missing_pins_and_removed_agents_fall_through(_app: Application) {
+    let agents = SqliteAgentRepository;
+    agents.create(&registry_entry("cod", None)).await.unwrap();
+    agents
+        .create(&registry_entry("bo", Some("provider/default-model")))
+        .await
+        .unwrap();
+    SettingsService::new()
+        .set(SettingKey::AgentDefaultAssigned, "bo", Actor::HumanUi)
+        .await
+        .unwrap();
+
+    // An assigned agent with no pin ⇒ the default tier.
+    let pinless = tasks_ticket("pinless assign").await;
+    TicketRepository
+        .set_assigned_agent(&pinless, Some("cod".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&pinless).await.unwrap(),
+        Some("provider/default-model".to_string())
+    );
+
+    // An assignment naming a name the registry no longer carries ⇒ the default
+    // tier (the removal degrades the assignment, D3).
+    agents
+        .create(&registry_entry("fin", Some("provider/gone-model")))
+        .await
+        .unwrap();
+    let ghost = tasks_ticket("ghost assign").await;
+    TicketRepository
+        .set_assigned_agent(&ghost, Some("fin".to_string()))
+        .await
+        .unwrap();
+    agents.remove("fin").await.unwrap();
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&ghost).await.unwrap(),
+        Some("provider/default-model".to_string()),
+        "a removed agent's assignment degrades to the next tier"
+    );
+
+    // An assignment the registry never carried ⇒ the default tier.
+    let never = tasks_ticket("never assign").await;
+    TicketRepository
+        .set_assigned_agent(&never, Some("not-registered".to_string()))
+        .await
+        .unwrap();
+    assert_eq!(
+        LiveSpawnService::new().resolve_model_pin(&never).await.unwrap(),
+        Some("provider/default-model".to_string())
     );
 }

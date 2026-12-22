@@ -24,13 +24,14 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::application::agent_registry::AgentRegistryService;
 use crate::application::agent_supervisor::AgentSupervisorService;
 use crate::application::dependencies::DependencyResolver;
 use crate::application::tickets::TicketService;
 use crate::application::todos::TodoService;
 use crate::domain::{AgentRun, DependencyTarget, TodoId};
 use crate::http::handlers::board::BoardFilters;
-use crate::http::handlers::serializers::{board_columns, todo_json};
+use crate::http::handlers::serializers::{agent_json, board_columns, todo_json};
 
 /// `GET /[?tag=…]` — the Board page. Props:
 ///
@@ -46,6 +47,12 @@ use crate::http::handlers::serializers::{board_columns, todo_json};
 /// - `stalledTickets` — the tickets whose agent run the supervisor sweep has
 ///   marked stalled (Phase F-2; the F9 stall badge — derived display state,
 ///   NOT a new endpoint; read through the application supervisor service).
+/// - `agents` — the agent registry (add-agent-registry D1/D3; single fetch):
+///   every entry with its name/role/icon/enabled — the card Assign dropdown
+///   lists the ENABLED names, the card avatar resolves each ticket's
+///   `assigned_agent` icon from the same list (gap G4 closure). The ticket
+///   cards themselves carry `assigned_agent` through the shared
+///   [`board_columns`] (the one assembly `GET /api/board` renders too).
 pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> {
     let service = TicketService::new();
 
@@ -123,6 +130,17 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
     stalled_tickets.sort();
     stalled_tickets.dedup();
 
+    // The agent registry (add-agent-registry; single fetch): every entry
+    // rides the page — the Assign dropdown filters to the enabled names, the
+    // card avatars resolve icons by name from the same list (the ticket cards
+    // carry `assigned_agent` through `board_columns` above).
+    let agents: Vec<Value> = AgentRegistryService::new()
+        .list()
+        .await?
+        .iter()
+        .map(agent_json)
+        .collect();
+
     Ok(inertia::render(
         "Board",
         props! {
@@ -132,6 +150,7 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
             todos => todos,
             dependencies => dependencies,
             stalledTickets => stalled_tickets,
+            agents => agents,
         },
     ))
 }

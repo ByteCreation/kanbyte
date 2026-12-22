@@ -8,7 +8,13 @@ import { TagFilter } from '../components/board/TagFilter';
 import { GearIcon, MoonIcon, SunIcon } from '../components/board/icons';
 import { useEventStream } from '../hooks/useEventStream';
 import { useTheme } from '../lib/theme';
-import type { BoardColumn as BoardColumnData, DependencyEdge, EventRow, TodoResource } from '../types/board';
+import type {
+    AgentRegistryEntry,
+    BoardColumn as BoardColumnData,
+    DependencyEdge,
+    EventRow,
+    TodoResource,
+} from '../types/board';
 
 // The Board page (Phase F-1; task 6.1; board-ui R1): six stage columns
 // (Brief, Spec, Tasks, Review, Test, Done — overall.drawio order) + the
@@ -36,12 +42,17 @@ interface Props {
     /** F9 stall badge: tickets whose agent run is stalled (derived display
      *  state — additive board-page prop, Phase F-2). */
     stalledTickets: string[];
+    /** The agent registry (add-agent-registry; single fetch): every entry —
+     *  the card Assign dropdown lists the ENABLED names, the card/todo
+     *  avatars resolve each `assigned_agent` icon from the same list (gap G4
+     *  closure). */
+    agents: AgentRegistryEntry[];
 }
 
 /** Bursts of event frames collapse into one board reload. */
 const RELOAD_DEBOUNCE_MS = 250;
 
-export default function Board({ board, tags, activeTag, todos, dependencies, stalledTickets }: Props) {
+export default function Board({ board, tags, activeTag, todos, dependencies, stalledTickets, agents }: Props) {
     const reloadTimer = useRef<number | null>(null);
     const { theme, toggle } = useTheme();
     const isDark = theme === 'dark';
@@ -136,6 +147,7 @@ export default function Board({ board, tags, activeTag, todos, dependencies, sta
                             todos={todos}
                             dependencies={dependencies}
                             stalledTickets={stalledTickets}
+                            agents={agents}
                         />
                     ))}
                 </main>

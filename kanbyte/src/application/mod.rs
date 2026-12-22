@@ -74,6 +74,7 @@
 //! possible should one ever be needed.
 
 pub mod agent_integration;
+pub mod agent_registry;
 pub mod agent_supervisor;
 pub mod artifacts;
 pub mod delivery;

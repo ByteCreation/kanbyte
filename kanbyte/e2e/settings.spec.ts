@@ -34,7 +34,8 @@ test('the gear affordance opens the settings page with every item grouped (row: 
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 
-    // All ten registry items render (D8), in their groups.
+    // All eleven registry items render (D8 + add-agent-registry), in their
+    // groups.
     await expect(page.getByTestId('settings-row-theme')).toBeVisible();
     for (const key of [
         'live_spawn',
@@ -45,12 +46,13 @@ test('the gear affordance opens the settings page with every item grouped (row: 
         'stall_timeout_seconds',
         'high_thinking',
         'kanbyte_api_base',
+        'agent.default_assigned',
     ]) {
         await expect(page.getByTestId(`settings-row-${key}`)).toBeVisible();
     }
     await expect(page.getByTestId('settings-row-opencode_password')).toBeVisible();
     const headings = await page.locator('main h2').allTextContents();
-    expect(headings).toEqual(['Appearance', 'Agent runtime']);
+    expect(headings).toEqual(['Appearance', 'Agent runtime', 'Agents']);
 
     // The secret item (D5): listed, valueless, NOT editable here.
     const secretRow = page.getByTestId('settings-row-opencode_password');

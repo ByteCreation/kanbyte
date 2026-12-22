@@ -27,6 +27,10 @@ pub struct TicketView {
     pub stage: domain::Stage,
     pub status: domain::TicketStatus,
     pub tags: Vec<String>,
+    /// The ticket's assigned agent (add-agent-registry D3): a registry name,
+    /// `None` when unassigned. No FK — a removed registry name degrades to the
+    /// documented fallback.
+    pub assigned_agent: Option<String>,
 }
 
 impl domain::Ticket for TicketView {
@@ -64,6 +68,7 @@ fn from_model(row: &TicketModel) -> TicketView {
         stage: mapping::stage_from_db(row.stage),
         status: mapping::status_from_db(row.status),
         tags: row.tags.0.clone(),
+        assigned_agent: row.assigned_agent.clone(),
     }
 }
 
@@ -165,6 +170,19 @@ impl TicketRepository {
             tags
         })
         .await?;
+        Ok(from_model(&row))
+    }
+
+    /// The agent-assignment write path (add-agent-registry D3): sets the
+    /// ticket's `assigned_agent` (`None` unassigns). Plain persistence — the
+    /// registry-existence / Done / inactive guards and the `agent_assigned`
+    /// event are the application service's concern (as with `update_content`).
+    pub async fn set_assigned_agent(&self, reference: &str, agent: Option<String>) -> laravel::Result<TicketView> {
+        let mut row = TicketModel::query()
+            .filter(TicketModel::reference.eq(reference))
+            .first_or_fail()
+            .await?;
+        update!(row { assigned_agent: agent }).await?;
         Ok(from_model(&row))
     }
 

@@ -1,4 +1,5 @@
 import type {
+    AgentRegistryEntry,
     BoardColumn as BoardColumnData,
     DependencyEdge,
     Stage,
@@ -20,6 +21,9 @@ interface Props {
     dependencies: Record<string, DependencyEdge[]>;
     /** F9 stall badge: tickets whose agent run is stalled. */
     stalledTickets: string[];
+    /** The agent registry (the board page's `agents` prop, single fetch):
+     * the Assign control's pool + the avatars' icon source. */
+    agents: AgentRegistryEntry[];
 }
 
 const STAGE_LABELS: Record<Stage, string> = {
@@ -35,7 +39,7 @@ function columnTicketsLabel(tickets: TicketResource[]): string {
     return `${tickets.length} ${tickets.length === 1 ? 'ticket' : 'tickets'}`;
 }
 
-export function BoardColumn({ column, todos, dependencies, stalledTickets }: Props) {
+export function BoardColumn({ column, todos, dependencies, stalledTickets, agents }: Props) {
     return (
         <section aria-label={`${STAGE_LABELS[column.stage]} column`} className="flex w-80 shrink-0 flex-col gap-3">
             <header className="flex items-baseline gap-2">
@@ -50,6 +54,7 @@ export function BoardColumn({ column, todos, dependencies, stalledTickets }: Pro
                         todoItems={todos[ticket.reference] ?? []}
                         dependencyEdges={dependencies[ticket.reference] ?? []}
                         stalled={stalledTickets.includes(ticket.reference)}
+                        agents={agents}
                     />
                 ))}
             </div>

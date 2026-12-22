@@ -60,6 +60,13 @@ pub enum Scope {
     /// Write settings overrides: PUT/DELETE on the settings endpoints
     /// (add-settings-page — secret keys stay env-only, D5).
     SettingsWrite,
+    /// Read the agent registry: the available-agents pool and every entry
+    /// (add-agent-registry D1 — `GET /api/agents`).
+    AgentsRead,
+    /// Write the agent registry: create/update/remove entries
+    /// (add-agent-registry D1 — `POST /api/agents`,
+    /// `PATCH`/`DELETE /api/agents/{name}`).
+    AgentsWrite,
 }
 
 impl Scope {
@@ -72,7 +79,7 @@ impl Scope {
     pub const ACTOR_KANBYTE_AGENT: &'static str = "actor:kanbyte-agent";
 
     /// Every resource scope.
-    pub const ALL: [Scope; 10] = [
+    pub const ALL: [Scope; 12] = [
         Scope::TicketsRead,
         Scope::TicketsWrite,
         Scope::PipelineTrigger,
@@ -83,6 +90,8 @@ impl Scope {
         Scope::RunsWrite,
         Scope::SettingsRead,
         Scope::SettingsWrite,
+        Scope::AgentsRead,
+        Scope::AgentsWrite,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -97,6 +106,8 @@ impl Scope {
             Scope::RunsWrite => "runs:write",
             Scope::SettingsRead => "settings:read",
             Scope::SettingsWrite => "settings:write",
+            Scope::AgentsRead => "agents:read",
+            Scope::AgentsWrite => "agents:write",
         }
     }
 

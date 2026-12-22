@@ -4,6 +4,7 @@
 //! persistence adapters in `src/infra/sqlite/` map between domain types and
 //! these models and implement the domain traits (Phase C architecture).
 
+mod agent;
 mod agent_run;
 mod agent_token;
 mod artifact;
@@ -18,6 +19,7 @@ mod ticket_edge;
 mod todo;
 mod user;
 
+pub use agent::{Agent, AgentFactory};
 pub use agent_run::{AgentRun, AgentRunFactory, RunStatus, SubAgentRole, ThinkingLevel};
 pub use agent_token::{AgentToken, AgentTokenFactory};
 pub use artifact::{Artifact, ArtifactFactory};

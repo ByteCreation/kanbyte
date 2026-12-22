@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::application::todos::TodoListItem;
-use crate::domain::{ArtifactVersion, RunStatus, Stage, SubAgentRole, TicketStatus, TodoStatus};
+use crate::domain::{AgentRegistryEntry, ArtifactVersion, RunStatus, Stage, SubAgentRole, TicketStatus, TodoStatus};
 use crate::infra::sqlite::runs::AgentRunView;
 use crate::infra::sqlite::stage_prompts::StagePromptView;
 use crate::infra::sqlite::tickets::TicketView;
@@ -86,7 +86,8 @@ pub fn todo_status_str(status: TodoStatus) -> &'static str {
 
 /// A ticket's JSON resource. `db_id` is always present — the Done card and
 /// the History footer show it for direct database lookup (ticket-lifecycle
-/// R6; history-and-event-log R2).
+/// R6; history-and-event-log R2). `assigned_agent` is the registry name the
+/// ticket carries (add-agent-registry D3), or null when unassigned.
 pub fn ticket_json(ticket: &TicketView) -> Value {
     json!({
         "db_id": ticket.db_id,
@@ -96,6 +97,21 @@ pub fn ticket_json(ticket: &TicketView) -> Value {
         "stage": stage_str(ticket.stage),
         "status": ticket_status_str(ticket.status),
         "tags": ticket.tags,
+        "assigned_agent": ticket.assigned_agent,
+    })
+}
+
+/// One agent registry entry (add-agent-registry D2): the name (the unique
+/// assignment key), the role label, the optional model pin, the optional icon
+/// source, and the pool flag. Shared by the parity endpoints and the board /
+/// settings pages' `agents` data (one assembly, the clients can't drift).
+pub fn agent_json(entry: &AgentRegistryEntry) -> Value {
+    json!({
+        "name": entry.name,
+        "role": entry.role,
+        "model": entry.model,
+        "icon": entry.icon,
+        "enabled": entry.enabled,
     })
 }
 

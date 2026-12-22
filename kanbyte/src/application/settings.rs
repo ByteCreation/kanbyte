@@ -27,19 +27,23 @@ use serde_json::{Value, json};
 use crate::application::event_log::{EventLogService, NO_TICKET_REFERENCE};
 use crate::config::services::{Herdr, Kanbyte, OpenCode};
 use crate::domain::{
-    Actor, EventKind, ResolvedSetting, SettingKey, SettingSource, SettingValueType, SettingsRepository,
-    SettingsStoreError,
+    Actor, AgentRepository, EventKind, ResolvedSetting, SettingKey, SettingSource, SettingValueType,
+    SettingsRepository, SettingsStoreError,
 };
+use crate::infra::sqlite::agent_registry::SqliteAgentRepository;
 use crate::infra::sqlite::settings::SqliteSettingsRepository;
 
 /// The settings service: resolution + validation + audit over the sqlite
 /// override store. Concrete repository dependency (the TokenService/
 /// EventLogService precedent — application → infra concrete types are the
 /// house pattern; the domain trait remains the contract, exercised by the
-/// adapter's integration tests).
+/// adapter's integration tests). The agent repository joins for the one key
+/// whose validation needs the registry pool (`agent.default_assigned`,
+/// add-agent-registry D3).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SettingsService {
     settings: SqliteSettingsRepository,
+    agents: SqliteAgentRepository,
     events: EventLogService,
 }
 
@@ -101,6 +105,27 @@ impl SettingsService {
         key.validate(value).map_err(|reason| {
             laravel::abort_with(422, format!("invalid value for setting {}: {reason}", key.as_str()))
         })?;
+        // add-agent-registry D3: the default-assigned choice is validated
+        // against the ENABLED pool on save (the domain's validate covers the
+        // name shape; membership needs the registry — 422 with the pool as the
+        // reason).
+        if key == SettingKey::AgentDefaultAssigned {
+            let pool = self
+                .agents
+                .list_enabled()
+                .await
+                .map_err(|error| laravel::abort_with(500, error.to_string()))?;
+            if !pool.iter().any(|entry| entry.name == value) {
+                return Err(laravel::abort_with(
+                    422,
+                    format!(
+                        "invalid value for setting {}: {} is not an enabled agent",
+                        key.as_str(),
+                        value
+                    ),
+                ));
+            }
+        }
 
         let old = self.resolve(key).await?;
         self.settings
@@ -184,6 +209,15 @@ impl SettingsService {
     /// client never stores it.
     pub async fn theme(&self) -> laravel::Result<Option<String>> {
         Ok(self.resolve(SettingKey::Theme).await?.value)
+    }
+
+    /// The default assigned agent (add-agent-registry D3, read at spawn): the
+    /// registry name the pin chain consults for unassigned tickets, or `None`
+    /// (unset ⇒ the chain falls through to the global `opencode_model`). A
+    /// stored name whose agent was removed later reads as-is — the pin chain's
+    /// registry lookup degrades to the next tier (no FK, D3).
+    pub async fn agent_default_assigned(&self) -> laravel::Result<Option<String>> {
+        Ok(self.resolve(SettingKey::AgentDefaultAssigned).await?.value)
     }
 
     async fn boolean(&self, key: SettingKey) -> laravel::Result<bool> {
@@ -282,11 +316,12 @@ fn refuse_secret(key: SettingKey) -> laravel::Result<()> {
 /// The env tier (D1): the framework's config layer for the key — the same
 /// sections the consumers read before this change, now one tier of a per-use
 /// resolution. `None` = the key has no env tier: theme (D3 — unset = follow
-/// the OS) and the secret (D5 — never read).
+/// the OS), the secret (D5 — never read), and the default assigned agent
+/// (add-agent-registry — db/default tiers only; the pool lives in the registry).
 fn env_value(key: SettingKey) -> Option<String> {
     let config = laravel::config();
     match key {
-        SettingKey::Theme | SettingKey::OpencodePassword => None,
+        SettingKey::Theme | SettingKey::OpencodePassword | SettingKey::AgentDefaultAssigned => None,
         SettingKey::LiveSpawn => Some(config.section::<Kanbyte>().live_spawn.to_string()),
         SettingKey::HighThinking => Some(config.section::<Kanbyte>().high_thinking_available.to_string()),
         SettingKey::HeartbeatTimeoutSeconds => {

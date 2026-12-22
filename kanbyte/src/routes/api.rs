@@ -31,7 +31,7 @@ use serde_json::json;
 
 use crate::application::tokens::Scope;
 use crate::http::handlers::{
-    agent_runs, artifacts, board, events, history, pipeline, prompts, settings, tickets, todos, tokens,
+    agent_runs, agents, artifacts, board, events, history, pipeline, prompts, settings, tickets, todos, tokens,
 };
 use crate::http::middleware::{authenticate_scoped_token, require_scope};
 
@@ -79,6 +79,13 @@ pub fn routes(route: &mut Router) {
         // request).
         route
             .post("/tickets/{reference}/update-prompt", tickets::update_prompt)
+            .middleware(require_scope(Scope::TicketsWrite));
+        // Assign control parity endpoint (add-agent-registry D3; board-ui):
+        // sets or clears the ticket's assigned agent (tickets:write — the
+        // assignment IS ticket state; the `agent_assigned` event rides the
+        // ticket's History).
+        route
+            .post("/tickets/{reference}/assign-agent", tickets::assign_agent)
             .middleware(require_scope(Scope::TicketsWrite));
 
         // --- Pipeline triggers + green-light gate (task 5.1) --------------
@@ -146,6 +153,23 @@ pub fn routes(route: &mut Router) {
         route
             .delete("/settings/{key}", settings::destroy)
             .middleware(require_scope(Scope::SettingsWrite));
+
+        // --- Agent registry (add-agent-registry D1; api-parity R4) ---------
+        // One state, two doors: the settings Agents group and agents read and
+        // write through these same endpoints — no human-only path. The
+        // available-agents pool is the enabled subset of the same registry.
+        route
+            .get("/agents", agents::index)
+            .middleware(require_scope(Scope::AgentsRead));
+        route
+            .post("/agents", agents::store)
+            .middleware(require_scope(Scope::AgentsWrite));
+        route
+            .patch("/agents/{name}", agents::update)
+            .middleware(require_scope(Scope::AgentsWrite));
+        route
+            .delete("/agents/{name}", agents::destroy)
+            .middleware(require_scope(Scope::AgentsWrite));
 
         // --- SSE event stream (Phase E-1b; task 5.1; design decision 4) ----
         // tickets:read: the stream IS the History timeline as push — the

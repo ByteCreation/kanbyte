@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
-import type { TodoResource, TodoStatus } from '../../types/board';
+import type { AgentRegistryEntry, TodoResource, TodoStatus } from '../../types/board';
 import { AgentAvatar } from './AgentAvatar';
 import { CheckIcon, PencilIcon, PauseIcon, TriangleIcon } from './icons';
 
@@ -43,6 +43,11 @@ interface Props {
     index: number;
     /** False on Done cards — the row renders without edit controls. */
     canAction: boolean;
+    /** The agent registry (the board page's `agents` prop): the row's
+     * assigned-agent avatar resolves its icon by name from the same list
+     * (add-agent-registry D6 — todo `assigned_agent` stays FREE-FORM; unknown
+     * names keep the initials fallback). */
+    agents: AgentRegistryEntry[];
 }
 
 function StatusIcon({ status, index }: { status: TodoStatus; index: number }) {
@@ -88,7 +93,7 @@ function StatusIcon({ status, index }: { status: TodoStatus; index: number }) {
     }
 }
 
-export function TodoRow({ item, index, canAction }: Props) {
+export function TodoRow({ item, index, canAction, agents }: Props) {
     const greyed = item.status === 'record-only' || item.status === 'future';
     const [popupOpen, setPopupOpen] = useState(false);
     const [messageMode, setMessageMode] = useState(false);
@@ -312,10 +317,11 @@ export function TodoRow({ item, index, canAction }: Props) {
                 )}
             </div>
             {/* The assigned-agent identity (artifacts-and-todos R4: the
-                agent-chosen icon). Avatar source per gap G4 — see
-                AgentAvatar for the documented fallback. */}
+                agent-chosen icon). Avatar source: the registry resolves the
+                icon by name (add-agent-registry D6); unknown/missing names
+                keep the documented initials fallback — see AgentAvatar. */}
             <span className="flex shrink-0 items-center gap-1" title={item.assigned_agent ?? 'No assigned agent'}>
-                <AgentAvatar agent={item.assigned_agent} className="h-5 w-5 text-[9px]" />
+                <AgentAvatar agent={item.assigned_agent} agents={agents} className="h-5 w-5 text-[9px]" />
                 {item.assigned_agent !== null && (
                     <span className="max-w-24 truncate text-[10px] text-zinc-500 dark:text-zinc-400">
                         {item.assigned_agent}

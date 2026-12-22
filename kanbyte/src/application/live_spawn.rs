@@ -54,10 +54,12 @@ use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::StagePromptStore;
 use crate::config::services::KanbyteAuth;
 use crate::domain::{
-    Actor, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage, StandardRoster, TicketChain,
+    Actor, AgentRepository, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
+    StandardRoster, TicketChain,
 };
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
+use crate::infra::sqlite::agent_registry::SqliteAgentRepository;
 use crate::infra::sqlite::chain::ChainRepository;
 use crate::infra::sqlite::runs::AgentRunRepository;
 use crate::infra::sqlite::tickets::TicketRepository;
@@ -216,9 +218,17 @@ impl LiveSpawnService {
 
         // The adapters take their resolved settings (task 3.3): endpoint +
         // model + herdr bin through the settings service; the OpenCode
-        // timeout and password stay config/env tier (D5).
-        let mut driver =
-            OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, settings.opencode_model().await?);
+        // timeout and password stay config/env tier (D5). The model pin
+        // resolves through the add-agent-registry chain (D3): the front
+        // tiers (the ticket's assigned agent's pin, then the default
+        // assigned agent's pin — fail-soft inside) first, then the global
+        // `opencode_model` tier EXACTLY as before; unset ⇒ the server
+        // default.
+        let model = match self.assigned_agent_pin(&settings, ticket_ref).await {
+            Some(pin) => Some(pin),
+            None => settings.opencode_model().await?,
+        };
+        let mut driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, model);
         let mut herdr = RealHerdr::new(settings.herdr_bin().await?);
         if let Err(error) = self
             .spawn_for_stage_with(&mut driver, &mut herdr, ticket_ref, actor)
@@ -248,6 +258,59 @@ impl LiveSpawnService {
                 "the failed spawn could not be audited: {record_error}"
             );
         }
+    }
+
+    /// D3 — the full Go-time model-pin chain (add-agent-registry): the
+    /// ticket's ASSIGNED agent's pin → the `agent.default_assigned` agent's
+    /// pin → the global `opencode_model` setting → the server default (`None`).
+    /// The front two tiers are fail-soft inside (a lookup failure warns and
+    /// falls through; an assignment naming a removed agent degrades to the
+    /// documented fallback — no FK); the global tier keeps its existing
+    /// error behavior (the caller's `?` propagates it — unchanged). Exposed so
+    /// the tier tests drive the chain directly; `try_spawn` and the
+    /// chain-close archival both build their adapter from it.
+    pub async fn resolve_model_pin(&self, ticket_ref: &str) -> laravel::Result<Option<String>> {
+        let settings = SettingsService::new();
+        match self.assigned_agent_pin(&settings, ticket_ref).await {
+            Some(pin) => Ok(Some(pin)),
+            None => settings.opencode_model().await,
+        }
+    }
+
+    /// D3 — the chain's FRONT tiers: the ticket's assigned agent's pin, then
+    /// the `agent.default_assigned` agent's pin. Fail-soft: any lookup failure
+    /// warns and falls through to the next tier — the chain never fails the
+    /// spawn. `None` means the chain falls through to the global tier (and
+    /// then the server default) — the existing tiers are unchanged.
+    async fn assigned_agent_pin(&self, settings: &SettingsService, ticket_ref: &str) -> Option<String> {
+        // Tier 1 — the ticket's assigned agent (free-form name; the registry
+        // lookup below is what makes it a pin).
+        let assigned = match self.tickets.find_by_reference(ticket_ref).await {
+            Ok(Some(ticket)) => ticket.assigned_agent,
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(
+                    ticket = ticket_ref,
+                    "ticket lookup failed during pin resolution — falling through to the next tier: {error}"
+                );
+                None
+            }
+        };
+        if let Some(pin) = registry_pin(assigned.as_deref()).await {
+            return Some(pin);
+        }
+        // Tier 2 — the default assigned agent (validated against the enabled
+        // pool on save; a name removed later degrades here like tier 1).
+        let default = match settings.agent_default_assigned().await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::warn!(
+                    "agent.default_assigned resolution failed during pin resolution — falling through: {error}"
+                );
+                None
+            }
+        };
+        registry_pin(default.as_deref()).await
     }
 
     /// Terminal lifecycle (add-agent-lifecycle-archive task 3): chain-close
@@ -339,7 +402,13 @@ impl LiveSpawnService {
         let settings = SettingsService::new();
         let resolved = async {
             let api_url = settings.opencode_api_url().await?;
-            let model = settings.opencode_model().await?;
+            // D3 (add-agent-registry) — the pin chain's front tiers first
+            // (fail-soft inside), then the global tier as before; the archival
+            // adapter carries the resolved pin like the spawn's.
+            let model = match self.assigned_agent_pin(&settings, test_ticket_reference).await {
+                Some(pin) => Some(pin),
+                None => settings.opencode_model().await?,
+            };
             Ok::<_, laravel::Error>((api_url, model))
         }
         .await;
@@ -400,6 +469,25 @@ fn connection_header(ticket_ref: &str, owning_run_id: i64, roster_run_ids: &[i64
     }
     header.push('\n');
     header
+}
+
+/// The registry lookup for one pin tier (add-agent-registry D3): the entry's
+/// `model` pin, or `None` — unknown name, no pin, or lookup failure all fall
+/// through (fail-soft, warned): the chain never fails the spawn, and an
+/// assignment naming a removed agent degrades to the documented fallback.
+async fn registry_pin(name: Option<&str>) -> Option<String> {
+    let name = name?;
+    match SqliteAgentRepository.get(name).await {
+        Ok(Some(entry)) => entry.model,
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!(
+                agent = name,
+                "registry lookup failed during pin resolution — falling through to the next tier: {error}"
+            );
+            None
+        }
+    }
 }
 
 /// L3 — the stage → [`RosterKey`] mapping (the agent-integration R3 table):

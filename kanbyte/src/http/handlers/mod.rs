@@ -1,4 +1,5 @@
 pub mod agent_runs;
+pub mod agents;
 pub mod artifacts;
 pub mod board;
 pub mod board_page;

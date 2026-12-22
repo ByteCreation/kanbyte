@@ -59,13 +59,17 @@ matrix in the same change as every API change — together with
 | Done card — no controls (board-ui R7 / F5) | no controls — the ticket resource (`GET /api/tickets/{reference}`, board) carries `db_id` for the database reference shown on the card | Done ticket (terminal) | none | none — every mutation on a Done ticket is refused 409 (see the guard rows above) | n/a | `api_pipeline::done_tickets_refuse_every_trigger`, `api_todos::todos_on_done_tickets_are_refused`, `api_pipeline_outcomes::done_tickets_refuse_the_outcome_endpoints` |
 | Settings affordance + settings page (board-ui add-settings-page) | `GET /api/settings` (settings:read) + `PUT /api/settings/{key}` + `DELETE /api/settings/{key}` (settings:write) | any (404 unknown/secret key; 422 invalid value; 403 insufficient scope — no state change) | db override upserted / cleared; resolution db → env → built-in default (add-settings-page D1) | `config_changed` (ticketless; `{key, old_value, new_value, old_source, new_source}`; D9) | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_settings::the_settings_endpoint_lists_every_registry_item_resolved`, `api_settings::a_put_stores_the_override_and_audits_it`, `api_settings::a_delete_clears_the_override_and_restores_the_env_tier`, `contract::the_settings_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/settings.spec.ts::settings: the UI and API paths differ only in actor (api-parity R2)` |
 | Theme toggle (board header; add-theme-toggle, migrated to the settings store by add-settings-page D3) | `PUT /api/settings/{key}` + `DELETE /api/settings/{key}` with key `theme` (settings:write) — no dedicated endpoint; the toggle writes the `theme` setting | any (422 values other than light/dark) | theme override set / cleared; unset = follow the OS `prefers-color-scheme`; the head script renders the server-side value pre-paint | `config_changed` | request channel | `api_settings::a_put_stores_the_override_and_audits_it`, `contract::the_settings_pilot_ui_and_agent_paths_differ_only_in_actor`, `e2e/settings.spec.ts::settings: the UI and API paths differ only in actor (api-parity R2)` |
+| Assign control (board-ui; add-agent-registry) — the footer control row's agent dropdown (the enabled registry agents + "unassigned"); Done cards render NO Assign control | `POST /api/tickets/{reference}/assign-agent` (tickets:write), body `{"agent": <name> \| ""}` — an empty/absent agent unassigns | non-Done ticket (409 Done; 404 unknown ticket / unknown agent name) | `tickets.assigned_agent` set / cleared (no FK — a removed name degrades to the documented fallback, D3); idempotent (an unchanged assignment stands as-is, no second event) | `agent_assigned` — `{agent, previous}` (nulls when unset/unassigned) | request channel (UI ⇒ `human-UI`) | `api_agents::the_assign_agent_endpoint_sets_and_clears_the_assignment`, `api_agents::assign_agent_is_idempotent_without_a_second_event`, `api_agents::assign_agent_refuses_unknown_ticket_unknown_agent_and_done` |
+| Card avatar (gap G4 closure; board-ui) — the card-level assigned avatar renders the assigned agent's registry icon | derived display state — NO dedicated endpoint: the ticket resource (`GET /api/tickets/{reference}`, board) carries `assigned_agent`; the registry map (`GET /api/agents`) supplies the icon by name | any | none (read-only rendering; unknown/missing names keep the documented initials fallback) | none | n/a (read) | `api_agents::the_registry_endpoint_lists_every_entry` |
+| Settings — Agents group (add-agent-registry) — registry rows + inline add/edit/disable (thin-client pattern: reload after writes); the `agent.default_assigned` key picks the default assigned agent (validated against the ENABLED pool on save — a non-pool name refuses 422) | `GET /api/agents` (agents:read) + `POST /api/agents` (agents:write) + `PATCH /api/agents/{name}` (agents:write) + `DELETE /api/agents/{name}` (agents:write); the default via `PUT` / `DELETE /api/settings/{key}` with key `agent.default_assigned` (settings:write) | any (404 unknown agent; 422 duplicate name / invalid field shape / non-pool default; 403 insufficient scope — no state change) | the registry row created / merged / removed; the settings override upserted / cleared | `agent_registry_changed` (ticketless; `{action, name, fields}` — the changed fields only on update; D2) + `config_changed` for the settings key | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_agents::a_post_registers_an_agent_and_audits_it`, `api_agents::a_patch_merges_and_audits_the_changed_fields`, `api_agents::a_delete_removes_and_audits_and_an_unknown_404s_without_an_event`, `api_agents::invalid_fields_refuse_with_422` |
 
-19 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
+22 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
 endpoint (`POST /api/tickets/{reference}/update-prompt`) landed in the
 adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record);
 the settings + theme rows landed with add-settings-page (the theme toggle was
 client-only localStorage before — D3 migrated it to the settings store, so it
-gained a parity mapping).
+gained a parity mapping); the Assign control, the G4-closure card avatar, and
+the settings Agents group landed with add-agent-registry.
 
 ## Reverse coverage
 
@@ -95,6 +99,7 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `POST /api/tickets/{reference}/review-outcome` | pipeline:trigger | agent-API-only — the Review-stage decision (pipeline-orchestration R3; no board control) |
 | `POST /api/tickets/{reference}/test-outcome` | pipeline:trigger | agent-API-only — the Test-stage decision (pipeline-orchestration R3) |
 | `POST /api/tickets/{reference}/execution-complete` | pipeline:trigger | agent-API-only — the auto-advance driver report (pipeline-orchestration R4) |
+| `POST /api/tickets/{reference}/assign-agent` | tickets:write | the board's Assign control (board-ui; add-agent-registry) — sets/clears the ticket's assigned agent; Done cards render no control (409) |
 | `GET /api/tickets/{reference}/artifact` | tickets:read | card anatomy artifact rows (board-ui R2) + agent reads (dual) |
 | `GET /api/tickets/{reference}/artifact/versions` | tickets:read | artifact version log (artifacts-and-todos R1) + agent reads (dual) |
 | `GET /api/prompts` | prompts:read | agent-API-only — the stage-prompt resource (agent-integration R5) |
@@ -104,6 +109,10 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `GET /api/settings` | settings:read | settings page listing (board-ui add-settings-page) + agent reads (dual) |
 | `PUT /api/settings/{key}` | settings:write | settings page inline edit + theme toggle (board-ui add-settings-page / add-theme-toggle D3) + agent writes (dual) |
 | `DELETE /api/settings/{key}` | settings:write | settings page clear/reset (falls back to env/default) + agent clears (dual) |
+| `GET /api/agents` | agents:read | the settings Agents group listing + the board Assign dropdown's source (dual; add-agent-registry D1 — disabled entries included, the client filters the pool) |
+| `POST /api/agents` | agents:write | the settings Agents group's inline add (dual) |
+| `PATCH /api/agents/{name}` | agents:write | the settings Agents group's inline edit / disable (dual) |
+| `DELETE /api/agents/{name}` | agents:write | the settings Agents group's remove (dual; an assignment naming a removed agent degrades to the documented fallback — no FK) |
 | `GET /api/events/stream` | tickets:read | UI SSE live updates (F7 / decision 4) + agent tail (dual) |
 | `GET /api/todos` | todos:read | card anatomy todo rows (board-ui R2) + agent listing (dual) |
 | `POST /api/tickets/{reference}/todos` | todos:write | agent-API-only — todo creation is AGENT-DRIVEN: the UI has no "add todo" control (agents populate todos, matching the flow; add-todo-creation D4); the dual-path parity leg is `api_todo_creation::the_ui_and_agent_paths_differ_only_in_actor_on_todo_creation` |
@@ -227,19 +236,24 @@ is additive).
 
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 38 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 43 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 39
-- Forward matrix: 19 rows — every control mapped to ≥1 endpoint (the Update
+- Verified route count: 44
+- Forward matrix: 22 rows — every control mapped to ≥1 endpoint (the Update
   control's dedicated endpoint landed in the adjudicated E2-FLAG-1
-  follow-up; the settings + theme rows landed with add-settings-page).
+  follow-up; the settings + theme rows landed with add-settings-page; the
+  Assign control, the G4-closure card avatar, and the settings Agents group
+  landed with add-agent-registry).
   Control families mapped: board-ui R1 (board view), R2 (card anatomy +
   History dropdown), R3 (Create Spec, Create Tasks, Go, Update, Brief action,
   Red X delete), R4 (Review button), R5 (Green Light), R6 (todo
   pause/resume/send-message), R7 (Done card), F9 (stall badge); plus F7 (SSE
-  live updates), the settings affordance + settings page, and the theme
-  toggle (add-settings-page / add-theme-toggle D3).
-- Reverse coverage: all 39 endpoints mapped to a trigger (14 agent-API-only,
-  listed above; 1 framework route).
+  live updates), the settings affordance + settings page, the theme
+  toggle (add-settings-page / add-theme-toggle D3), the Assign control +
+  card avatar + settings Agents group (add-agent-registry).
+- Reverse coverage: all 44 endpoints mapped to a trigger (14 agent-API-only,
+  listed above; 1 framework route). The five add-agent-registry endpoints are
+  all DUAL (the settings Agents group + the board Assign control write through
+  the same doors agents do — decision 9).
 - Automated check: `cargo test --test parity_matrix_coverage` (five tests:
   routes documented, no phantoms, controls mapped, reverse triggers, tally).

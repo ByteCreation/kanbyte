@@ -8,6 +8,12 @@
 //! harness: the theme set/clear via both channels — ticketless
 //! `config_changed` events split by actor, identical GET snapshots.
 //!
+//! Add-agent-registry (task 7.1) stacks two more pilots: the assign-agent
+//! write via both channels (ticket-level `agent_assigned` frames + the
+//! extended ticket snapshot carrying `assigned_agent`), and the registry
+//! CRUD path (ticketless `agent_registry_changed` events split by actor,
+//! the settings pilot's pattern).
+//!
 //! These pilots formalize the comparison the ad-hoc parity tests in the api_*
 //! suites carried by hand (those stay green, untouched — additive): the
 //! harness now owns the normalization rules, and the pilots assert FULL-chain
@@ -31,8 +37,9 @@ mod parity;
 use laravel::Application;
 use laravel::testing::prelude::*;
 
+use app::application::agent_registry::{AgentRegistryService, NewAgent};
 use app::application::event_log::EventLogService;
-use app::domain::Stage;
+use app::domain::{Actor, Stage};
 use app::infra::sqlite::artifacts::ArtifactRepository;
 use app::infra::sqlite::todos::TodoRepository;
 
@@ -427,5 +434,195 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
             "new_source": "default",
         }),
         "the clear's audit detail drifted from the D9 wire shape"
+    );
+}
+
+/// The add-agent-registry dual-path pilot (task 7.1) — the assign-agent
+/// write via both paths on equivalent state: identical resulting state (the
+/// ticket snapshots now carry `assigned_agent`) + identical `agent_assigned`
+/// frames, only the actor differing (api-parity R2). The guard family lives
+/// in `tests/api_agents.rs`; this pilot carries the contract-harness rules
+/// for the new endpoint.
+#[laravel::test]
+async fn the_assign_agent_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token("contract-agent", AGENT_TOKEN, &["tickets:write", "actor:kanbyte-agent"]).await;
+
+    // The registry fixture: one enabled agent, seeded once through the
+    // service (shared state — the assignment target of both paths; the seed's
+    // ticketless audit event belongs to no chain).
+    AgentRegistryService::new()
+        .create(
+            NewAgent {
+                name: "ada".to_string(),
+                role: "the builder".to_string(),
+                model: None,
+                icon: None,
+                enabled: Some(true),
+            },
+            Actor::HumanUi,
+        )
+        .await
+        .expect("the registry fixture is created");
+
+    // Chain A — the UI path (no bearer token ⇒ HumanUi, gap G5).
+    app.post("/api/tickets")
+        .json(json!({ "title": "parity assign", "description": "the dual-path contract pilot" }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-1/assign-agent")
+        .json(json!({ "agent": "ada" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "ticket": { "reference": "KB-1", "assigned_agent": "ada" } }));
+
+    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // equivalent state.
+    app.post("/api/tickets")
+        .token(AGENT_TOKEN)
+        .json(json!({ "title": "parity assign", "description": "the dual-path contract pilot" }))
+        .await
+        .assert_created();
+    app.post("/api/tickets/KB-2/assign-agent")
+        .token(AGENT_TOKEN)
+        .json(json!({ "agent": "ada" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "ticket": { "reference": "KB-2", "assigned_agent": "ada" } }));
+
+    // Identical resulting state: the assignments match (the snapshot carries
+    // `assigned_agent` — assignment IS ticket state).
+    let ui_chain = vec!["KB-1".to_string()];
+    let agent_chain = vec!["KB-2".to_string()];
+    assert_eq!(
+        parity::ticket_snapshots(&ui_chain).await,
+        parity::ticket_snapshots(&agent_chain).await,
+        "the assignment produced different state on the two paths"
+    );
+
+    // Identical event-log shape, only the actor differing (api-parity R2):
+    // creation + the assignment, with the D3 frame shape pinned.
+    let all = EventLogService::new().all_events().await.unwrap();
+    let ui_events = parity::chain_events(&all, &ui_chain);
+    let agent_events = parity::chain_events(&all, &agent_chain);
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "KanByte agent");
+
+    let ui_frames = parity::frames(&ui_events);
+    let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["ticket_created", "agent_assigned"],
+        "the assignment's event shape drifted from the pinned contract"
+    );
+    let detail: serde_json::Value = serde_json::from_str(&ui_frames[1].detail).expect("the detail is JSON");
+    assert_eq!(
+        detail,
+        json!({ "agent": "ada", "previous": null }),
+        "the assignment's audit detail drifted from the D3 wire shape"
+    );
+}
+
+/// The registry CRUD sequence both pilot sides run: create → merge-update →
+/// remove (identical inputs, so the audited frames are identical). The token
+/// selects the channel: None ⇒ the UI path (no bearer ⇒ HumanUi), Some ⇒ the
+/// agent API path.
+async fn run_registry_sequence(app: &Application, token: Option<&str>) {
+    let mut request = app.post("/api/agents");
+    if let Some(token) = token {
+        request = request.token(token);
+    }
+    request
+        .json(json!({ "name": "ada", "role": "the builder" }))
+        .await
+        .assert_status(201);
+
+    let mut request = app.patch("/api/agents/ada");
+    if let Some(token) = token {
+        request = request.token(token);
+    }
+    request.json(json!({ "role": "the reviewer" })).await.assert_ok();
+
+    let mut request = app.delete("/api/agents/ada");
+    if let Some(token) = token {
+        request = request.token(token);
+    }
+    request.await.assert_ok();
+}
+
+/// The add-agent-registry dual-path pilot (task 7.1) — the registry CRUD
+/// path via both channels: identical resulting state (the listing snapshot
+/// returns to the empty baseline) + identical ticketless
+/// `agent_registry_changed` frame sequences, only the actor differing
+/// (api-parity R2). The settings pilot's pattern: registry events are
+/// TICKETLESS (the registry is configuration, like `config_changed`), so
+/// `chain_events` does not apply — both sides run the SAME self-contained
+/// sequence (create → update → remove) on the shared registry, and the sides
+/// are split by their recorded actor.
+#[laravel::test]
+async fn the_registry_crud_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    parity::scoped_token(
+        "contract-agent",
+        AGENT_TOKEN,
+        &["agents:read", "agents:write", "actor:overseer-agent"],
+    )
+    .await;
+
+    // The baseline snapshot: a fresh database starts empty (portability —
+    // design decision 13).
+    let baseline = app.get("/api/agents").await.assert_ok().json();
+    assert_eq!(baseline["agents"].as_array().unwrap().len(), 0);
+
+    // Side A — the UI path (no bearer token ⇒ HumanUi, gap G5).
+    run_registry_sequence(&app, None).await;
+    let after_ui = app.get("/api/agents").await.assert_ok().json();
+    assert_eq!(after_ui, baseline, "the UI path left different registry state");
+
+    // Side B — the agent API path (scoped token ⇒ Overseer-Agent).
+    run_registry_sequence(&app, Some(AGENT_TOKEN)).await;
+    let after_agent = app.get("/api/agents").await.assert_ok().json();
+    assert_eq!(after_agent, baseline, "the agent path left different registry state");
+    assert_eq!(after_agent, after_ui, "the two paths converged on different state");
+
+    // Identical event-log shape, only the actor differing (api-parity R2):
+    // the ticketless agent_registry_changed events, split by their recorded
+    // actor — three audited changes per path.
+    let all = EventLogService::new().all_events().await.unwrap();
+    let changes: Vec<_> = all
+        .iter()
+        .filter(|event| event.kind == "agent_registry_changed")
+        .cloned()
+        .collect();
+    let ui_events: Vec<_> = changes
+        .iter()
+        .filter(|event| event.actor == "human-UI")
+        .cloned()
+        .collect();
+    let agent_events: Vec<_> = changes
+        .iter()
+        .filter(|event| event.actor == "Overseer-Agent")
+        .cloned()
+        .collect();
+    assert_eq!(changes.len(), 6, "three audited changes per path, none missing");
+    parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "Overseer-Agent");
+
+    // The pinned D2 frame shape: created → updated (the CHANGED fields only)
+    // → removed (the full field set — the only record).
+    let ui_frames = parity::frames(&ui_events);
+    let actions: Vec<String> = ui_frames
+        .iter()
+        .map(|frame| {
+            let detail: serde_json::Value = serde_json::from_str(&frame.detail).expect("the detail is JSON");
+            detail["action"].as_str().expect("the action is pinned").to_string()
+        })
+        .collect();
+    assert_eq!(
+        actions,
+        ["created", "updated", "removed"],
+        "the registry pilot's audit shape drifted from the pinned contract"
+    );
+    let updated_detail: serde_json::Value = serde_json::from_str(&ui_frames[1].detail).expect("the detail is JSON");
+    assert_eq!(
+        updated_detail["fields"],
+        json!({ "role": "the reviewer" }),
+        "the update's audit carries the changed fields only"
     );
 }

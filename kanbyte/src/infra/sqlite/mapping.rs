@@ -204,6 +204,8 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
         domain::EventKind::AgentSpawnFailed => ("agent_spawn_failed".to_string(), None),
         domain::EventKind::ConfigChanged => ("config_changed".to_string(), None),
         domain::EventKind::OwningSessionArchived => ("owning_session_archived".to_string(), None),
+        domain::EventKind::AgentRegistryChanged => ("agent_registry_changed".to_string(), None),
+        domain::EventKind::AgentAssigned => ("agent_assigned".to_string(), None),
     }
 }
 
@@ -240,6 +242,8 @@ pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain:
         "agent_spawn_failed" => domain::EventKind::AgentSpawnFailed,
         "config_changed" => domain::EventKind::ConfigChanged,
         "owning_session_archived" => domain::EventKind::OwningSessionArchived,
+        "agent_registry_changed" => domain::EventKind::AgentRegistryChanged,
+        "agent_assigned" => domain::EventKind::AgentAssigned,
         _ => return None,
     };
     Some(parsed)
@@ -265,5 +269,107 @@ fn stage_from_stored(stage: &str) -> Option<domain::Stage> {
         "test" => Some(domain::Stage::Test),
         "done" => Some(domain::Stage::Done),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `EventKind` variant — the R1 kinds plus the additive ones
+    /// (`TicketSoftDeleted`/`TicketRestored`, `StageActionRefused`,
+    /// `AgentSpawnFailed`, `ConfigChanged`, `OwningSessionArchived`,
+    /// `TodoCreated`/`TodoDescriptionUpdated`, `AgentRegistryChanged`,
+    /// `AgentAssigned`). `StageTriggered` covers every stage — the one
+    /// variant that carries data.
+    fn all_event_kinds() -> Vec<domain::EventKind> {
+        let mut kinds = vec![
+            domain::EventKind::TicketCreated,
+            domain::EventKind::HumanGreenLight,
+            domain::EventKind::ArtifactVersionAppended,
+            domain::EventKind::StagePromptVersionAppended,
+            domain::EventKind::TodoStatusChanged,
+            domain::EventKind::TodoCreated,
+            domain::EventKind::TodoDescriptionUpdated,
+            domain::EventKind::Paused,
+            domain::EventKind::Resumed,
+            domain::EventKind::MessageInjected,
+            domain::EventKind::SubAgentSpawned,
+            domain::EventKind::SubAgentArchived,
+            domain::EventKind::SubAgentRenamed,
+            domain::EventKind::ReviewerSignoffIteration,
+            domain::EventKind::TicketClosed,
+            domain::EventKind::TicketSoftDeleted,
+            domain::EventKind::TicketRestored,
+            domain::EventKind::ReworkTicketCreated,
+            domain::EventKind::StallDetected,
+            domain::EventKind::StallRecoveryAttempted,
+            domain::EventKind::ThinkingFallbackRecorded,
+            domain::EventKind::StageActionRefused,
+            domain::EventKind::AgentSpawnFailed,
+            domain::EventKind::ConfigChanged,
+            domain::EventKind::OwningSessionArchived,
+            domain::EventKind::AgentRegistryChanged,
+            domain::EventKind::AgentAssigned,
+        ];
+        for stage in [
+            domain::Stage::Brief,
+            domain::Stage::Spec,
+            domain::Stage::Tasks,
+            domain::Stage::Review,
+            domain::Stage::Test,
+            domain::Stage::Done,
+        ] {
+            kinds.push(domain::EventKind::StageTriggered(stage));
+        }
+        kinds
+    }
+
+    #[test]
+    fn every_event_kind_round_trips_both_directions() {
+        for kind in all_event_kinds() {
+            let (stored, stage) = event_kind_to_stored(&kind);
+            assert_eq!(
+                event_kind_from_stored(&stored, stage.as_deref()),
+                Some(kind),
+                "{stored} round-trips"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_stored_kinds_parse_to_none() {
+        assert_eq!(event_kind_from_stored("not_a_kind", None), None);
+        assert_eq!(event_kind_from_stored("", None), None);
+    }
+
+    #[test]
+    fn stage_triggered_carries_its_stage_and_refuses_a_missing_one() {
+        let (stored, stage) = event_kind_to_stored(&domain::EventKind::StageTriggered(domain::Stage::Tasks));
+        assert_eq!(stored, "stage_triggered");
+        assert_eq!(stage.as_deref(), Some("tasks"));
+        assert_eq!(event_kind_from_stored("stage_triggered", None), None);
+    }
+
+    #[test]
+    fn the_agent_registry_kinds_use_their_canonical_stored_strings() {
+        // add-agent-registry D2: the canonical wire forms — the registry audit
+        // and the ticket assignment, each mapped in both directions.
+        assert_eq!(
+            event_kind_to_stored(&domain::EventKind::AgentRegistryChanged).0,
+            "agent_registry_changed"
+        );
+        assert_eq!(
+            event_kind_to_stored(&domain::EventKind::AgentAssigned).0,
+            "agent_assigned"
+        );
+        assert_eq!(
+            event_kind_from_stored("agent_registry_changed", None),
+            Some(domain::EventKind::AgentRegistryChanged)
+        );
+        assert_eq!(
+            event_kind_from_stored("agent_assigned", None),
+            Some(domain::EventKind::AgentAssigned)
+        );
     }
 }

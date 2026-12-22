@@ -10,6 +10,7 @@
 //! doubles; those tests are the contract later implementations must satisfy.
 
 pub mod agent;
+pub mod agent_registry;
 pub mod artifact;
 pub mod dependency;
 pub mod event_log;
@@ -24,6 +25,7 @@ pub use agent::{
     AgentRun, Roster, RosterKey, RunStatus, StandardRoster, SubAgentRole, ThinkingDecision, ThinkingFallback,
     ThinkingLevel, owning_session_name,
 };
+pub use agent_registry::{AgentRegistryEntry, AgentRepository, AgentRepositoryError};
 pub use artifact::{Artifact, ArtifactVersion};
 pub use dependency::{Dependency, DependencyStatuses, DependencyTarget};
 pub use event_log::{Actor, Event, EventKind, EventLog, NewEvent};

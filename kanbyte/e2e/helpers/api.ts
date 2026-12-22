@@ -17,6 +17,9 @@ export interface TicketResource {
     stage: string;
     status: string;
     tags: string[];
+    /** The assigned registry agent's name (add-agent-registry), or null when
+     * unassigned. */
+    assigned_agent: string | null;
 }
 
 export interface EventRow {

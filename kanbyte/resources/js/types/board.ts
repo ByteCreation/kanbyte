@@ -16,6 +16,29 @@ export interface TicketResource {
     stage: Stage;
     status: TicketStatus;
     tags: string[];
+    /** The assigned registry agent's name (add-agent-registry), or null when
+     * unassigned. No FK — a removed name degrades to the documented fallback. */
+    assigned_agent: string | null;
+}
+
+/** One agent registry entry (add-agent-registry) — the board page's and the
+ * settings page's `agents` prop (single fetch; `GET /api/agents` serves the
+ * same shape). The card Assign dropdown lists the ENABLED names; the card
+ * avatar resolves each ticket's `assigned_agent` icon from the same list. */
+export interface AgentRegistryEntry {
+    /** The unique assignment key. */
+    name: string;
+    /** The role label (required, non-empty). */
+    role: string;
+    /** The optional `providerID/modelID` pin (the Go-time chain's first
+     * tier); null when unset. */
+    model: string | null;
+    /** The optional icon source: a glyph key or an image URL; null when
+     * unset (the avatar falls back to initials). */
+    icon: string | null;
+    /** Pool membership — the Assign dropdown / default-assigned options
+     * filter to the enabled entries. */
+    enabled: boolean;
 }
 
 /** One stage column of the board (the board prop's entries). */

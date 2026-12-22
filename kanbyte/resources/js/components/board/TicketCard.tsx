@@ -1,6 +1,7 @@
-import type { DependencyEdge, TicketResource, TodoResource } from '../../types/board';
+import type { AgentRegistryEntry, DependencyEdge, TicketResource, TodoResource } from '../../types/board';
 import { ActionButton } from './ActionButton';
 import { AgentAvatar } from './AgentAvatar';
+import { AssignControl } from './AssignControl';
 import { DeleteControl } from './DeleteControl';
 import { HistoryDropdown } from './HistoryDropdown';
 import { PromptDialog } from './PromptDialog';
@@ -20,12 +21,17 @@ import { WarningIcon } from './icons';
 //   - artifact rows with assigned-agent icons, the wireframe's expand
 //     chevron (client-only todo-detail expansion), and the todo popup
 //     (board-ui R6),
-//   - assigned avatar (gap G4 fallback — see AgentAvatar),
+//   - assigned avatar (gap G4 CLOSED — add-agent-registry D6: the avatar
+//     resolves the assigned agent's registry icon by name; unknown/unassigned
+//     keep the documented fallback — see AgentAvatar),
 //   - History dropdown,
+//   - the Assign control (add-agent-registry; board-ui — the enabled agents +
+//     "unassigned" dropdown, footer control row; Done cards render none),
 //   - stage controls (board-ui R3/R5), the Review button (board-ui R4 —
 //     the review-prompt channel to the owning KanByte agent), and the red X
 //     delete with confirmation sharing the footer control slot — one row:
-//     the stage controls grouped together, then Review, then the X.
+//     the Assign control first, then the stage controls grouped together,
+//     then Review, then the X.
 //
 // Control display state (decision: the UI never pre-gates beyond what the
 // payload already shows — stage/status ARE the payload):
@@ -59,13 +65,17 @@ interface Props {
     dependencyEdges: DependencyEdge[];
     /** F9 stall badge: a run on this ticket is marked stalled. */
     stalled: boolean;
+    /** The agent registry (the board page's `agents` prop, single fetch):
+     * the Assign control's enabled pool + the card/todo avatars' icon source
+     * (add-agent-registry; gap G4 closure). */
+    agents: AgentRegistryEntry[];
 }
 
 function dependencySummary(edges: DependencyEdge[]): string {
     return edges.map((edge) => `${edge.blocked} → ${edge.target}`).join(', ');
 }
 
-export function TicketCard({ ticket, todoItems, dependencyEdges, stalled }: Props) {
+export function TicketCard({ ticket, todoItems, dependencyEdges, stalled, agents }: Props) {
     const isDoneCard = ticket.stage === 'done';
     const isTerminal = isDoneCard || ticket.status === 'done';
     const isExecutable = ticket.stage === 'tasks' || ticket.stage === 'review' || ticket.stage === 'test';
@@ -131,14 +141,24 @@ export function TicketCard({ ticket, todoItems, dependencyEdges, stalled }: Prop
             {todoItems.length > 0 && (
                 <ul className="space-y-1.5 rounded border border-zinc-100 p-2 dark:border-zinc-800">
                     {todoItems.map((item, index) => (
-                        <TodoRow key={item.id} item={item} index={index + 1} canAction={!isTerminal} />
+                        <TodoRow key={item.id} item={item} index={index + 1} canAction={!isTerminal} agents={agents} />
                     ))}
                 </ul>
             )}
 
             <div className="mt-auto flex items-center gap-2 pt-1">
-                {/* Assigned avatar (gap G4 fallback — AgentAvatar) */}
-                <AgentAvatar agent={null} />
+                {/* Assigned avatar (gap G4 closed — add-agent-registry D6):
+                    the assigned registry agent's icon by name; unassigned /
+                    unknown names keep the documented fallback. */}
+                <AgentAvatar agent={ticket.assigned_agent} agents={agents} />
+                {ticket.assigned_agent !== null && (
+                    <span
+                        className="max-w-28 truncate text-[10px] text-zinc-500 dark:text-zinc-400"
+                        title={ticket.assigned_agent}
+                    >
+                        {ticket.assigned_agent}
+                    </span>
+                )}
                 <div className="ml-auto">
                     <HistoryDropdown reference={ticket.reference} />
                 </div>
@@ -152,15 +172,17 @@ export function TicketCard({ ticket, todoItems, dependencyEdges, stalled }: Prop
                     <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">#{ticket.db_id}</span>
                 </p>
             ) : (
-                /* Footer control slot: the stage controls (board-ui R3/R5)
-                   grouped together, then the Review button (board-ui R4),
-                   then the red X delete with its confirmation popup
-                   (board-ui R3). Dismissing the popup makes no call and
-                   emits no event. */
+                /* Footer control slot: the Assign control (add-agent-registry
+                   — the enabled agents + "unassigned" dropdown), then the
+                   stage controls (board-ui R3/R5) grouped together, then the
+                   Review button (board-ui R4), then the red X delete with its
+                   confirmation popup (board-ui R3). Dismissing the popup makes
+                   no call and emits no event. */
                 <div
                     data-slot="card-footer-controls"
                     className="flex flex-wrap items-center justify-end gap-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800"
                 >
+                    <AssignControl reference={ticket.reference} assigned={ticket.assigned_agent} agents={agents} />
                     {ticket.stage === 'brief' && ticket.status === 'pending' && (
                         <ActionButton
                             label="Green Light"
