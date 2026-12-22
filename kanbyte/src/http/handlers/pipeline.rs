@@ -72,36 +72,54 @@ fn parse_outcome(input: StageOutcomeInput) -> laravel::Result<StageOutcome> {
 /// `POST /api/tickets/{reference}/green-light` — the human green-light gate
 /// (pipeline-orchestration R2; board-ui R5). Idempotent: a retry on an
 /// already-green-lit ticket never duplicates the gate event. 409 unless the
-/// ticket is a Pending Brief.
+/// ticket is a Pending Brief. After the gate commits, the BRIEF stage prompt is
+/// delivered to the chain's lifetime agent (align-agent-lifecycle D1) — gated,
+/// fail-soft (the request never fails on a delivery failure).
 pub async fn green_light(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
     let actor = authenticated_actor()?;
     let ticket = PipelineEngine::new().green_light(&reference, actor).await?;
+    let _ = LiveSpawnService::new()
+        .try_prompt_after_green_light(&reference, actor)
+        .await;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }
 
 /// `POST /api/tickets/{reference}/create-spec` — generates the Spec ticket
 /// and closes the Brief. GATED: refused (422 + refusal event) without the
-/// human green light; 409 on Done/inactive tickets.
+/// human green light; 409 on Done/inactive tickets. After the transition
+/// commits, the create-spec trigger spawns the SPEC roster (swapping out the
+/// BRIEF-REVIEWER) and prompts the lifetime agent (align-agent-lifecycle
+/// D1/D2) — gated, fail-soft.
 pub async fn create_spec(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
     let actor = authenticated_actor()?;
     let ticket = PipelineEngine::new().create_spec(&reference, actor).await?;
+    let _ = LiveSpawnService::new()
+        .try_spawn_for_spec(&ticket.reference, actor)
+        .await;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }
 
 /// `POST /api/tickets/{reference}/create-tasks` — generates the Tasks ticket
-/// and closes the Spec (ungated).
+/// and closes the Spec (ungated). After the transition commits, the create-tasks
+/// trigger spawns the tasks-AUTHORING roster (TASK-BUILDER/REVIEWER) and prompts
+/// the lifetime agent (align-agent-lifecycle D1/D2) — gated, fail-soft.
 pub async fn create_tasks(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
     let actor = authenticated_actor()?;
     let ticket = PipelineEngine::new().create_tasks(&reference, actor).await?;
+    let _ = LiveSpawnService::new()
+        .try_spawn_for_tasks(&ticket.reference, actor)
+        .await;
     Ok(Json(json!({ "ticket": ticket_json(&ticket) })))
 }
 
 /// `POST /api/tickets/{reference}/go` — starts the current stage's execution
 /// (board-ui R3): marks the ticket in-progress until its successor is
 /// generated. Tasks/Review/Test tickets only. After the transition commits,
-/// the live agent spawn runs (add-live-agent-spawn L1): fail-soft by
-/// contract — its result never fails this request (a spawn failure is
-/// audited on the ticket instead).
+/// the live agent spawn runs (add-live-agent-spawn L1), RETARGETED to the
+/// chain's lifetime agent (align-agent-lifecycle D1): it resolves (or lazily
+/// ensures) the lifetime owning agent, spawns the stage's EXECUTE roster, and
+/// prompts the lifetime session. Fail-soft by contract — its result never fails
+/// this request (a spawn failure is audited on the ticket instead).
 pub async fn go(Params(reference): Params<String>) -> laravel::Result<Json<Value>> {
     let actor = authenticated_actor()?;
     let ticket = PipelineEngine::new().start_execution(&reference, actor).await?;
@@ -148,10 +166,12 @@ pub async fn review_outcome(
 /// generates a rework Tasks ticket carrying the failed-test findings. 409 on
 /// Done; 422 on a non-Test ticket or an invalid outcome.
 ///
-/// Chain close (add-agent-lifecycle-archive): when the Done ticket is born,
-/// the chain's owning agent sessions soft-archive through the OpenCode
-/// OpenAPI — fail-soft by contract (the transition's own response and events
-/// stand either way).
+/// Chain close (add-agent-lifecycle-archive, extended by align-agent-lifecycle
+/// D3): when the Done ticket is born, chain close removes every live agent of
+/// the chain from tab/group/OpenCode — every stage roster + the lifetime
+/// owning agent (tabs closed, sessions soft-archived) and the chain's herdr
+/// workspaces after the tabs are gone — fail-soft by contract (the transition's
+/// own response and events stand either way).
 pub async fn test_outcome(
     Params(reference): Params<String>,
     Valid(input): Valid<StageOutcomeInput>,

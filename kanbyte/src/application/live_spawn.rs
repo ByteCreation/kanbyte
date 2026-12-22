@@ -22,11 +22,14 @@
 //! `tracing::warn` — the Go request never fails (the transition already
 //! committed; [`delivery`](crate::application::delivery) is the precedent).
 //!
-//! The terminal lifecycle's archive half (add-agent-lifecycle-archive): at the
-//! chain-close transition (`PipelineEngine::record_test_outcome` Advance —
-//! the only Done-generation site), `archive_chain_owning_sessions_with`
-//! soft-archives every owning agent run's OpenCode session recorded for the
-//! chain's executed tickets — idempotent, fail-soft per session, warned.
+//! The terminal lifecycle's archive half (add-agent-lifecycle-archive,
+//! extended by align-agent-lifecycle D3): at the chain-close transition
+//! (`PipelineEngine::record_test_outcome` Advance — the only Done-generation
+//! site), `archive_chain_owning_sessions_with` closes EVERY live agent of the
+//! chain — every stage roster (tab closed + handle cleared + session
+//! soft-archived, TEST-* included), the lifetime owning agent (tab + handle +
+//! session), and the chain's herdr workspaces after the tabs are gone —
+//! idempotent, fail-soft per item, warned.
 //!
 //! Decisions taken here (each documented at its step):
 //!
@@ -54,14 +57,14 @@ use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::StagePromptStore;
 use crate::config::services::KanbyteAuth;
 use crate::domain::{
-    Actor, AgentRepository, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
+    Actor, AgentRepository, AgentRun, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
     StandardRoster, TicketChain,
 };
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
 use crate::infra::sqlite::agent_registry::SqliteAgentRepository;
 use crate::infra::sqlite::chain::ChainRepository;
-use crate::infra::sqlite::runs::AgentRunRepository;
+use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView};
 use crate::infra::sqlite::tickets::TicketRepository;
 
 /// The agent-chosen-name pool (L2): small and fixed; the reference's hash
@@ -93,9 +96,13 @@ impl LiveSpawnService {
     }
 
     /// The L2 spawn sequence, generic over the session driver (the B8 swap
-    /// pattern): archive the previous stage → create the owning session →
-    /// accept the ticket → spawn the roster → deliver the stage prompt behind
-    /// the connection header. The caller owns the flag check and the
+    /// pattern), RETARGETED to the chain's lifetime agent
+    /// (align-agent-lifecycle D1): resolve (or lazily ensure) the chain's
+    /// LIFETIME owning agent on the chain ROOT — no fresh owning session per
+    /// stage — then archive the previous stage's sub-agents (R4), spawn the
+    /// stage's roster parented by the lifetime session (R2/R3), and deliver the
+    /// stage's latest versioned prompt to the LIFETIME session behind the
+    /// connection header (R5/L6). The caller owns the flag check and the
     /// idempotency guard ([`LiveSpawnService::try_spawn`]).
     ///
     /// The herdr port carries `+ Send` because the Go handler's future must
@@ -123,78 +130,42 @@ impl LiveSpawnService {
             )
         })?;
 
-        // 1. R4 — the predecessor's live sub-agents archive first (idempotent):
+        // 1. The chain's LIFETIME owning agent (align-agent-lifecycle D1):
+        //    resolved on the chain ROOT, lazily ensured when the chain has
+        //    none (pre-change chains, gate-off history). It survives EVERY
+        //    stage transition — only chain close archives it.
+        let (owning_run, session) = self
+            .resolve_or_ensure_lifetime(driver, herdr, ticket_ref, actor)
+            .await?;
+
+        // 2. R4 — the predecessor's live sub-agents archive first (idempotent):
         //    herdr tabs AND OpenCode sessions (add-agent-lifecycle-archive).
         self.integration
             .archive_previous_stage(driver, herdr, ticket_ref, actor)
             .await?;
 
-        // 2. The owning KanByte agent's OpenCode session.
-        let session = driver
-            .create_session(&format!("{ticket_ref} KanByte agent"))
-            .await
-            .map_err(|error| {
-                laravel::abort_with(502, format!("owning session creation failed for {ticket_ref}: {error}"))
-            })?;
-
-        // 3. R1 — acceptance: the rename, the owning run + tab, the event.
-        //    The run id feeds the header's heartbeat guidance (the
-        //    supervisor marks silent runs stalled — the agent must keep it
-        //    alive).
-        let owning_run = self
-            .integration
-            .accept_ticket(
-                driver,
-                herdr,
-                session.clone(),
-                ticket_ref,
-                &short_title_from(&ticket.title),
-                actor,
-            )
-            .await?;
-
-        // 4. R2/R3 — the stage roster (L3 mapping; the reference-seeded name
-        // pool keeps names reproducible across retries — L4). The roster run
-        // ids join the header (the supervisor tracks them too). The
-        // high-thinking availability resolves per use (task 3.3).
-        let roles = StandardRoster::roles_for(roster_key);
-        let names = roster_names(ticket_ref, roles.len());
-        let settings = SettingsService::new();
+        // 3. R2/R3 — the stage roster, parented by the LIFETIME session and
+        //    landing in the stage ticket's workspace. The reference-seeded name
+        //    pool keeps names reproducible across retries (L4). The roster run
+        //    ids join the header (the supervisor tracks them too). The
+        //    high-thinking availability resolves per use (task 3.3).
         let roster_runs = self
-            .integration
-            .spawn_roster(
-                driver,
-                herdr,
-                RosterSpawn {
-                    ticket_reference: ticket_ref,
-                    roster_key,
-                    owning_session: &session,
-                    names: &names,
-                    high_available: settings.high_thinking().await?,
-                },
-                actor,
-            )
+            .spawn_stage_roster(driver, herdr, ticket_ref, roster_key, &session, actor)
             .await?;
         let roster_run_ids: Vec<i64> = roster_runs.iter().map(|run| run.db_id).collect();
 
-        // 5. The stage's latest versioned prompt, behind the connection header.
-        //    Self-heal (review finding): the store's seeder has no boot hook,
-        //    so a fresh install's first Go seeds idempotently and retries once.
-        let mut prompt = self.prompts.current(ticket.stage).await?;
-        if prompt.is_none() {
-            self.prompts.seed_if_empty().await?;
-            prompt = self.prompts.current(ticket.stage).await?;
-        }
-        let prompt = prompt
-            .ok_or_else(|| laravel::abort_with(404, format!("the {:?} stage prompt is not seeded", ticket.stage)))?;
-        // The API base resolves per use (task 3.3 — a db override reaches the
-        // next spawn's header without a restart).
-        let api_base = settings.kanbyte_api_base().await?;
-        let header = connection_header(ticket_ref, owning_run.db_id, &roster_run_ids, &api_base);
-        driver
-            .send_prompt(&session, &format!("{header}{}", prompt.content))
-            .await
-            .map_err(|error| laravel::abort_with(502, format!("prompt delivery failed for {ticket_ref}: {error}")))?;
+        // 4. The stage's latest versioned prompt, behind the connection header
+        //    — delivered to the LIFETIME session; the header carries the
+        //    LIFETIME run's id for the heartbeat guidance (D1).
+        self.deliver_stage_prompt(
+            driver,
+            &session,
+            owning_run.db_id,
+            ticket_ref,
+            ticket.stage,
+            &roster_run_ids,
+        )
+        .await?;
         Ok(())
     }
 
@@ -211,25 +182,16 @@ impl LiveSpawnService {
         }
 
         // L4 — the guard: a ticket with runs already has its spawn (a retried
-        // Go is a no-op for spawn).
+        // Go is a no-op for spawn). Kept PER-TICKET (the roster-duplication
+        // guard): the LIFETIME run lives on the chain ROOT, so this guard never
+        // sees it — it only blocks a retried Go from re-spawning THIS ticket's
+        // roster (align-agent-lifecycle idempotency note).
         if !self.runs.for_ticket(ticket_ref).await?.is_empty() {
             return Ok(());
         }
 
-        // The adapters take their resolved settings (task 3.3): endpoint +
-        // model + herdr bin through the settings service; the OpenCode
-        // timeout and password stay config/env tier (D5). The model pin
-        // resolves through the add-agent-registry chain (D3): the front
-        // tiers (the ticket's assigned agent's pin, then the default
-        // assigned agent's pin — fail-soft inside) first, then the global
-        // `opencode_model` tier EXACTLY as before; unset ⇒ the server
-        // default.
-        let model = match self.assigned_agent_pin(&settings, ticket_ref).await {
-            Some(pin) => Some(pin),
-            None => settings.opencode_model().await?,
-        };
-        let mut driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, model);
-        let mut herdr = RealHerdr::new(settings.herdr_bin().await?);
+        // The adapters take their resolved settings (task 3.3).
+        let (mut driver, mut herdr) = self.build_adapters(&settings, ticket_ref).await?;
         if let Err(error) = self
             .spawn_for_stage_with(&mut driver, &mut herdr, ticket_ref, actor)
             .await
@@ -241,6 +203,340 @@ impl LiveSpawnService {
             );
             self.record_spawn_failure(ticket_ref, actor, &error).await;
         }
+        Ok(())
+    }
+
+    /// The brief-creation spawn (align-agent-lifecycle D1/D2): the chain's
+    /// LIFETIME owning agent + the BRIEF roster (BRIEF-REVIEWER, auto-review at
+    /// brief generation), spawned alongside each other — NO prompt (the brief is
+    /// not green-lit yet; the green-light trigger delivers it). Gated by
+    /// `live_spawn` (cost stays explicit; off = state machine only, exactly
+    /// today's behavior), idempotent per chain, fail-soft by contract. The brief
+    /// ticket IS the chain root, so the lifetime run lands on it.
+    pub async fn try_spawn_for_brief(&self, brief_ref: &str, actor: Actor) -> laravel::Result<()> {
+        let settings = SettingsService::new();
+        if !settings.live_spawn().await? {
+            return Ok(());
+        }
+        // Idempotent per chain: the first brief spawn finds no runs on the
+        // (root) brief ticket; a retried spawn finds the lifetime run + the
+        // BRIEF roster and skips.
+        if !self.runs.for_ticket(brief_ref).await?.is_empty() {
+            return Ok(());
+        }
+        let (mut driver, mut herdr) = self.build_adapters(&settings, brief_ref).await?;
+        if let Err(error) = self
+            .spawn_at_brief_with(&mut driver, &mut herdr, brief_ref, actor)
+            .await
+        {
+            tracing::warn!(
+                ticket = brief_ref,
+                "brief-time live agent spawn failed — the transition stands: {error}"
+            );
+            self.record_spawn_failure(brief_ref, actor, &error).await;
+        }
+        Ok(())
+    }
+
+    /// The create-spec trigger (align-agent-lifecycle D1/D2): resolve/ensure the
+    /// lifetime agent, archive the predecessor's roster (BRIEF-REVIEWER — the
+    /// spec trigger swaps rosters), spawn the SPEC roster in the spec ticket's
+    /// workspace, and deliver the versioned SPEC stage prompt to the lifetime
+    /// session. Gated + fail-soft, idempotent per spec ticket.
+    pub async fn try_spawn_for_spec(&self, spec_ref: &str, actor: Actor) -> laravel::Result<()> {
+        let settings = SettingsService::new();
+        if !settings.live_spawn().await? {
+            return Ok(());
+        }
+        if !self.runs.for_ticket(spec_ref).await?.is_empty() {
+            return Ok(());
+        }
+        let (mut driver, mut herdr) = self.build_adapters(&settings, spec_ref).await?;
+        if let Err(error) = self
+            .spawn_roster_at_trigger_with(&mut driver, &mut herdr, spec_ref, RosterKey::Spec, Stage::Spec, actor)
+            .await
+        {
+            tracing::warn!(
+                ticket = spec_ref,
+                "create-spec live agent spawn failed — the transition stands: {error}"
+            );
+            self.record_spawn_failure(spec_ref, actor, &error).await;
+        }
+        Ok(())
+    }
+
+    /// The create-tasks trigger (align-agent-lifecycle D1/D2): the tasks
+    /// AUTHORING roster (TASK-BUILDER / TASK-REVIEWER — `RosterKey::Tasks`),
+    /// spawned in the tasks ticket's workspace, with the versioned TASKS stage
+    /// prompt delivered to the lifetime session. (Go on the same ticket later
+    /// spawns the EXECUTE roster — `RosterKey::ExecuteTasks` — the Tasks
+    /// ticket's second roster context.) Gated + fail-soft, idempotent per tasks
+    /// ticket.
+    pub async fn try_spawn_for_tasks(&self, tasks_ref: &str, actor: Actor) -> laravel::Result<()> {
+        let settings = SettingsService::new();
+        if !settings.live_spawn().await? {
+            return Ok(());
+        }
+        if !self.runs.for_ticket(tasks_ref).await?.is_empty() {
+            return Ok(());
+        }
+        let (mut driver, mut herdr) = self.build_adapters(&settings, tasks_ref).await?;
+        if let Err(error) = self
+            .spawn_roster_at_trigger_with(
+                &mut driver,
+                &mut herdr,
+                tasks_ref,
+                RosterKey::Tasks,
+                Stage::Tasks,
+                actor,
+            )
+            .await
+        {
+            tracing::warn!(
+                ticket = tasks_ref,
+                "create-tasks live agent spawn failed — the transition stands: {error}"
+            );
+            self.record_spawn_failure(tasks_ref, actor, &error).await;
+        }
+        Ok(())
+    }
+
+    /// The green-light trigger (align-agent-lifecycle D1): deliver the versioned
+    /// BRIEF stage prompt to the lifetime session ("it's over to the agent to
+    /// generate KanByte actions"). No roster spawns (the BRIEF roster already
+    /// landed at brief creation). Gated + fail-soft; the lifetime agent is
+    /// lazily ensured when the chain has none (gate-off history).
+    pub async fn try_prompt_after_green_light(&self, brief_ref: &str, actor: Actor) -> laravel::Result<()> {
+        let settings = SettingsService::new();
+        if !settings.live_spawn().await? {
+            return Ok(());
+        }
+        let (mut driver, mut herdr) = self.build_adapters(&settings, brief_ref).await?;
+        if let Err(error) = self
+            .prompt_after_green_light_with(&mut driver, &mut herdr, brief_ref, actor)
+            .await
+        {
+            tracing::warn!(
+                ticket = brief_ref,
+                "green-light prompt delivery failed — the transition stands: {error}"
+            );
+            self.record_spawn_failure(brief_ref, actor, &error).await;
+        }
+        Ok(())
+    }
+
+    /// Build the spawn adapters from the resolved settings (task 3.3): the
+    /// OpenCode driver (endpoint + model pin through the add-agent-registry
+    /// chain D3 — the ticket's assigned agent's pin, then the default assigned
+    /// agent's pin, then the global `opencode_model`, then the server default)
+    /// and the herdr adapter (bin).
+    async fn build_adapters(
+        &self,
+        settings: &SettingsService,
+        audit_ref: &str,
+    ) -> laravel::Result<(OpenCodeAdapter, RealHerdr)> {
+        let model = match self.assigned_agent_pin(settings, audit_ref).await {
+            Some(pin) => Some(pin),
+            None => settings.opencode_model().await?,
+        };
+        let driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, model);
+        let herdr = RealHerdr::new(settings.herdr_bin().await?);
+        Ok((driver, herdr))
+    }
+
+    /// The chain root `ticket_ref` traces back to (design decision 5): the
+    /// recorded origin, or the ticket itself when it is a chain root.
+    async fn chain_root_of(&self, ticket_ref: &str) -> laravel::Result<String> {
+        let graph = self.chains.graph().await?;
+        Ok(graph.origin(ticket_ref).unwrap_or_else(|| ticket_ref.to_string()))
+    }
+
+    /// The ticket's owning agent run (role `None`) — the acceptance pairing
+    /// record — or `None` before the owning agent accepts.
+    async fn owning_run_on(&self, reference: &str) -> laravel::Result<Option<AgentRunView>> {
+        Ok(self
+            .runs
+            .for_ticket(reference)
+            .await?
+            .into_iter()
+            .find(|run| run.role.is_none()))
+    }
+
+    /// Resolve the chain's LIFETIME owning agent (align-agent-lifecycle D1):
+    /// the owning run (role `None`) on the chain ROOT — the one that survives
+    /// every stage transition — or, when the chain has none (pre-change chains,
+    /// gate-off history), lazily ensure one through the same gated/fail-soft
+    /// path: create the owning OpenCode session (`{root} KanByte agent`) and
+    /// accept it on the root reference. Returns the lifetime run + its session.
+    async fn resolve_or_ensure_lifetime<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        ticket_ref: &str,
+        actor: Actor,
+    ) -> laravel::Result<(AgentRunView, SessionId)> {
+        let root = self.chain_root_of(ticket_ref).await?;
+        if let Some(run) = self.owning_run_on(&root).await? {
+            let session_id = run.opencode_session_id.clone().ok_or_else(|| {
+                laravel::abort_with(502, format!("the lifetime run for {root} carries no OpenCode session"))
+            })?;
+            return Ok((run, SessionId::new(session_id)));
+        }
+        // Lazily ensure — the brief-time spawn's shape, reached lazily for a
+        // chain created before the gate (or before this change).
+        let ticket = self
+            .tickets
+            .find_by_reference(&root)
+            .await?
+            .ok_or_else(|| laravel::abort_with(404, format!("chain root {root} does not exist")))?;
+        let session = driver
+            .create_session(&format!("{root} KanByte agent"))
+            .await
+            .map_err(|error| {
+                laravel::abort_with(502, format!("lifetime session creation failed for {root}: {error}"))
+            })?;
+        let run = self
+            .integration
+            .accept_ticket(
+                driver,
+                herdr,
+                session.clone(),
+                &root,
+                &short_title_from(&ticket.title),
+                actor,
+            )
+            .await?;
+        Ok((run, session))
+    }
+
+    /// Spawn a stage's roster (R2/R3): one sub-agent per role of `roster_key`,
+    /// parented by `owning_session`, each on its own herdr tab inside the
+    /// ticket's workspace. Returns the roster's runs in roster order.
+    async fn spawn_stage_roster<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        ticket_ref: &str,
+        roster_key: RosterKey,
+        owning_session: &SessionId,
+        actor: Actor,
+    ) -> laravel::Result<Vec<AgentRunView>> {
+        let roles = StandardRoster::roles_for(roster_key);
+        let names = roster_names(ticket_ref, roles.len());
+        let settings = SettingsService::new();
+        self.integration
+            .spawn_roster(
+                driver,
+                herdr,
+                RosterSpawn {
+                    ticket_reference: ticket_ref,
+                    roster_key,
+                    owning_session,
+                    names: &names,
+                    high_available: settings.high_thinking().await?,
+                },
+                actor,
+            )
+            .await
+    }
+
+    /// Deliver a stage's latest versioned prompt behind the connection header
+    /// (R5/L6) — self-healing an unseeded store (review finding: the seeder has
+    /// no boot hook, so a fresh install's first trigger seeds idempotently and
+    /// retries once) — to `session`. The header carries the LIFETIME run's id
+    /// for the heartbeat guidance (D1).
+    async fn deliver_stage_prompt<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        session: &SessionId,
+        owning_run_id: i64,
+        ticket_ref: &str,
+        stage: Stage,
+        roster_run_ids: &[i64],
+    ) -> laravel::Result<()> {
+        let mut prompt = self.prompts.current(stage).await?;
+        if prompt.is_none() {
+            self.prompts.seed_if_empty().await?;
+            prompt = self.prompts.current(stage).await?;
+        }
+        let prompt =
+            prompt.ok_or_else(|| laravel::abort_with(404, format!("the {stage:?} stage prompt is not seeded")))?;
+        // The API base resolves per use (task 3.3 — a db override reaches the
+        // next trigger's header without a restart).
+        let settings = SettingsService::new();
+        let api_base = settings.kanbyte_api_base().await?;
+        let header = connection_header(ticket_ref, owning_run_id, roster_run_ids, &api_base);
+        driver
+            .send_prompt(session, &format!("{header}{}", prompt.content))
+            .await
+            .map_err(|error| laravel::abort_with(502, format!("prompt delivery failed for {ticket_ref}: {error}")))?;
+        Ok(())
+    }
+
+    /// The brief-creation core (generic over the driver): the lifetime owning
+    /// agent on the (root) brief ticket + the BRIEF roster (BRIEF-REVIEWER), no
+    /// prompt (the brief is not green-lit yet).
+    pub async fn spawn_at_brief_with<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        brief_ref: &str,
+        actor: Actor,
+    ) -> laravel::Result<()> {
+        let (_owning_run, session) = self.resolve_or_ensure_lifetime(driver, herdr, brief_ref, actor).await?;
+        self.spawn_stage_roster(driver, herdr, brief_ref, RosterKey::Brief, &session, actor)
+            .await?;
+        Ok(())
+    }
+
+    /// The create-spec / create-tasks stage-trigger core (generic over the
+    /// driver): resolve/ensure the lifetime agent, archive the predecessor's
+    /// live sub-agents (R4 — the mechanism is unchanged, more stages feed it),
+    /// spawn this trigger's roster in the ticket's workspace, and deliver the
+    /// versioned stage prompt to the lifetime session.
+    pub async fn spawn_roster_at_trigger_with<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        ticket_ref: &str,
+        roster_key: RosterKey,
+        prompt_stage: Stage,
+        actor: Actor,
+    ) -> laravel::Result<()> {
+        let (owning_run, session) = self
+            .resolve_or_ensure_lifetime(driver, herdr, ticket_ref, actor)
+            .await?;
+        self.integration
+            .archive_previous_stage(driver, herdr, ticket_ref, actor)
+            .await?;
+        let roster_runs = self
+            .spawn_stage_roster(driver, herdr, ticket_ref, roster_key, &session, actor)
+            .await?;
+        let roster_run_ids: Vec<i64> = roster_runs.iter().map(|run| run.db_id).collect();
+        self.deliver_stage_prompt(
+            driver,
+            &session,
+            owning_run.db_id,
+            ticket_ref,
+            prompt_stage,
+            &roster_run_ids,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// The green-light core (generic over the driver): resolve/ensure the
+    /// lifetime agent and deliver the BRIEF stage prompt — no roster.
+    pub async fn prompt_after_green_light_with<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        brief_ref: &str,
+        actor: Actor,
+    ) -> laravel::Result<()> {
+        let (owning_run, session) = self.resolve_or_ensure_lifetime(driver, herdr, brief_ref, actor).await?;
+        self.deliver_stage_prompt(driver, &session, owning_run.db_id, brief_ref, Stage::Brief, &[])
+            .await?;
         Ok(())
     }
 
@@ -313,26 +609,47 @@ impl LiveSpawnService {
         registry_pin(default.as_deref()).await
     }
 
-    /// Terminal lifecycle (add-agent-lifecycle-archive task 3): chain-close
-    /// archival, generic over the session driver (the B8 swap pattern). Each
-    /// stage ticket's Go creates its OWN owning agent session, and R4
-    /// deliberately preserves predecessor owning agents through stage advance
-    /// — so when the chain closes (the Done ticket born terminal at
-    /// `record_test_outcome` Advance, the only Done-generation site), EVERY
-    /// owning agent run's OpenCode session recorded for the chain's executed
-    /// tickets is soft-archived through the documented OpenAPI. Each archived
-    /// session logs one [`EventKind::OwningSessionArchived`] event on THAT
-    /// ticket's History, with the transition's actor.
+    /// Terminal lifecycle (add-agent-lifecycle-archive task 3, extended by
+    /// align-agent-lifecycle D3): the chain-close cleanup, generic over the
+    /// session driver (the B8 swap pattern). When the chain closes (the Done
+    /// ticket born terminal at `record_test_outcome` Advance, the only
+    /// Done-generation site), EVERY live agent of the chain is removed from
+    /// tab/group/OpenCode, in order:
+    ///
+    /// 1. **Every live stage roster chain-wide** (D3.1 — TEST-* included:
+    ///    stage advance archives the predecessor's roster, never the stage's
+    ///    own): each live sub-agent's herdr tab closed + handle cleared +
+    ///    OpenCode session soft-archived — the R4 mechanism applied
+    ///    chain-wide.
+    /// 2. **The owning agents** (D3.2): the chain's LIFETIME owning run
+    ///    (root, role `None`) plus any per-stage owning runs an older chain
+    ///    recorded (compat — the per-ticket lookup stands) — their OpenCode
+    ///    sessions soft-archived AND their herdr tabs closed + handles cleared
+    ///    (the owning-tab gap: chain close carries no herdr port before this
+    ///    change).
+    /// 3. **The chain's herdr workspaces** (D3.3): closed AFTER the tabs are
+    ///    gone — label-resolved per the chain's ticket references (a lookup
+    ///    miss warns and no-ops; closing never creates one). This supersedes
+    ///    add-herdr-ticket-workspaces' never-close reading, scoped to Done.
+    ///
+    /// Each archived session logs one [`EventKind::OwningSessionArchived`]
+    /// event on THAT ticket's History, with the transition's actor (the
+    /// sub-agent leg logs `SubAgentArchived` — reused kinds, no new audit
+    /// vocabulary).
     ///
     /// Idempotent via the local record (D3): an archived run is stamped
-    /// `Completed`, so a retried chain close never re-archives it. Fail-soft
-    /// PER SESSION (D4): a driver failure is warned, the remaining sessions
-    /// are still attempted, and the committed transition stands — no failure
-    /// event (archival is cleanup, not the transition's payload). Returns the
-    /// number of sessions archived.
+    /// `Completed` and archived sub-agents leave `live_for_ticket`, so a
+    /// retried chain close never re-archives them (closed workspaces skip via
+    /// the label lookup's miss). Fail-soft PER ITEM (D4): a driver failure is
+    /// warned, the remaining items are still attempted, and the committed
+    /// transition stands — no failure event (archival is cleanup, not the
+    /// transition's payload). Gated by nothing new (chain close runs on Done
+    /// regardless of the spawn gate — cleanup of what exists). Returns the
+    /// number of owning sessions archived.
     pub async fn archive_chain_owning_sessions_with<D: SessionDriver>(
         &self,
         driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
         test_ticket_reference: &str,
         actor: Actor,
     ) -> laravel::Result<usize> {
@@ -340,6 +657,18 @@ impl LiveSpawnService {
         let root = graph
             .origin(test_ticket_reference)
             .unwrap_or_else(|| test_ticket_reference.to_string());
+
+        // Leg 1 (D3.1) — every live stage roster chain-wide: the R4 mechanism
+        // per sub-agent (tab closed + handle cleared + session soft-archived),
+        // idempotent (archived sub-agents are skipped), fail-soft per session.
+        self.integration
+            .archive_chain_sub_agents(driver, herdr, test_ticket_reference, actor)
+            .await?;
+
+        // Leg 2 (D3.2) — the owning agents: the lifetime run (root) plus any
+        // per-stage owning runs an older chain recorded. Each one's OpenCode
+        // session recorded for the chain's executed tickets soft-archives
+        // through the documented OpenAPI.
         let mut archived = 0;
         for reference in graph.traverse(&root) {
             // The ticket's owning run (role `None`), when one exists — the
@@ -366,6 +695,15 @@ impl LiveSpawnService {
                 );
                 continue;
             };
+            // The herdr side first (D3.2 — the owning-tab gap): the stateless
+            // label close catches the tab an earlier instance opened, the
+            // handle close + clear keep the local record honest. The port is
+            // infallible (warned, never propagated).
+            herdr.archive_session(&run.session_name);
+            if let Some(tab) = run.herdr_tab() {
+                herdr.close_tab(tab);
+            }
+            self.runs.clear_herdr_tab(run.db_id).await?;
             if let Err(error) = driver.archive_session(&SessionId::new(session_id.clone())).await {
                 // D4 — per-session fail-soft: warned, the rest still attempted.
                 tracing::warn!(
@@ -390,18 +728,29 @@ impl LiveSpawnService {
                 .await?;
             archived += 1;
         }
+
+        // Leg 3 (D3.3) — the chain's workspaces close AFTER the tabs are gone:
+        // label-resolved per chain ref (the real adapter's lookup miss warns
+        // and no-ops — a retried chain close finds nothing to close, and
+        // closing never creates one). Non-chain tickets' workspaces are
+        // untouched (the traversal stops at the chain).
+        for reference in graph.traverse(&root) {
+            herdr.close_workspace(&reference);
+        }
         Ok(archived)
     }
 
     /// The chain-close entry point (the test-outcome handler's fail-soft glue,
-    /// the [`delivery`](crate::application::delivery) pattern): the adapter
-    /// resolves through the settings service (task 3.3), and NO failure fails
-    /// the committed Done transition — the transition's own events are the
-    /// record (D4).
+    /// the [`delivery`](crate::application::delivery) pattern): the adapters
+    /// resolve through the settings service (task 3.3) — the OpenCode driver
+    /// AND the herdr port (align-agent-lifecycle D3: chain close carries the
+    /// herdr tab/workspace cleanup legs) — and NO failure fails the committed
+    /// Done transition — the transition's own events are the record (D4).
     pub async fn archive_chain_owning_sessions(&self, test_ticket_reference: &str, actor: Actor) {
         let settings = SettingsService::new();
         let resolved = async {
             let api_url = settings.opencode_api_url().await?;
+            let herdr_bin = settings.herdr_bin().await?;
             // D3 (add-agent-registry) — the pin chain's front tiers first
             // (fail-soft inside), then the global tier as before; the archival
             // adapter carries the resolved pin like the spawn's.
@@ -409,10 +758,10 @@ impl LiveSpawnService {
                 Some(pin) => Some(pin),
                 None => settings.opencode_model().await?,
             };
-            Ok::<_, laravel::Error>((api_url, model))
+            Ok::<_, laravel::Error>((api_url, model, herdr_bin))
         }
         .await;
-        let (api_url, model) = match resolved {
+        let (api_url, model, herdr_bin) = match resolved {
             Ok(pair) => pair,
             Err(error) => {
                 tracing::warn!(
@@ -423,8 +772,9 @@ impl LiveSpawnService {
             }
         };
         let mut driver = OpenCodeAdapter::from_resolved(api_url, model);
+        let mut herdr = RealHerdr::new(herdr_bin);
         if let Err(error) = self
-            .archive_chain_owning_sessions_with(&mut driver, test_ticket_reference, actor)
+            .archive_chain_owning_sessions_with(&mut driver, &mut herdr, test_ticket_reference, actor)
             .await
         {
             tracing::warn!(
@@ -490,13 +840,19 @@ async fn registry_pin(name: Option<&str>) -> Option<String> {
     }
 }
 
-/// L3 — the stage → [`RosterKey`] mapping (the agent-integration R3 table):
-/// the Go-triggerable stages only. `RosterKey::ExecuteTasks` (the Tasks
-/// ticket's second roster context) has no app-side trigger yet — recorded
-/// follow-up, not silently dropped.
+/// L3 — the stage → [`RosterKey`] mapping for the GO trigger (the
+/// agent-integration R3 table, reconciled with the flow diagram's panels per
+/// align-agent-lifecycle D2): Go on a Tasks ticket EXECUTES it, so the Go
+/// roster is the `ExecuteTasks` pair (TASK-EXECUTOR / TASK-EXECUTOR-REVIEWER)
+/// — this is the `ExecuteTasks` key's trigger point. The Tasks ticket's
+/// AUTHORING roster (`RosterKey::Tasks`, TASK-BUILDER / TASK-REVIEWER) spawns
+/// at the create-tasks trigger instead (see [`LiveSpawnService::try_spawn_for_tasks`]). Review → `ExecuteReview`,
+/// Test → `ExecuteTest` are unchanged. The generation-gated stages (Brief/Spec)
+/// have no Go trigger and are not wired here (their rosters spawn at the
+/// create-brief / create-spec triggers).
 fn roster_key_for(stage: Stage) -> Option<RosterKey> {
     match stage {
-        Stage::Tasks => Some(RosterKey::Tasks),
+        Stage::Tasks => Some(RosterKey::ExecuteTasks),
         Stage::Review => Some(RosterKey::ExecuteReview),
         Stage::Test => Some(RosterKey::ExecuteTest),
         Stage::Brief | Stage::Spec | Stage::Done => None,
@@ -578,13 +934,17 @@ mod tests {
 
     #[test]
     fn the_stage_map_covers_only_the_go_triggerable_stages() {
-        assert_eq!(roster_key_for(Stage::Tasks), Some(RosterKey::Tasks));
+        assert_eq!(
+            roster_key_for(Stage::Tasks),
+            Some(RosterKey::ExecuteTasks),
+            "Go on a Tasks ticket EXECUTES it — the ExecuteTasks pair is the key's trigger point"
+        );
         assert_eq!(roster_key_for(Stage::Review), Some(RosterKey::ExecuteReview));
         assert_eq!(roster_key_for(Stage::Test), Some(RosterKey::ExecuteTest));
         assert_eq!(
             roster_key_for(Stage::Brief),
             None,
-            "the generation-gated stages are not wired"
+            "the generation-gated stages are not wired to Go"
         );
         assert_eq!(roster_key_for(Stage::Spec), None);
         assert_eq!(roster_key_for(Stage::Done), None);

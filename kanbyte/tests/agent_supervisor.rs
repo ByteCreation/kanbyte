@@ -109,6 +109,7 @@ struct RecordingHerdr {
     opened: Vec<String>,
     opened_ids: Vec<String>,
     closed: Vec<HerdrTabId>,
+    closed_workspaces: Vec<String>,
     archived: Vec<String>,
     next_tab_id: u64,
 }
@@ -133,6 +134,10 @@ impl Herdr for RecordingHerdr {
 
     fn close_tab(&mut self, tab: HerdrTabId) {
         self.closed.push(tab);
+    }
+
+    fn close_workspace(&mut self, ticket_ref: &str) {
+        self.closed_workspaces.push(ticket_ref.to_string());
     }
 
     fn archive_session(&mut self, session_name: &str) {

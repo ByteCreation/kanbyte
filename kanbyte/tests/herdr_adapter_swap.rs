@@ -27,6 +27,8 @@ impl Herdr for NoopHerdr {
 
     fn close_tab(&mut self, _tab: HerdrTabId) {}
 
+    fn close_workspace(&mut self, _ticket_ref: &str) {}
+
     fn archive_session(&mut self, _session_name: &str) {}
 }
 
@@ -37,6 +39,7 @@ struct RecordingHerdr {
     opened_in: Vec<HerdrWorkspaceId>,
     ensured: Vec<String>,
     closed: Vec<HerdrTabId>,
+    closed_workspaces: Vec<String>,
     archived: Vec<String>,
     workspaces: Vec<(String, HerdrWorkspaceId)>,
     next_tab_id: u64,
@@ -50,6 +53,7 @@ impl RecordingHerdr {
             opened_in: Vec::new(),
             ensured: Vec::new(),
             closed: Vec::new(),
+            closed_workspaces: Vec::new(),
             archived: Vec::new(),
             workspaces: Vec::new(),
             next_tab_id: 1,
@@ -87,6 +91,10 @@ impl Herdr for RecordingHerdr {
 
     fn close_tab(&mut self, tab: HerdrTabId) {
         self.closed.push(tab);
+    }
+
+    fn close_workspace(&mut self, ticket_ref: &str) {
+        self.closed_workspaces.push(ticket_ref.to_string());
     }
 
     fn archive_session(&mut self, session_name: &str) {

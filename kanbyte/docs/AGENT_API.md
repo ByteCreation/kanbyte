@@ -216,7 +216,7 @@ status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
 | | |
 | --- | --- |
 | `GET /api/tickets` | **tickets:read** — every ticket (inactive included; the board filters). → `{tickets: [...]}` |
-| `POST /api/tickets` | **tickets:write** — creates the opening Brief through the pipeline engine (the chain root; ticket-lifecycle R1). Body `{title (required, ≤255), description (required), tags (default [])}`. → **201** `{ticket}` (stage `brief`, status `pending`). The reference is minted, never supplied. |
+| `POST /api/tickets` | **tickets:write** — creates the opening Brief through the pipeline engine (the chain root; ticket-lifecycle R1). Body `{title (required, ≤255), description (required), tags (default [])}`. → **201** `{ticket}` (stage `brief`, status `pending`). The reference is minted, never supplied. With `KANBYTE_LIVE_SPAWN=on`, also spawns the chain's **lifetime owning agent** (owning `AgentRun` on the root + session + herdr tab in the brief ticket's workspace) alongside the BRIEF roster (BRIEF-REVIEWER) — align-agent-lifecycle; gated, fail-soft, never affects this response (§3.2). |
 | `GET /api/tickets/{reference}` | **tickets:read** — one ticket. → `{ticket}`. 404 unknown. |
 | `PATCH /api/tickets/{reference}` | **tickets:write** — content update. Body: every field optional (`title`, `description`, `tags`), at least one required. → `{ticket}`. 422 empty update / inactive ticket (restore first); 409 Done. |
 | `DELETE /api/tickets/{reference}` | **tickets:write** — the CONFIRMED soft delete (ticket-lifecycle R4): status → `inactive` + `ticket_soft_deleted` event; never hard-deletes. The UI confirm popup is client-side — dismissing it never calls this endpoint. Idempotent on `inactive`. → `{ticket}`. 409 Done. |
@@ -238,30 +238,57 @@ status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
 | `POST /api/tickets/{reference}/test-outcome` | **pipeline:trigger** — agent-API-only: the Test-stage decision. Same body. `advance` ⇒ the **Done ticket — born terminal** (ticket-lifecycle R5); `rework` ⇒ the rework Tasks ticket carrying the failed-test findings. 409 Done; 422 wrong stage / invalid outcome. |
 | `POST /api/tickets/{reference}/execution-complete` | **pipeline:trigger** — agent-API-only: the auto-advance driver (pipeline-orchestration R4). Reports the Tasks-stage execution complete; refused (**422 + `stage_action_refused`**) while any actionable todo is incomplete or the ticket has no artifact. On success the Review ticket generates with actor `auto` (the whole transition carries the auto channel). → `{ticket}` (the Review). 409 Done; 422 non-Tasks. Idempotent. |
 
-**Live agent spawn on Go** (add-live-agent-spawn). With `KANBYTE_LIVE_SPAWN=on`
-(off by default — a spawned agent is real LLM work on this node, so the cost
-stays explicit), a successful `go` also runs the spawn, AFTER the transition
-commits: the previous stage's sub-agents archive (herdr tabs close), the
-ticket's **owning OpenCode session** is created (`<REF> KanByte agent`), the
-ticket is accepted (owning `AgentRun` + herdr tab + `sub_agent_renamed`), the
-stage's **roster** spawns on its own tabs (`sub_agent_spawned` per sub-agent;
-Tasks → builder+reviewer, Review → execute-reviewer pair, Test →
-execute-tester pair), and the stage's current prompt is delivered to the
-owning session behind a **connection header** — the API base
+**Live agent spawn** (add-live-agent-spawn, retargeted by align-agent-lifecycle).
+With `KANBYTE_LIVE_SPAWN=on` (off by default — a spawned agent is real LLM work
+on this node, so the cost stays explicit), spawns run AFTER the transition
+commits and are **fail-soft by contract**: any adapter failure (OpenCode
+unreachable, herdr absent, unseeded stage prompt) is audited as an
+`agent_spawn_failed` event on the ticket + warned — the response never changes.
+
+The chain has ONE **lifetime owning agent** (align-agent-lifecycle): the owning
+OpenCode session (`<REF> KanByte agent`, `<REF>` = the chain ROOT), its herdr
+tab in the brief ticket's workspace, and the owning `AgentRun` (role `None`) —
+spawned at **brief creation** (§3.1) alongside the BRIEF roster. It survives
+EVERY stage transition; a chain without one (pre-change / gate-off history)
+gets one lazily ensured at the first gated trigger. Every stage trigger
+delivers the versioned stage prompt to THAT session behind a **connection
+header**: green light (BRIEF prompt), create-spec (SPEC), create-tasks
+(TASKS), and Go (the ticket's stage prompt) — the header carries the API base
 (`KANBYTE_API_BASE`), the `Authorization: Bearer` line the spawned agent
 authenticates with when `KANBYTE_SEED_TOKEN` is set (§2.4), and the
-**heartbeat guidance** for the runs the spawn minted (the owning run's id +
+**heartbeat guidance** for the runs the spawn minted (the lifetime run's id +
 its `POST /api/agent-runs/{id}/heartbeat` endpoint, plus the roster run ids —
 agent-integration R6: the supervisor sweep marks silent runs stalled, so the
-agent must be told how to keep its runs alive). The owning session's model pin
-resolves through the **pin chain** (§3.8): the ticket's assigned agent's pin →
+agent must be told how to keep its runs alive).
+
+Each trigger also spawns the stage's **roster** on its own tabs, parented by
+the lifetime session and landing in the stage ticket's herdr workspace
+(`sub_agent_spawned` per sub-agent): create-spec → SPEC-WRITER/SPEC-REVIEWER
+(swapping out the BRIEF-REVIEWER — the predecessor's sub-agents archive first,
+herdr tabs close + sessions soft-archive), create-tasks → TASK-BUILDER/
+TASK-REVIEWER (authoring), Go → the stage's execute roster (Tasks →
+TASK-EXECUTOR/TASK-EXECUTOR-REVIEWER, Review → REVIEWER-BUILDER/REVIEWER-
+REVIEWER, Test → TEST-BUILDER/TEST-REVIEWER). The model pin resolves through
+the **pin chain** (§3.8): the ticket's assigned agent's pin →
 `agent.default_assigned`'s pin → the global `opencode_model` → the server
-default. Spawn is
-**idempotent** (a ticket that already has runs skips it — a retried `go`
-never duplicates a roster) and **fail-soft by contract**: any adapter failure
-(OpenCode unreachable, herdr absent, unseeded stage prompt) is audited as an
-`agent_spawn_failed` event on the ticket + warned — the `go` response never
-changes.
+default. Spawns are **idempotent** (a ticket that already has runs skips its
+roster — a retried trigger never duplicates it; the lifetime run is minted
+once per chain).
+
+**Chain close at Done** (align-agent-lifecycle). When the Done ticket is born
+(`test-outcome` `advance` — the only Done-generation site), chain close
+removes every live agent of the chain from tab/group/OpenCode, in order: every
+live stage roster chain-wide (tab closed + handle cleared + session
+soft-archived — TEST-* included, via the same archival mechanism as stage
+advance), the lifetime owning agent (tab + handle + session — old chains'
+per-stage owning runs archive exactly as before), and the chain's herdr
+workspaces AFTER the tabs are gone (label-resolved per the chain's ticket
+references — this supersedes the never-close-workspaces reading, scoped to
+Done; every non-Done ticket's workspace stays open as the organization
+surface). Fail-soft per item (warned, the rest still attempted — the
+transition's own response and events stand either way) and idempotent (a
+retried chain close skips completed work; archived sessions are never hard-
+deleted). No new scope or endpoint — it rides the existing `test-outcome`.
 
 ### 3.3 Artifacts (read-only)
 

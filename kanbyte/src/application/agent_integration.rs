@@ -42,7 +42,7 @@ use crate::domain::{
 };
 use crate::infra::sqlite::chain::ChainRepository;
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
-use crate::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository};
+use crate::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository, SubAgentView};
 
 /// Input for [`AgentIntegrationService::spawn_roster`] (the codebase's `New*`
 /// input-struct convention): the stage's roster key, the owning agent's
@@ -320,50 +320,106 @@ impl AgentIntegrationService {
         let mut archived = 0;
         for predecessor in graph.predecessors(ticket_reference) {
             for sub_agent in self.sub_agents.live_for_ticket(&predecessor).await? {
-                herdr.archive_session(&sub_agent.session_name);
-
-                // Clear the sub-agent run's herdr tab with it (R4); the run's
-                // session name pairs it to the sub-agent row.
-                let run = self
-                    .runs
-                    .for_ticket(&predecessor)
-                    .await?
-                    .into_iter()
-                    .find(|run| run.session_name() == sub_agent.session_name);
-                if let Some(run) = run {
-                    if let Some(tab) = run.herdr_tab() {
-                        herdr.close_tab(tab);
-                    }
-                    self.runs.clear_herdr_tab(run.db_id).await?;
-
-                    // The OpenCode side of the archival (add-agent-lifecycle-
-                    // archive): the sub-agent's session soft-archives on the
-                    // server too, through the documented OpenAPI — never a
-                    // hard delete. Fail-soft (D4): a driver failure is warned
-                    // and the KanByte-side archival stands.
-                    let session_id = run.opencode_session_id.as_deref();
-                    if let Err(error) = archive_sub_agent_session(driver, session_id).await {
-                        tracing::warn!(
-                            ticket = %predecessor,
-                            session = session_id.unwrap_or_default(),
-                            "OpenCode sub-agent session archive failed — the KanByte-side archival stands: {error}"
-                        );
-                    }
-                }
-
-                self.sub_agents.mark_archived(sub_agent.db_id).await?;
-                self.events
-                    .record(
-                        &sub_agent.ticket_reference,
-                        EventKind::SubAgentArchived,
-                        actor,
-                        format!("{} archived on stage advance", sub_agent.session_name),
-                    )
+                self.archive_live_sub_agent(driver, herdr, &sub_agent, "archived on stage advance", actor)
                     .await?;
                 archived += 1;
             }
         }
         Ok(archived)
+    }
+
+    /// Chain-close sub-agent archival (align-agent-lifecycle D3.1): EVERY
+    /// live sub-agent chain-wide — each stage's roster, TEST-* included (stage
+    /// advance archives the PREDECESSOR's roster, never the stage's own) —
+    /// archives through the same R4 mechanism as stage advance: herdr tab
+    /// closed + handle cleared + OpenCode session soft-archived + local mark +
+    /// [`EventKind::SubAgentArchived`] event, with the transition's actor.
+    ///
+    /// Idempotent: `live_for_ticket` skips already-archived sub-agents, so a
+    /// retried chain close never duplicates the archival, the driver calls, or
+    /// the events. Fail-soft PER SESSION (D4) on the OpenCode side: a driver
+    /// failure is warned and the KanByte-side archival stands.
+    pub async fn archive_chain_sub_agents<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        chain_reference: &str,
+        actor: Actor,
+    ) -> laravel::Result<usize> {
+        let graph = self.chains.graph().await?;
+        let root = graph
+            .origin(chain_reference)
+            .unwrap_or_else(|| chain_reference.to_string());
+        let mut archived = 0;
+        for reference in graph.traverse(&root) {
+            for sub_agent in self.sub_agents.live_for_ticket(&reference).await? {
+                self.archive_live_sub_agent(driver, herdr, &sub_agent, "archived at chain close", actor)
+                    .await?;
+                archived += 1;
+            }
+        }
+        Ok(archived)
+    }
+
+    /// Archive ONE live sub-agent through the R4 mechanism — extracted so
+    /// chain close reuses the stage-advance archival verbatim
+    /// (align-agent-lifecycle D3.1): herdr-side session archival (the
+    /// stateless label close catches tabs an earlier instance opened) + the
+    /// run's tab closed with its handle cleared, the OpenCode session
+    /// soft-archive (fail-soft — a driver failure is warned, the KanByte-side
+    /// archival stands), the local archived mark, and the
+    /// [`EventKind::SubAgentArchived`] event on the sub-agent's ticket
+    /// History (`event_detail` tailors the line: stage advance vs chain
+    /// close).
+    async fn archive_live_sub_agent<D: SessionDriver>(
+        &self,
+        driver: &mut D,
+        herdr: &mut (dyn Herdr + Send),
+        sub_agent: &SubAgentView,
+        event_detail: &str,
+        actor: Actor,
+    ) -> laravel::Result<()> {
+        herdr.archive_session(&sub_agent.session_name);
+
+        // Clear the sub-agent run's herdr tab with it (R4); the run's
+        // session name pairs it to the sub-agent row.
+        let run = self
+            .runs
+            .for_ticket(&sub_agent.ticket_reference)
+            .await?
+            .into_iter()
+            .find(|run| run.session_name() == sub_agent.session_name);
+        if let Some(run) = run {
+            if let Some(tab) = run.herdr_tab() {
+                herdr.close_tab(tab);
+            }
+            self.runs.clear_herdr_tab(run.db_id).await?;
+
+            // The OpenCode side of the archival (add-agent-lifecycle-
+            // archive): the sub-agent's session soft-archives on the
+            // server too, through the documented OpenAPI — never a
+            // hard delete. Fail-soft (D4): a driver failure is warned
+            // and the KanByte-side archival stands.
+            let session_id = run.opencode_session_id.as_deref();
+            if let Err(error) = archive_sub_agent_session(driver, session_id).await {
+                tracing::warn!(
+                    ticket = %sub_agent.ticket_reference,
+                    session = session_id.unwrap_or_default(),
+                    "OpenCode sub-agent session archive failed — the KanByte-side archival stands: {error}"
+                );
+            }
+        }
+
+        self.sub_agents.mark_archived(sub_agent.db_id).await?;
+        self.events
+            .record(
+                &sub_agent.ticket_reference,
+                EventKind::SubAgentArchived,
+                actor,
+                format!("{} {event_detail}", sub_agent.session_name),
+            )
+            .await?;
+        Ok(())
     }
 
     /// The ticket's owning agent run (role `None`) — the acceptance pairing

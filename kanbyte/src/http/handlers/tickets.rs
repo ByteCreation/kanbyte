@@ -13,6 +13,7 @@ use laravel::http::Created;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::application::live_spawn::LiveSpawnService;
 use crate::application::tickets::TicketService;
 use crate::http::handlers::serializers::ticket_json;
 use crate::http::middleware::authenticated_actor;
@@ -85,12 +86,18 @@ pub async fn show(Params(reference): Params<String>) -> laravel::Result<Json<Val
 }
 
 /// `POST /api/tickets` — creates the opening Brief ticket through the
-/// pipeline engine (the chain root; ticket-lifecycle R1).
+/// pipeline engine (the chain root; ticket-lifecycle R1). Brief creation also
+/// spawns the chain's LIFETIME owning agent + the BRIEF roster
+/// (align-agent-lifecycle D1/D2) — gated by `live_spawn`, fail-soft by contract
+/// (a spawn failure is audited on the ticket, never fails this request).
 pub async fn store(Valid(input): Valid<NewTicket>) -> laravel::Result<Created<Value>> {
     let actor = authenticated_actor()?;
     let ticket = crate::application::pipeline::PipelineEngine::new()
         .create_brief(&input.title, &input.description, input.tags, actor)
         .await?;
+    let _ = LiveSpawnService::new()
+        .try_spawn_for_brief(&ticket.reference, actor)
+        .await;
     Ok(Created(json!({ "ticket": ticket_json(&ticket) })))
 }
 

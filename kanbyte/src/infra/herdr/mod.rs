@@ -10,15 +10,19 @@
 //! (D1). [`RealHerdr::ensure_workspace`] resolves it: instance cache →
 //! `workspace list` label match (herdr holds the truth — a fresh instance
 //! re-resolves with NO kanbyte-side state, so restarts lose nothing) →
-//! `workspace create --label <ref> --no-focus` on a miss. KanByte NEVER
-//! closes a workspace (D4): closure is the user's manual `herdr workspace
-//! close`. Degradation ladder (fail-soft, decision 7): workspace list fails →
-//! try create; create fails → the tab opens WITHOUT `--workspace` (herdr's
-//! default workspace) + warn; herdr absent → today's synthetic-handle
-//! behavior. A user-renamed workspace breaks the label match → a fresh
-//! workspace is created (documented degradation, not an error). Herdr's
-//! workspace create auto-adds a root tab (`wN:t1` probe) — kanbyte leaves it
-//! alone (herdr's own; kanbyte manages only its session tabs).
+//! `workspace create --label <ref> --no-focus` on a miss. Workspace closure
+//! (align-agent-lifecycle D3.3 — supersedes the never-close reading, scoped
+//! to Done): [`RealHerdr::close_workspace`] runs `herdr workspace close <id>`
+//! at chain close ONLY — instance cache first, then the label match (a fresh
+//! chain-close instance knows nothing of the spawn-time handles), lookup miss
+//! warns and no-ops; every non-Done ticket's workspace stays open. Degradation
+//! ladder (fail-soft, decision 7): workspace list fails → try create; create
+//! fails → the tab opens WITHOUT `--workspace` (herdr's default workspace) +
+//! warn; herdr absent → today's synthetic-handle behavior. A user-renamed
+//! workspace breaks the label match → a fresh workspace is created (documented
+//! degradation, not an error). Herdr's workspace create auto-adds a root tab
+//! (`wN:t1` probe) — kanbyte leaves it alone (herdr's own; kanbyte manages
+//! only its session tabs).
 //!
 //! `open_tab_in_workspace` binds the tab to its OpenCode session (user-
 //! reported bug: a spawned tab sat as a bare shell, so clicking it and typing
@@ -471,6 +475,35 @@ impl Herdr for RealHerdr {
         self.run(&["tab", "close", &tab_id]);
     }
 
+    /// Chain-close cleanup (align-agent-lifecycle D3.3 — supersedes the
+    /// never-close reading, scoped to Done): `herdr workspace close <id>`,
+    /// the id resolved from the instance cache first (this instance's handle),
+    /// else the `workspace list` label match (herdr holds the truth — a fresh
+    /// chain-close instance knows nothing of the spawn-time handles). A
+    /// lookup miss (no workspace labeled with the reference — already closed,
+    /// or never created) warns and no-ops: closing a workspace never creates
+    /// one (the ensure ladder's create-on-miss rung has NO counterpart here).
+    /// Fail-soft: a failed close is warned by [`RealHerdr::run`], never
+    /// propagated (the port is infallible).
+    fn close_workspace(&mut self, ticket_ref: &str) {
+        // The instance cache: this instance ensured (or registered) the
+        // workspace — the cached handle maps to the herdr id.
+        let cached = self.workspace_cache.remove(ticket_ref);
+        let workspace_id = cached
+            .and_then(|handle| self.workspace_registry.remove(&handle))
+            // Label resolution: the same lookup ensure_workspace uses, minus
+            // create-on-miss — a miss here is the degradation, not an error.
+            .or_else(|| self.find_workspace_by_label(ticket_ref));
+        let Some(workspace_id) = workspace_id else {
+            tracing::warn!(
+                ticket = ticket_ref,
+                "herdr workspace close skipped — no workspace labeled with the reference (already closed, or never created)"
+            );
+            return;
+        };
+        self.run(&["workspace", "close", &workspace_id]);
+    }
+
     /// Close every tab whose label equals the session name (L8: archival is
     /// tab closure for the session's sub-agents) — STATELESSLY: `herdr tab
     /// list` is the source of truth, not this instance's registry, so tabs
@@ -518,9 +551,10 @@ mod tests {
     /// tab), `tab list` answers the real CLI's `result.tabs` shape from the
     /// file, `pane list` the `result.panes` shape from the `panes` file,
     /// `tab close` drops the tab from it. `workspace list` / `workspace
-    /// create` track the real CLI's `result.workspaces` / `result.workspace`
-    /// shapes from the `workspaces` file (add-herdr-ticket-workspaces);
-    /// herdr's create auto-adds a root tab (`w<N>:t1`, label `root`) exactly
+    /// create` / `workspace close` track the real CLI's `result.workspaces` /
+    /// `result.workspace` shapes from the `workspaces` file
+    /// (add-herdr-ticket-workspaces; the close leg is align-agent-lifecycle
+    /// D3.3); herdr's create auto-adds a root tab (`w<N>:t1`, label `root`) exactly
     /// as the live CLI does — kanbyte leaves it alone. Failure flags:
     /// `workspace_list_fail` / `workspace_create_fail` answer a JSON server
     /// error on stderr with exit 1 (the degradation ladder's rungs).
@@ -637,6 +671,15 @@ elif [ "$1" = "workspace" ] && [ "$2" = "create" ]; then
     echo "w$N:t1|root" >> "$DIR/tabs"
     echo "w$N:p1|w$N:t1" >> "$DIR/panes"
     echo "{\"result\":{\"workspace\":{\"workspace_id\":\"w$N\"}}}"
+elif [ "$1" = "workspace" ] && [ "$2" = "close" ]; then
+    # align-agent-lifecycle D3.3 — the chain-close leg: the workspace (and
+    # nothing else) leaves the registry; herdr's real close takes the tabbed
+    # group with it, but the shim only tracks the workspace entry.
+    if [ -f "$DIR/workspaces" ]; then
+        grep -v "^$3|" "$DIR/workspaces" > "$DIR/workspaces.tmp" || true
+        mv "$DIR/workspaces.tmp" "$DIR/workspaces"
+    fi
+    echo '{"result":{"closed":true}}'
 fi
 "#;
 
@@ -1069,7 +1112,9 @@ fi
     fn the_workspace_create_root_tab_coexists_and_is_never_closed() {
         // Herdr's workspace create auto-adds a root tab (`wN:t1`) — kanbyte
         // leaves it alone (D4 territory: kanbyte closes only ITS session
-        // tabs, never the workspace and never herdr's own tab).
+        // tabs mid-ticket, never herdr's own tab). The workspace itself
+        // closes only through the explicit chain-close leg (align-agent-
+        // lifecycle D3.3), which this lifecycle test never calls.
         let dir = shim_dir("ws-root-tab");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
@@ -1089,10 +1134,97 @@ fi
         let remaining = std::fs::read_to_string(dir.join("tabs")).unwrap();
         assert!(remaining.contains("w1:t1|root"), "the root tab survives");
         assert!(!remaining.contains("KB-1 KanByte agent"), "the session tab closed");
-        // The workspace itself is never closed by kanbyte (D4).
+        // The workspace stays open — only the chain-close leg closes it.
         assert!(
             !calls(&dir).iter().any(|call| call.starts_with("workspace close")),
-            "kanbyte never closes a workspace"
+            "kanbyte never closes a workspace outside chain close"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn close_workspace_closes_by_the_resolved_id() {
+        // The chain-close leg (align-agent-lifecycle D3.3): the instance
+        // cache resolves the herdr id and `workspace close <id>` runs with
+        // the exact argv; the workspace leaves the registry.
+        let dir = shim_dir("ws-close-by-id");
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+        let workspace = herdr.ensure_workspace("KB-7"); // list + create → w1
+
+        herdr.close_workspace("KB-7");
+
+        let logged = calls(&dir);
+        assert_eq!(
+            logged.last().map(String::as_str),
+            Some("workspace close w1"),
+            "the resolved id drives the close"
+        );
+        assert!(
+            !std::fs::read_to_string(dir.join("workspaces"))
+                .unwrap()
+                .contains("KB-7"),
+            "the workspace left herdr's registry"
+        );
+        let _ = workspace;
+
+        // Idempotent: a second close finds no cache entry and no label match
+        // — warned, no second herdr call (a retried chain close skips it).
+        herdr.close_workspace("KB-7");
+        assert_eq!(
+            calls(&dir)
+                .iter()
+                .filter(|call| call.starts_with("workspace close"))
+                .count(),
+            1,
+            "the second close issues no herdr call"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn close_workspace_resolves_a_fresh_instances_workspace_by_label() {
+        // The cross-instance case (the chain close builds a FRESH adapter):
+        // instance B's cache is empty — the `workspace list` label match
+        // resolves the workspace instance A created, and the close runs.
+        let dir = shim_dir("ws-close-fresh");
+        let shim = dir.join("herdr-shim").to_string_lossy().into_owned();
+
+        let mut instance_a = RealHerdr::new(shim.clone());
+        instance_a.ensure_workspace("KB-7");
+
+        let mut instance_b = RealHerdr::new(shim);
+        instance_b.close_workspace("KB-7");
+
+        let logged = calls(&dir);
+        assert!(
+            logged.contains(&"workspace list".to_string()),
+            "the fresh instance resolves by label: {logged:?}"
+        );
+        assert_eq!(
+            logged.last().map(String::as_str),
+            Some("workspace close w1"),
+            "the label-resolved id drives the close"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn close_workspace_lookup_miss_degrades() {
+        // No workspace labeled with the reference (never created, or already
+        // closed): the label lookup runs, the miss warns, and NO close call
+        // runs — closing a workspace never creates one (the ensure ladder's
+        // create-on-miss rung has no counterpart here). Fail-soft: no panic,
+        // no error path.
+        let dir = shim_dir("ws-close-miss");
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        herdr.close_workspace("KB-99");
+
+        let logged = calls(&dir);
+        assert_eq!(
+            logged,
+            ["workspace list"],
+            "the lookup runs; the miss degrades to a warn"
         );
         std::fs::remove_dir_all(&dir).ok();
     }

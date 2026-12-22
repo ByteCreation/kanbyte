@@ -7,6 +7,11 @@
 //! the herdr WORKSPACE grouping every session the ticket spawns —
 //! [`Herdr::ensure_workspace`] resolves-or-creates the ticket's workspace by
 //! label, and [`Herdr::open_tab_in_workspace`] places each tab inside it.
+//!
+//! Workspace closure (align-agent-lifecycle D3.3): [`Herdr::close_workspace`]
+//! closes the chain's workspaces at chain close — AFTER the chain's tabs are
+//! gone. This supersedes the never-close reading, scoped to Done: every
+//! non-Done ticket's workspace stays open as the organization surface.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct HerdrTabId(u64);
@@ -43,9 +48,9 @@ pub trait Herdr {
     /// idempotent per ticket (one workspace per reference, stable handle).
     /// The real adapter caches per instance, then resolves by label via
     /// `workspace list` (herdr holds the truth — a fresh instance re-resolves
-    /// with NO kanbyte-side state), creating on a miss. KanByte NEVER closes
-    /// a workspace (design D4): closure is the user's manual herdr operation,
-    /// at Done or otherwise.
+    /// with NO kanbyte-side state), creating on a miss. KanByte never closes
+    /// a workspace while the ticket lives (design D4; superseded at chain
+    /// close by align-agent-lifecycle D3.3 — see [`Herdr::close_workspace`]).
     fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId;
 
     /// Open a herdr tab for `session_name` bound to the OpenCode session
@@ -63,8 +68,31 @@ pub trait Herdr {
     ) -> HerdrTabId;
 
     /// Close a tab, e.g. previous-stage sub-agents on stage advance
-    /// (agent-integration R4). Tabs only — never a workspace (design D4).
+    /// (agent-integration R4). Tabs only — a workspace closes at chain close
+    /// through [`Herdr::close_workspace`], never here.
     fn close_tab(&mut self, tab: HerdrTabId);
+
+    /// Close the ticket's herdr workspace — the chain-close cleanup
+    /// (align-agent-lifecycle D3.3). The workspace is identified by its
+    /// ticket-reference LABEL (the [`Herdr::ensure_workspace`] contract): the
+    /// real adapter resolves it from the instance cache or a `workspace list`
+    /// label match (herdr holds the truth — a fresh chain-close instance
+    /// knows nothing of the spawn-time handles), then runs
+    /// `herdr workspace close <id>`. A lookup miss (no such workspace —
+    /// already closed, or never created) warns and no-ops; a failed close is
+    /// warned, never propagated (the port is infallible).
+    ///
+    /// Idempotency note (align-agent-lifecycle tasks 4.1/4.2): a retried chain
+    /// close may call this for a reference whose workspace is already gone —
+    /// the label lookup finds nothing, the call warns and no-ops, and the
+    /// Done transition stands. Callers needing a hard "only once" guarantee
+    /// gate on their own local record (the runs' `Completed` stamp).
+    ///
+    /// Scope: KanByte closes a workspace ONLY at chain close, AFTER the
+    /// chain's tabs are gone (this supersedes add-herdr-ticket-workspaces'
+    /// never-close requirement, scoped to Done) — every non-Done ticket's
+    /// workspace stays open as the organization surface.
+    fn close_workspace(&mut self, ticket_ref: &str);
 
     /// Archive a session's sub-agents (agent-integration R4).
     fn archive_session(&mut self, session_name: &str);
@@ -82,6 +110,7 @@ mod tests {
         ensured_refs: Vec<String>,
         workspaces: HashMap<String, HerdrWorkspaceId>,
         closed_tabs: Vec<HerdrTabId>,
+        closed_workspaces: Vec<String>,
         archived_sessions: Vec<String>,
         next_tab_id: u64,
         next_workspace_id: u64,
@@ -96,6 +125,7 @@ mod tests {
                 ensured_refs: Vec::new(),
                 workspaces: HashMap::new(),
                 closed_tabs: Vec::new(),
+                closed_workspaces: Vec::new(),
                 archived_sessions: Vec::new(),
                 next_tab_id: 1,
                 next_workspace_id: 1,
@@ -133,6 +163,13 @@ mod tests {
         fn close_tab(&mut self, tab: HerdrTabId) {
             self.open_tabs.retain(|open| *open != tab);
             self.closed_tabs.push(tab);
+        }
+
+        fn close_workspace(&mut self, ticket_ref: &str) {
+            // The workspace is gone once closed — a retried close finds
+            // nothing (the adapter's idempotency, mirrored by the fake).
+            self.workspaces.remove(ticket_ref);
+            self.closed_workspaces.push(ticket_ref.to_string());
         }
 
         fn archive_session(&mut self, session_name: &str) {
@@ -212,6 +249,24 @@ mod tests {
     }
 
     #[test]
+    fn close_workspace_records_the_closure() {
+        // align-agent-lifecycle D3.3 — the chain-close cleanup leg: the
+        // workspace closes by its ticket-reference label, and once closed it
+        // is gone (a retried chain close finds nothing — idempotent).
+        let mut herdr = RecordingHerdr::new();
+        let workspace = herdr.ensure_workspace("KB-7");
+        herdr.open_tab_in_workspace(workspace, "KB-7 KanByte agent", "ses_own");
+
+        herdr.close_workspace("KB-7");
+
+        assert_eq!(herdr.closed_workspaces, ["KB-7"]);
+        assert!(
+            !herdr.workspaces.contains_key("KB-7"),
+            "the closed workspace leaves the registry"
+        );
+    }
+
+    #[test]
     fn archive_session_records_the_session() {
         let mut herdr = RecordingHerdr::new();
 
@@ -228,7 +283,11 @@ mod tests {
     fn the_trait_is_object_safe_for_adapter_swap() {
         fn lifecycle(herdr: &mut dyn Herdr) -> HerdrTabId {
             let workspace = herdr.ensure_workspace("KB-1");
-            herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own")
+            let tab = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
+            // The chain-close leg rides the same trait object (align-agent-
+            // lifecycle D3.3): object safety covers close_workspace too.
+            herdr.close_workspace("KB-1");
+            tab
         }
 
         let mut herdr = RecordingHerdr::new();
@@ -238,6 +297,7 @@ mod tests {
             herdr.opened_sessions,
             [("KB-1 KanByte agent".to_string(), "ses_own".to_string())]
         );
+        assert_eq!(herdr.closed_workspaces, ["KB-1"]);
         assert_eq!(tab.as_u64(), 1);
     }
 }
