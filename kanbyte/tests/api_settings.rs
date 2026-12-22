@@ -51,6 +51,17 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
     assert_eq!(theme["takes_effect"], "live (immediate re-render)");
     assert_eq!(theme["secret"], json!(false));
 
+    // The pane helper metadata (redesign-settings-page D2): every item
+    // carries its group's description; the absence leg (a group without one
+    // renders without the helper line) is the domain's `group_description`
+    // unit test.
+    assert!(
+        settings
+            .iter()
+            .all(|item| item["group_description"].as_str().is_some_and(|text| !text.is_empty())),
+        "every item carries its group's pane description"
+    );
+
     // The secret item (D5): listed, valueless, never served.
     let secret = settings
         .iter()

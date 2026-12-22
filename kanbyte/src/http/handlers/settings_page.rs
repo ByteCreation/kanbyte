@@ -23,9 +23,9 @@ use crate::http::handlers::settings::setting_json;
 /// `GET /settings` — the settings page. Props:
 ///
 /// - `settings` — every registry item resolved (db → env → default, read
-///   now), in the D2 wire shape: `{key, group, label, type, validation,
-///   value, source, env_default, takes_effect, secret}` — identical to
-///   `GET /api/settings`. Secret items carry no value (D5).
+///   now), in the D2 wire shape: `{key, group, group_description, label,
+///   type, validation, value, source, env_default, takes_effect, secret}` —
+///   identical to `GET /api/settings`. Secret items carry no value (D5).
 /// - `agents` — the agent registry (add-agent-registry; single fetch): every
 ///   entry with its name/role/model/icon/enabled — the Agents group renders
 ///   them as rows with inline add/edit/disable (through the parity endpoints,

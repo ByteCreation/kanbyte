@@ -157,11 +157,16 @@ test('the settings Agents group adds, edits, disables, and removes registry agen
     request,
 }) => {
     await page.goto('/settings');
+    // The shell's Agents section (the registry groups drive the nav; the
+    // Agents pane is not the default section).
+    await page.getByTestId('settings-nav-agents').click();
 
-    // The Agents group renders with the registry sub-list (the choice item
+    // The Agents pane renders with the registry sub-list (the choice item
     // `agent.default_assigned` lists in the group; the registry sub-list
     // starts empty — a fresh database starts empty).
-    await expect(page.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
+    await expect(
+        page.getByTestId('settings-pane-agents').getByRole('heading', { name: 'Agents', level: 2 }),
+    ).toBeVisible();
     const list = page.getByTestId('agents-list');
     await expect(list).toBeVisible();
     await expect(page.getByTestId('settings-row-agent.default_assigned')).toBeVisible();
@@ -199,28 +204,23 @@ test('the settings Agents group adds, edits, disables, and removes registry agen
     expect((await toggleResponse).ok()).toBeTruthy();
     await expect(row).toContainText('disabled');
 
-    // The default-assigned choice lists the ENABLED pool only — the disabled
+    // The default-assigned draft lists the ENABLED pool only — the disabled
     // entry is not an option.
     const defaultRow = page.getByTestId('settings-row-agent.default_assigned');
-    await defaultRow.getByTestId('settings-edit-agent.default_assigned').click();
     await expect(defaultRow.locator('select').locator('option', { hasText: name })).toHaveCount(0);
 
-    // Close the editor BEFORE the toggle's reload: Inertia preserves the
-    // component's local state across same-component reloads (the page's save
-    // handlers close their own editor for the same reason), so the stale
-    // editing state would swallow the next edit click.
-    await defaultRow.getByRole('button', { name: 'Cancel', exact: true }).click();
-
     // Re-enable so the choice can take it (the pool membership is validated
-    // on save — cargo `api_settings`/`settings` carry the refusal legs).
+    // on save — cargo `api_settings`/`settings` carry the refusal legs). The
+    // draft model needs no editor close before the toggle's reload — the
+    // drafts are client state Inertia preserves across the reload, and the
+    // pane footer's Save fires the one PUT below.
     await row.getByTestId(`agents-toggle-${name}`).click();
     await expect(row).not.toContainText('disabled');
-    await defaultRow.getByTestId('settings-edit-agent.default_assigned').click();
     await defaultRow.locator('select').selectOption(name);
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/'),
     );
-    await defaultRow.getByTestId('settings-save-agent.default_assigned').click();
+    await page.getByTestId('settings-save').click();
     expect((await putResponse).ok()).toBeTruthy();
     await expect(defaultRow).toContainText(name);
 

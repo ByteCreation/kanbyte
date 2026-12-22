@@ -16,6 +16,9 @@ export type SettingSource = 'db' | 'env' | 'default';
 export interface SettingResource {
     key: string;
     group: string;
+    /** The group's pane helper text (redesign-settings-page D2), or null when
+     *  the group carries none — the pane renders without the helper line. */
+    group_description: string | null;
     label: string;
     type: SettingType;
     validation: string;

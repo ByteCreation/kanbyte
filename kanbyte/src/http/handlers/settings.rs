@@ -32,13 +32,15 @@ pub struct UpdateSetting {
 
 /// The D2 wire shape: metadata + the resolved effective value. Secrets carry
 /// `secret: true` and NO value (D5 — the value is never read, so it is never
-/// serialized). Shared with the settings page handler (one assembly, two
-/// doors — decision 9).
+/// serialized). `group_description` is the group's pane helper text
+/// (redesign-settings-page D2), null when the group carries none. Shared with
+/// the settings page handler (one assembly, two doors — decision 9).
 pub(crate) fn setting_json(resolved: &ResolvedSetting) -> Value {
     let key = resolved.key;
     json!({
         "key": key.as_str(),
         "group": key.group(),
+        "group_description": SettingKey::group_description(key.group()),
         "label": key.label(),
         "type": key.value_type().as_str(),
         "validation": key.validation(),

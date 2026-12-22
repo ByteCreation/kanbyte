@@ -6,27 +6,41 @@ import { performAction } from '../lib/boardActions';
 import type { AgentRegistryEntry } from '../types/board';
 import type { SettingResource } from '../types/settings';
 
-// The Settings page (add-settings-page task 6.1; board-ui): every registry
-// item in its group, showing the effective value, its source (db / env /
-// default), the validation rules, and how it takes effect — with inline
-// edits through the PARITY endpoints (PUT/DELETE /api/settings/{key}), the
-// same door agents use (design decision 9 — no human-only path).
+// The Settings page (add-settings-page task 6.1; redesign-settings-page):
+// the master-detail shell the owner's reference prescribes — a vertical
+// section nav (one item per registry GROUP, in registry order, data-driven so
+// new groups are additive per add-settings-page D6) + one pane per section
+// (heading = the group label, helper line = the group's description when the
+// registry carries one).
 //
-// The Agents group went live with add-agent-registry: the registry rows
-// (name, role, model, icon, enabled) with inline add/edit/disable through the
-// CRUD parity endpoints (`GET`/`POST /api/agents`, `PATCH`/`DELETE
-// /api/agents/{name}`) — the same thin-client pattern as the rest of the
-// page (server-resolved props, reload after writes, shared toast channel) —
-// and `agent.default_assigned` (a registry name or unset, validated against
-// the enabled pool on save) joins the group's settings items.
+// Editing is draft-then-save (redesign-settings-page D3): every field renders
+// as an editable draft from the start (input/select per the item's type — no
+// read-then-Edit toggle); the pane footer carries Cancel (discards the pane's
+// drafts — client state only, no requests) + Save (ONE `PUT
+// /api/settings/{key}` per changed field — one `config_changed` event per
+// changed key, the audit stays per-key; on partial failure the successful
+// saves stand and the failed field's error toasts through the shared channel
+// while its draft stays for correction). The per-row Clear override stays a
+// DELETE (a distinct operation from editing; shown only while source=db).
+//
+// The settings-local filter (D4) narrows the nav + the pane contents to the
+// matching items (label / key / effective value, case-insensitive); sections
+// without a match leave the nav while filtering is active.
+//
+// Kept from the single-list page (add-settings-page): effective value +
+// source badge (db/env/default) + validation + take-effect per item; secrets
+// (D5) listed valueless with the "edit via environment" note; the "← Board"
+// affordance; the theme row in Appearance (server-backed — the head script is
+// untouched). The parity surface is unchanged: the same three endpoints.
 //
 // Thin client (decision 9): the list is the server-resolved prop (identical
-// shape to GET /api/settings); a successful edit reloads the page so the
+// shape to GET /api/settings); a successful save reloads the page so the
 // server stays the source of truth (the board's reload pattern). Failures
 // surface through the shared action-toast channel (lib/boardActions).
 //
-// Secret items (D5) are listed valueless with an "edit via environment"
-// note — the value is never served, so there is nothing to mask.
+// The Agents group (add-agent-registry) renders its registry table + inline
+// add/edit/disable inside the shell — the shell is GROUP-AGNOSTIC; the
+// registry CRUD keeps its own controls and endpoints.
 
 interface Props {
     settings: SettingResource[];
@@ -44,6 +58,14 @@ const SOURCE_STYLES: Record<SettingResource['source'], string> = {
     default: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400',
 };
 
+/** The group name's testid slug ('Agent runtime' → 'agent-runtime'). */
+function slug(group: string): string {
+    return group.toLowerCase().replace(/\s+/g, '-');
+}
+
+/** The item's display text — 'unset' when the value is null (the theme
+ *  follows the OS; the pin chain falls through). Used for the filter's
+ *  effective-value matching. */
 function formatValue(setting: SettingResource): string {
     if (setting.value === null) {
         return 'unset';
@@ -51,36 +73,61 @@ function formatValue(setting: SettingResource): string {
     return String(setting.value);
 }
 
-/** One settings row: the item's metadata + the inline edit controls.
- *  `poolNames` is the enabled agent registry names — the choice options of
- *  the `agent.default_assigned` key (add-agent-registry; every other choice
- *  key keeps its fixed vocabulary). */
-function SettingRow({ setting, poolNames }: { setting: SettingResource; poolNames: string[] }) {
-    const [editing, setEditing] = useState(false);
-    const [draft, setDraft] = useState(formatValue(setting));
+/** The draft's base text for a resolved value: the string form, '' when
+ *  unset (the select shows its disabled "unset" placeholder). */
+function resolvedText(setting: SettingResource): string {
+    return setting.value === null ? '' : String(setting.value);
+}
 
-    const selectOptions =
-        setting.type === 'boolean'
-            ? ['true', 'false']
-            : setting.key === 'agent.default_assigned'
-              ? poolNames
-              : setting.type === 'choice'
-                ? ['light', 'dark']
-                : null;
+/** The select vocabulary for a choice/boolean item (null = free text):
+ *  booleans are true/false, the theme is light/dark, the default-assigned
+ *  choice lists the enabled pool (add-agent-registry; every other choice key
+ *  keeps its fixed vocabulary). */
+function selectOptionsFor(setting: SettingResource, poolNames: string[]): string[] | null {
+    if (setting.type === 'boolean') {
+        return ['true', 'false'];
+    }
+    if (setting.key === 'agent.default_assigned') {
+        return poolNames;
+    }
+    if (setting.type === 'choice') {
+        return ['light', 'dark'];
+    }
+    return null;
+}
 
-    const save = async () => {
-        const saved = await performAction(
-            `/api/settings/${setting.key}`,
-            { method: 'PUT', body: JSON.stringify({ value: draft }) },
-            `Could not save ${setting.key} ({status}).`,
-        );
-        if (saved) {
-            setEditing(false);
-            // The server stays the source of truth: reload re-resolves every
-            // item (the page prop carries the new effective value + source).
-            router.reload();
-        }
-    };
+/** One settings row: the item's metadata + its editable draft. `poolNames`
+ *  is the enabled agent registry names — the choice options of the
+ *  `agent.default_assigned` key (add-agent-registry). The draft starts at
+ *  (and reverts to) the resolved effective value; `filtering` marks the row
+ *  as a filter match (highlighted). */
+function SettingDraft({
+    setting,
+    poolNames,
+    draft,
+    onDraftChange,
+    filtering,
+}: {
+    setting: SettingResource;
+    poolNames: string[];
+    draft: string;
+    onDraftChange: (key: string, value: string) => void;
+    filtering: boolean;
+}) {
+    const resolved = resolvedText(setting);
+    const options = selectOptionsFor(setting, poolNames);
+    // The select's options: the type's vocabulary. An UNSET value adds a
+    // disabled "unset" placeholder (unset is a state, not a writable value —
+    // clearing an override goes through Clear override); a resolved value the
+    // vocabulary no longer carries (a stale pick) stays visible as-is.
+    const optionValues =
+        options === null
+            ? null
+            : resolved === ''
+              ? ['', ...options]
+              : options.includes(resolved)
+                ? options
+                : [resolved, ...options];
 
     const clear = async () => {
         const cleared = await performAction(
@@ -89,7 +136,6 @@ function SettingRow({ setting, poolNames }: { setting: SettingResource; poolName
             `Could not reset ${setting.key} ({status}).`,
         );
         if (cleared) {
-            setEditing(false);
             router.reload();
         }
     };
@@ -97,7 +143,10 @@ function SettingRow({ setting, poolNames }: { setting: SettingResource; poolName
     return (
         <li
             data-testid={`settings-row-${setting.key}`}
-            className="flex flex-col gap-2 border-b border-zinc-100 py-3 last:border-b-0 dark:border-zinc-800"
+            data-match={filtering ? 'true' : undefined}
+            className={`flex flex-col gap-2 border-b border-zinc-100 py-3 last:border-b-0 dark:border-zinc-800 ${
+                filtering ? 'bg-amber-50 dark:bg-amber-950/30' : ''
+            }`}
         >
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{setting.label}</span>
@@ -121,20 +170,20 @@ function SettingRow({ setting, poolNames }: { setting: SettingResource; poolName
             {setting.secret ? (
                 // D5: secrets are env-only — listed, valueless, not editable.
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                    Set via environment; not editable here. {setting.validation}.
+                    Set via environment; not editable here. {setting.validation}
                 </p>
-            ) : editing ? (
+            ) : (
                 <div className="flex flex-wrap items-center gap-2">
-                    {selectOptions ? (
+                    {optionValues !== null ? (
                         <select
                             value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
+                            onChange={(event) => onDraftChange(setting.key, event.target.value)}
                             className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                             aria-label={`${setting.label} value`}
                         >
-                            {selectOptions.map((option) => (
-                                <option key={option} value={option}>
-                                    {option}
+                            {optionValues.map((option) => (
+                                <option key={option} value={option} disabled={option === ''}>
+                                    {option === '' ? 'unset' : option}
                                 </option>
                             ))}
                         </select>
@@ -142,29 +191,11 @@ function SettingRow({ setting, poolNames }: { setting: SettingResource; poolName
                         <input
                             type="text"
                             value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
+                            onChange={(event) => onDraftChange(setting.key, event.target.value)}
                             className="w-64 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                             aria-label={`${setting.label} value`}
                         />
                     )}
-                    <button
-                        type="button"
-                        onClick={save}
-                        data-testid={`settings-save-${setting.key}`}
-                        className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                    >
-                        Save
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setDraft(formatValue(setting));
-                            setEditing(false);
-                        }}
-                        className="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                    >
-                        Cancel
-                    </button>
                     {setting.source === 'db' && (
                         <button
                             type="button"
@@ -176,22 +207,6 @@ function SettingRow({ setting, poolNames }: { setting: SettingResource; poolName
                             Clear override
                         </button>
                     )}
-                </div>
-            ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                    <code className="text-sm">{formatValue(setting)}</code>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setDraft(formatValue(setting));
-                            setEditing(true);
-                        }}
-                        data-testid={`settings-edit-${setting.key}`}
-                        className="rounded px-2 py-0.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                        aria-label={`Edit ${setting.label}`}
-                    >
-                        Edit
-                    </button>
                 </div>
             )}
 
@@ -475,21 +490,99 @@ function AddAgentForm() {
 
 export default function Settings({ settings, agents }: Props) {
     // Group in registry order (the server's order — data-driven from the
-    // registry; new groups are additive, add-settings-page D6).
-    const groups: { name: string; items: SettingResource[] }[] = [];
+    // registry; new groups are additive, add-settings-page D6). The pane
+    // helper text rides the items' `group_description` (redesign-settings-page
+    // D2 — every item of a group carries it); null renders no helper line.
+    const groups: { name: string; description: string | null; items: SettingResource[] }[] = [];
     for (const setting of settings) {
-        const group = groups.find((entry) => entry.name === setting.group);
-        if (group) {
-            group.items.push(setting);
-        } else {
-            groups.push({ name: setting.group, items: [setting] });
+        let group = groups.find((entry) => entry.name === setting.group);
+        if (!group) {
+            group = { name: setting.group, description: setting.group_description, items: [] };
+            groups.push(group);
         }
+        group.items.push(setting);
     }
 
     // The enabled pool — the `agent.default_assigned` choice's options (the
     // save validates against it server-side; a stale pick refuses 422 and
     // toasts the pool as the reason).
     const poolNames = agents.filter((entry) => entry.enabled).map((entry) => entry.name);
+
+    // --- shell state (client-side; the ITEMS stay the server-resolved prop) ---
+    const [active, setActive] = useState<string>(() => groups[0]?.name ?? '');
+    const [filter, setFilter] = useState('');
+    // The drafts: CHANGED values only, keyed by setting key. A field absent
+    // from the map reads its resolved effective value — Cancel drops the
+    // pane's entries, Save PUTs the entries that differ from the resolved
+    // value. Inertia preserves client state across router.reload(), so a
+    // failed field's draft survives the post-save reload for correction.
+    const [drafts, setDrafts] = useState<Record<string, string>>({});
+    const [saving, setSaving] = useState(false);
+
+    const activeGroup = groups.find((group) => group.name === active) ?? groups[0];
+
+    // --- the settings-local filter (D4): the nav + the pane contents narrow
+    // to the matching items (label / key / effective value,
+    // case-insensitive); sections without a match leave the nav while
+    // filtering is active. ---
+    const needle = filter.trim().toLowerCase();
+    const filtering = needle !== '';
+    const matches = (setting: SettingResource): boolean =>
+        setting.label.toLowerCase().includes(needle) ||
+        setting.key.toLowerCase().includes(needle) ||
+        formatValue(setting).toLowerCase().includes(needle);
+    const visibleGroups = filtering ? groups.filter((group) => group.items.some(matches)) : groups;
+    const paneItems =
+        activeGroup === undefined ? [] : filtering ? activeGroup.items.filter(matches) : activeGroup.items;
+
+    const draftFor = (setting: SettingResource): string => drafts[setting.key] ?? resolvedText(setting);
+
+    const setDraft = (key: string, value: string): void => {
+        setDrafts((current) => ({ ...current, [key]: value }));
+    };
+
+    // Cancel: discard ALL drafts in the pane — client state only, no requests
+    // (the resolved values are untouched).
+    const cancelPane = (items: SettingResource[]): void => {
+        setDrafts((current) => {
+            const next = { ...current };
+            for (const item of items) {
+                delete next[item.key];
+            }
+            return next;
+        });
+    };
+
+    // Save: ONE `PUT /api/settings/{key}` per changed draft (the parity
+    // endpoints — one `config_changed` event per changed key, the audit stays
+    // per-key). Partial failure: the successful saves stand (the reload
+    // re-resolves them); the failed field's error toasts through the shared
+    // channel and its draft stays for correction.
+    const savePane = async (items: SettingResource[]): Promise<void> => {
+        const changed = items.filter((item) => !item.secret && draftFor(item) !== resolvedText(item));
+        if (changed.length === 0) {
+            return;
+        }
+        setSaving(true);
+        let saved = false;
+        for (const item of changed) {
+            const ok = await performAction(
+                `/api/settings/${item.key}`,
+                { method: 'PUT', body: JSON.stringify({ value: drafts[item.key] ?? '' }) },
+                `Could not save ${item.key} ({status}).`,
+            );
+            if (ok) {
+                saved = true;
+            }
+        }
+        setSaving(false);
+        if (saved) {
+            // The server stays the source of truth: the reload re-resolves
+            // every item (the page prop carries the new effective values +
+            // sources).
+            router.reload();
+        }
+    };
 
     return (
         <>
@@ -507,53 +600,138 @@ export default function Settings({ settings, agents }: Props) {
                     </button>
                     <h1 className="text-lg font-semibold">Settings</h1>
                     <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Effective value · source · validation · take-effect — edits write through the parity API
+                        Section panes · effective value + source · drafts save through the parity API
                     </span>
                 </header>
 
-                <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-8">
-                    {groups.map((group) => (
-                        <section key={group.name} className="mb-8">
-                            <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                                {group.name}
-                            </h2>
-                            <ul className="rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
-                                {group.items.map((setting) => (
-                                    <SettingRow key={setting.key} setting={setting} poolNames={poolNames} />
-                                ))}
-                            </ul>
+                <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
+                    <div className="flex flex-col gap-6 md:flex-row">
+                        <div className="md:w-56 md:shrink-0">
+                            <input
+                                type="search"
+                                value={filter}
+                                onChange={(event) => setFilter(event.target.value)}
+                                data-testid="settings-filter"
+                                aria-label="Filter settings"
+                                placeholder="Filter settings…"
+                                className="mb-3 w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                            />
+                            <nav aria-label="Settings sections" className="flex flex-col gap-1">
+                                {visibleGroups.map((group) => {
+                                    const isActive = activeGroup?.name === group.name;
+                                    return (
+                                        <button
+                                            key={group.name}
+                                            type="button"
+                                            data-testid={`settings-nav-${slug(group.name)}`}
+                                            aria-current={isActive ? 'true' : undefined}
+                                            onClick={() => setActive(group.name)}
+                                            className={`rounded px-3 py-1.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 ${
+                                                isActive
+                                                    ? 'bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900'
+                                                    : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
+                                            }`}
+                                        >
+                                            {group.name}
+                                        </button>
+                                    );
+                                })}
+                            </nav>
+                        </div>
 
-                            {/* The agent registry (add-agent-registry): the
-                                group's rows with inline add/edit/disable
-                                through the CRUD parity endpoints — the same
-                                thin-client pattern (reload after every write).
-                                Disabled entries stay listed (they are NOT in
-                                the pool, the rows say so). */}
-                            {group.name === 'Agents' && (
-                                <div className="mt-3">
-                                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                                        Registry
-                                    </h3>
-                                    <ul
-                                        data-testid="agents-list"
-                                        className="rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
+                        {activeGroup && (
+                            <section data-testid={`settings-pane-${slug(activeGroup.name)}`} className="min-w-0 flex-1">
+                                <h2 className="text-base font-semibold">{activeGroup.name}</h2>
+                                {activeGroup.description !== null && (
+                                    <p
+                                        data-testid="settings-pane-description"
+                                        className="mt-1 text-sm text-zinc-500 dark:text-zinc-400"
                                     >
-                                        {agents.length === 0 ? (
-                                            <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
-                                                No agents registered yet — a fresh database starts empty; add the first
-                                                one below.
-                                            </li>
-                                        ) : (
-                                            agents.map((agent) => <AgentRow key={agent.name} agent={agent} />)
-                                        )}
-                                    </ul>
-                                    <AddAgentForm />
-                                </div>
-                            )}
-                        </section>
-                    ))}
+                                        {activeGroup.description}
+                                    </p>
+                                )}
 
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                                {paneItems.length === 0 ? (
+                                    <p
+                                        data-testid="settings-no-matches"
+                                        className="mt-4 text-sm text-zinc-500 dark:text-zinc-400"
+                                    >
+                                        No settings in this section match “{filter.trim()}”.
+                                    </p>
+                                ) : (
+                                    <ul className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
+                                        {paneItems.map((setting) => (
+                                            <SettingDraft
+                                                key={setting.key}
+                                                setting={setting}
+                                                poolNames={poolNames}
+                                                draft={draftFor(setting)}
+                                                onDraftChange={setDraft}
+                                                filtering={filtering}
+                                            />
+                                        ))}
+                                    </ul>
+                                )}
+
+                                {/* The pane footer (the reference's action row):
+                                    Cancel discards the pane's drafts (no
+                                    requests); Save fires one PUT per changed
+                                    field. */}
+                                <div className="mt-4 flex items-center justify-end gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => cancelPane(activeGroup.items)}
+                                        disabled={saving}
+                                        data-testid="settings-cancel"
+                                        className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => void savePane(paneItems)}
+                                        disabled={saving}
+                                        data-testid="settings-save"
+                                        className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                                    >
+                                        {saving ? 'Saving…' : 'Save'}
+                                    </button>
+                                </div>
+
+                                {/* The agent registry (add-agent-registry): the
+                                    group's rows with inline add/edit/disable
+                                    through the CRUD parity endpoints — the same
+                                    thin-client pattern (reload after every
+                                    write), outside the draft footer (the
+                                    registry has its own controls). Disabled
+                                    entries stay listed (they are NOT in the
+                                    pool, the rows say so). */}
+                                {activeGroup.name === 'Agents' && (
+                                    <div className="mt-6">
+                                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                            Registry
+                                        </h3>
+                                        <ul
+                                            data-testid="agents-list"
+                                            className="rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
+                                        >
+                                            {agents.length === 0 ? (
+                                                <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
+                                                    No agents registered yet — a fresh database starts empty; add the
+                                                    first one below.
+                                                </li>
+                                            ) : (
+                                                agents.map((agent) => <AgentRow key={agent.name} agent={agent} />)
+                                            )}
+                                        </ul>
+                                        <AddAgentForm />
+                                    </div>
+                                )}
+                            </section>
+                        )}
+                    </div>
+
+                    <p className="mt-8 text-xs text-zinc-500 dark:text-zinc-400">
                         Every item takes effect live — consumers read settings per use, so an override applies on the
                         next use without a restart. Deployment-level values (bind address, ports, app URL/key, database
                         paths) stay environment-owned per DEPLOYMENT.md. The Agents group manages the agent registry

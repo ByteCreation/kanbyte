@@ -201,6 +201,26 @@ impl SettingKey {
         }
     }
 
+    /// The group's pane helper text (redesign-settings-page D2): the
+    /// description line the settings shell renders under a section heading.
+    /// `None` = the group carries no description — the pane renders without
+    /// the helper line (graceful), so a future group added to
+    /// [`group`](Self::group) without a description entry keeps working.
+    pub fn group_description(group: &str) -> Option<&'static str> {
+        match group {
+            "Appearance" => Some(
+                "How kanbyte looks to you — the theme applies on the next render; unset follows your OS preference.",
+            ),
+            "Agent runtime" => Some(
+                "How kanbyte reaches the agent runtime — spawn gates, model pins, endpoints, and the stall sweep's timing. Every value takes effect live.",
+            ),
+            "Agents" => Some(
+                "The agent registry kanbyte may assign work to, and the default assigned agent new tickets fall back to.",
+            ),
+            _ => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Theme => "Theme",
@@ -530,6 +550,19 @@ mod tests {
             );
         }
         assert_eq!(SettingKey::ALL.len(), 11);
+    }
+
+    #[test]
+    fn every_registry_group_carries_a_pane_description() {
+        for key in SettingKey::ALL {
+            let description = SettingKey::group_description(key.group())
+                .unwrap_or_else(|| panic!("the {} group carries a description", key.group()));
+            assert!(!description.is_empty());
+        }
+        // Absence is graceful: a group the registry does not know (a future
+        // group added to `group()` without a description entry) carries None —
+        // the pane renders without the helper line.
+        assert_eq!(SettingKey::group_description("Not a registry group"), None);
     }
 
     #[test]
