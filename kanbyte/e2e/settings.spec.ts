@@ -126,20 +126,27 @@ test('the live_spawn edit writes and clears a db override (row: settings)', asyn
     // Idempotent clean slate (the dev server may carry accumulated state).
     await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
 
+    // The env tier's value is whatever the server booted with (the Playwright
+    // config defaults KANBYTE_LIVE_SPAWN to false — the structural spawn
+    // guard). Capture it as the baseline; the override below takes the
+    // OPPOSITE value, so the suite's spawn behavior never flips mid-run.
+    let body = await apiGet<SettingsBody>(request, '/api/settings');
+    const baseline = body.settings.find((item) => item.key === 'live_spawn')?.value === true;
+    const override = baseline ? 'false' : 'true';
+
     await page.goto('/settings');
-    // The env tier's value (KANBYTE_LIVE_SPAWN=true in the app env) — the
-    // row shows env as the source until an override exists.
+    // The row shows env as the source until an override exists.
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('env');
 
-    // Boolean items edit through a true/false select; set true (the same
-    // value the env tier carries — no behavioral change mid-suite), save.
+    // Boolean items edit through a true/false select; set the override value,
+    // save.
     await page.getByTestId('settings-edit-live_spawn').click();
-    await page.getByLabel('Live spawn value').selectOption('true');
+    await page.getByLabel('Live spawn value').selectOption(override);
     await page.getByTestId('settings-save-live_spawn').click();
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('db');
-    let body = await apiGet<SettingsBody>(request, '/api/settings');
+    body = await apiGet<SettingsBody>(request, '/api/settings');
     let liveSpawn = body.settings.find((item) => item.key === 'live_spawn');
-    expect(liveSpawn?.value).toBe(true);
+    expect(liveSpawn?.value).toBe(override === 'true');
     expect(liveSpawn?.source).toBe('db');
 
     // Clear: the value falls back to the ENV tier (the clear-falls-back
@@ -150,7 +157,7 @@ test('the live_spawn edit writes and clears a db override (row: settings)', asyn
     body = await apiGet<SettingsBody>(request, '/api/settings');
     liveSpawn = body.settings.find((item) => item.key === 'live_spawn');
     expect(liveSpawn?.source).toBe('env');
-    expect(liveSpawn?.value).toBe(true);
+    expect(liveSpawn?.value).toBe(baseline);
 });
 
 test('the settings controls are keyboard-operable (row: settings)', async ({ page, request }) => {

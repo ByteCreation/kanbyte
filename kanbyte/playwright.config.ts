@@ -28,6 +28,12 @@ const PORT = Number(process.env['E2E_PORT'] ?? 8899);
 const BASE_URL = process.env['E2E_BASE_URL'] ?? `http://127.0.0.1:${PORT}`;
 const DB_FILE = process.env['E2E_DB_FILE'] ?? 'storage/app/e2e.sqlite';
 
+// Structural spawn guard (test infra): the suite runs with live spawn OFF by
+// default, so no test can ever spawn a real agent as a side effect (live agents
+// mutate kanbyte state and consume GPU). An explicit KANBYTE_LIVE_SPAWN=true in
+// the caller's environment still opts IN (owner-triggered LIVE smoke runs).
+process.env['KANBYTE_LIVE_SPAWN'] ??= 'false';
+
 export default defineConfig({
     testDir: './e2e',
     fullyParallel: false,
