@@ -37,22 +37,22 @@
 
 use crate::application::event_log::EventLogService;
 use crate::domain::{
-    Actor, AgentRun, EventKind, Herdr, Roster, RosterKey, SessionDriver, SessionDriverError, SessionId, StandardRoster,
-    ThinkingLevel, TicketChain, owning_session_name,
+    Actor, AgentRun, EventKind, Herdr, Roster, RosterKey, SessionDriver, SessionDriverError, SessionId, Stage,
+    StandardRoster, ThinkingLevel, TicketChain, owning_session_name,
 };
 use crate::infra::sqlite::chain::ChainRepository;
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
 use crate::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository, SubAgentView};
 
 /// Input for [`AgentIntegrationService::spawn_roster`] (the codebase's `New*`
-/// input-struct convention): the stage's roster key, the owning agent's
-/// session, the agent-chosen name per role (roster order), and whether high
-/// thinking is available on this node.
+/// input-struct convention): the stage's roster key, the ticket's stage (the
+/// type element of the session names — add-session-naming), the owning agent's
+/// session, and whether high thinking is available on this node.
 pub struct RosterSpawn<'a> {
     pub ticket_reference: &'a str,
     pub roster_key: RosterKey,
+    pub stage: Stage,
     pub owning_session: &'a SessionId,
-    pub names: &'a [&'a str],
     pub high_available: bool,
 }
 
@@ -74,14 +74,16 @@ impl AgentIntegrationService {
     }
 
     /// R1 — owning-agent acceptance: the owning KanByte agent renames its
-    /// OpenCode session to `<REF> <very short title>` (the domain naming
-    /// helper), the owning [`AgentRun`] (role `None`) is minted as the pairing
-    /// record, the ticket's herdr workspace is ensured (created on this FIRST
-    /// tab-opening spawn, reused by every later one — add-herdr-ticket-
-    /// workspaces) and the agent's tab opens inside it (roster tabs follow
-    /// "just after" it — R2), and the rename is logged as
-    /// [`EventKind::SubAgentRenamed`] (the log's only rename kind; the detail
-    /// marks it as the owning session) with the caller's actor channel.
+    /// OpenCode session to `{REF} Brief KANBYTE` (the domain naming helper —
+    /// add-session-naming: the root type is fixed at Brief, the identifier
+    /// KANBYTE; the name stays fixed across the chain's stages), the owning
+    /// [`AgentRun`] (role `None`) is minted as the pairing record, the ticket's
+    /// herdr workspace is ensured (created on this FIRST tab-opening spawn,
+    /// reused by every later one — add-herdr-ticket-workspaces) and the agent's
+    /// tab opens inside it (roster tabs follow "just after" it — R2), and the
+    /// rename is logged as [`EventKind::SubAgentRenamed`] (the log's only
+    /// rename kind; the detail marks it as the owning session) with the
+    /// caller's actor channel.
     ///
     /// Idempotent: a ticket that already has an owning run returns it unchanged
     /// — a retried acceptance never duplicates the run, the rename, or the
@@ -94,14 +96,13 @@ impl AgentIntegrationService {
         herdr: &mut (dyn Herdr + Send),
         session: SessionId,
         ticket_reference: &str,
-        short_title: &str,
         actor: Actor,
     ) -> laravel::Result<AgentRunView> {
         if let Some(existing) = self.owning_run(ticket_reference).await? {
             return Ok(existing);
         }
 
-        let session_name = owning_session_name(ticket_reference, short_title);
+        let session_name = owning_session_name(ticket_reference);
         driver.rename_session(&session, &session_name).await.map_err(|error| {
             laravel::abort_with(
                 502,
@@ -146,9 +147,9 @@ impl AgentIntegrationService {
 
     /// R2/R3 — roster spawn for a stage: spawns one sub-agent per role of
     /// `roster_key` from the standard roster table (R3), each on its own herdr
-    /// tab opened just after the owning agent's, named
-    /// `<REF> <ROLE-IN-CAPS> <name>` with the agent-chosen `name` component
-    /// (one name per role, in roster order).
+    /// tab opened just after the owning agent's, named `{ref} {ticket type}
+    /// {role display name}` (add-session-naming — the ticket's stage is the
+    /// type element; the old agent-chosen name element dropped out).
     ///
     /// Thinking policy (R2): builders always run on default thinking; reviewers
     /// run on high thinking when `high_available`, otherwise on the best
@@ -167,24 +168,14 @@ impl AgentIntegrationService {
     ) -> laravel::Result<Vec<AgentRunView>> {
         let ticket_reference = spawn.ticket_reference;
         let roster_key = spawn.roster_key;
+        let stage = spawn.stage;
         let owning_session = spawn.owning_session;
-        let names = spawn.names;
         let high_available = spawn.high_available;
         let roles = StandardRoster::roles_for(roster_key);
-        if names.len() != roles.len() {
-            return Err(laravel::abort_with(
-                422,
-                format!(
-                    "roster {roster_key:?} needs {} agent-chosen name(s); got {}",
-                    roles.len(),
-                    names.len()
-                ),
-            ));
-        }
 
         let mut runs = Vec::with_capacity(roles.len());
-        for (role, name) in roles.iter().zip(names) {
-            let session_name = StandardRoster::session_name(ticket_reference, *role, name);
+        for role in roles {
+            let session_name = StandardRoster::session_name(ticket_reference, stage, *role);
             let decision = StandardRoster::thinking_for(*role, high_available);
 
             // Capture the sub-agent's session id: it is persisted on the run so
@@ -217,7 +208,10 @@ impl AgentIntegrationService {
                 .create(NewSubAgent {
                     ticket_reference: ticket_reference.to_string(),
                     role: *role,
-                    name: (*name).to_string(),
+                    // The agent-chosen name element dropped out of the session
+                    // name (add-session-naming): the sub-agent's identifier —
+                    // its role display name — fills the column.
+                    name: (*role).display_name().to_string(),
                     session_name: session_name.clone(),
                 })
                 .await?;

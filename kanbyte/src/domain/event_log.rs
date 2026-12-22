@@ -381,19 +381,19 @@ mod tests {
             "KB-1",
             EventKind::SubAgentSpawned,
             Actor::KanByteAgent,
-            "TASK-EXECUTOR ada",
+            "KB-1 Tasks TASK-EXECUTOR",
         ));
         log.append(NewEvent::new(
             "KB-1",
             EventKind::SubAgentRenamed,
             Actor::KanByteAgent,
-            "TASK-EXECUTOR amy",
+            "KB-1 Tasks TASK-EXECUTOR",
         ));
         log.append(NewEvent::new(
             "KB-1",
             EventKind::SubAgentArchived,
             Actor::KanByteAgent,
-            "TASK-EXECUTOR amy",
+            "KB-1 Tasks TASK-EXECUTOR",
         ));
 
         let kinds: Vec<EventKind> = log.events_for("KB-1").iter().map(|event| event.kind()).collect();

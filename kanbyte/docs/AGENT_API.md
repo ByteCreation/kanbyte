@@ -29,7 +29,8 @@ path (api-parity R4).
 
 - **`KB-{n}` — the unique reference**: the stable, human-readable ticket
   identifier (GLOSSARY "unique reference"). Used in every ticket URL path,
-  in agent session names (`<REF> <very short title>`), and in event details.
+  in agent session names (`{ref} {ticket type} {session identifier}` —
+  GLOSSARY "Session naming"), and in event details.
   Minted by the persistence layer at ticket creation — never supplied by the
   caller.
 - **`db_id` — the database integer**: always present on the ticket resource.
@@ -246,7 +247,8 @@ unreachable, herdr absent, unseeded stage prompt) is audited as an
 `agent_spawn_failed` event on the ticket + warned — the response never changes.
 
 The chain has ONE **lifetime owning agent** (align-agent-lifecycle): the owning
-OpenCode session (`<REF> KanByte agent`, `<REF>` = the chain ROOT), its herdr
+OpenCode session (`{root ref} Brief KANBYTE` — `<root ref>` = the chain ROOT;
+the name is fixed at acceptance, no per-stage churn), its herdr
 tab in the brief ticket's workspace, and the owning `AgentRun` (role `None`) —
 spawned at **brief creation** (§3.1) alongside the BRIEF roster. It survives
 EVERY stage transition; a chain without one (pre-change / gate-off history)

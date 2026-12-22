@@ -16,7 +16,7 @@ use app::application::stage_prompts::StagePromptStore;
 use app::domain::{
     Actor, AgentRegistryEntry, AgentRepository, AgentRun, EdgeKind, Herdr, HerdrTabId, HerdrWorkspaceId, Roster,
     RosterKey, RunStatus, SessionDriver, SessionDriverError, SessionId, SettingKey, Stage, StandardRoster,
-    SubAgentRole, ThinkingLevel,
+    SubAgentRole, ThinkingLevel, owning_session_name,
 };
 use app::infra::herdr::RealHerdr;
 use app::infra::sqlite::agent_registry::SqliteAgentRepository;
@@ -159,7 +159,7 @@ async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
         .create(NewAgentRun {
             ticket_reference: reference.to_string(),
             role: None,
-            session_name: format!("{reference} owning agent"),
+            session_name: owning_session_name(reference),
             opencode_session_id: session_id.map(str::to_string),
         })
         .await
@@ -171,7 +171,7 @@ async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
 /// D1/D3.2): the role-`None` run on the chain root WITH its herdr tab attached
 /// — the owning-tab gap D3.2 closes.
 async fn lifetime_owning_run(herdr: &mut RecordingHerdr, reference: &str, session_id: &str) {
-    let session_name = format!("{reference} KanByte agent");
+    let session_name = owning_session_name(reference);
     let run = AgentRunRepository
         .create(NewAgentRun {
             ticket_reference: reference.to_string(),
@@ -188,9 +188,17 @@ async fn lifetime_owning_run(herdr: &mut RecordingHerdr, reference: &str, sessio
 
 /// A live sub-agent for `reference` (align-agent-lifecycle D3.1's target
 /// shape): the paired `agent_runs` row (role + session + session id + herdr
-/// tab) and the `sub_agents` archival row the roster leg consumes.
-async fn live_sub_agent(herdr: &mut RecordingHerdr, reference: &str, role: SubAgentRole, name: &str, session_id: &str) {
-    let session_name = StandardRoster::session_name(reference, role, name);
+/// tab) and the `sub_agents` archival row the roster leg consumes. `stage` is
+/// the ticket's stage — the type element of the session name (add-session-
+/// naming).
+async fn live_sub_agent(
+    herdr: &mut RecordingHerdr,
+    reference: &str,
+    stage: Stage,
+    role: SubAgentRole,
+    session_id: &str,
+) {
+    let session_name = StandardRoster::session_name(reference, stage, role);
     let run = AgentRunRepository
         .create(NewAgentRun {
             ticket_reference: reference.to_string(),
@@ -207,7 +215,7 @@ async fn live_sub_agent(herdr: &mut RecordingHerdr, reference: &str, role: SubAg
         .create(NewSubAgent {
             ticket_reference: reference.to_string(),
             role,
-            name: name.to_string(),
+            name: role.display_name().to_string(),
             session_name,
         })
         .await
@@ -333,13 +341,13 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     // with its session id, the tab attached.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 refresh token auth".to_string())],
-        "the short title is the ticket title's first words"
+        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
+        "the owning session follows the session-naming format (add-session-naming)"
     );
     let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
     assert_eq!(runs.len(), 3, "the owning run + the two roster runs");
     assert_eq!(runs[0].role, None, "the owning run is the pairing record");
-    assert_eq!(runs[0].session_name, "KB-1 refresh token auth");
+    assert_eq!(runs[0].session_name, "KB-1 Brief KANBYTE");
     assert_eq!(
         runs[0].opencode_session_id.as_deref(),
         Some("ses_1"),
@@ -358,17 +366,17 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     assert_eq!(builder_parent, "ses_1", "the roster spawns under the lifetime session");
     assert_eq!(reviewer_parent, "ses_1");
     assert!(
-        builder_title.starts_with("KB-1 TASK-EXECUTOR "),
+        builder_title == "KB-1 Tasks TASK-EXECUTOR",
         "roster order: the executor first — {builder_title}"
     );
     assert!(
-        reviewer_title.starts_with("KB-1 TASK-EXECUTOR-REVIEWER "),
+        reviewer_title == "KB-1 Tasks TASK-EXECUTOR-REVIEWER",
         "the executor-reviewer second — {reviewer_title}"
     );
     assert_eq!(*builder_thinking, ThinkingLevel::Default, "builders run on default");
     assert_eq!(*reviewer_thinking, ThinkingLevel::High, "reviewers run on high");
     assert_eq!(herdr.opened.len(), 3, "the owner's tab + one per roster sub-agent");
-    assert_eq!(herdr.opened[0], "KB-1 refresh token auth");
+    assert_eq!(herdr.opened[0], "KB-1 Brief KANBYTE");
     assert_eq!(
         herdr.opened_ids,
         ["ses_1", "ses_2", "ses_3"],
@@ -491,32 +499,6 @@ async fn spawn_self_heals_an_unseeded_prompt_store(_app: Application) {
     );
 }
 
-/// The roster's agent-chosen names come from the fixed pool and are distinct
-/// per role (the reference seeds the pick — determinism lives in the unit
-/// tests; here the contract is pool membership).
-#[laravel::test]
-async fn roster_names_come_from_the_pool(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
-    let reference = tasks_ticket("pool check").await;
-    let mut driver = RecordingDriver::default();
-    let mut herdr = RecordingHerdr::default();
-
-    LiveSpawnService::new()
-        .spawn_for_stage_with(&mut driver, &mut herdr, &reference, Actor::Auto)
-        .await
-        .unwrap();
-
-    let pool = ["ada", "bo", "cod", "fin", "gap", "hop", "ivy", "jot"];
-    let mut names = Vec::new();
-    for (_parent, title, _thinking) in &driver.spawned {
-        let name = title.split_once(' ').unwrap().1.rsplit_once(' ').unwrap().1;
-        assert!(pool.contains(&name), "{name} is not a pool name");
-        names.push(name.to_string());
-    }
-    assert_eq!(names.len(), 2);
-    assert_ne!(names[0], names[1], "one name per role");
-}
-
 /// L5 — the flag off: `try_spawn` is a no-op. The dead-port canary proves
 /// it — had the spawn run, `create_session` would have failed and left an
 /// `agent_spawn_failed` event.
@@ -553,7 +535,7 @@ async fn try_spawn_skips_a_ticket_that_already_has_runs(_app: Application) {
         .create(NewAgentRun {
             ticket_reference: reference.clone(),
             role: None,
-            session_name: format!("{reference} pre-existing"),
+            session_name: owning_session_name(&reference),
             opencode_session_id: None,
         })
         .await
@@ -747,7 +729,7 @@ async fn chain_close_archives_every_executed_tickets_owning_session(_app: Applic
             "the transition's actor is recorded"
         );
         assert!(
-            owning[0].detail.contains(&format!("{reference} owning agent")),
+            owning[0].detail.contains(&owning_session_name(reference)),
             "the detail carries the session identity: {}",
             owning[0].detail
         );
@@ -915,14 +897,35 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
     // (no later trigger ever archives it). KB-2 carries none (the traversal
     // skips run-less tickets gracefully).
     lifetime_owning_run(&mut herdr, "KB-1", "ses_lifetime").await;
-    live_sub_agent(&mut herdr, "KB-1", SubAgentRole::TaskBuilder, "ada", "ses_builder").await;
-    live_sub_agent(&mut herdr, "KB-1", SubAgentRole::TaskExecutor, "bo", "ses_executor").await;
-    live_sub_agent(&mut herdr, "KB-3", SubAgentRole::TestBuilder, "cod", "ses_test_builder").await;
+    live_sub_agent(
+        &mut herdr,
+        "KB-1",
+        Stage::Tasks,
+        SubAgentRole::TaskBuilder,
+        "ses_builder",
+    )
+    .await;
+    live_sub_agent(
+        &mut herdr,
+        "KB-1",
+        Stage::Tasks,
+        SubAgentRole::TaskExecutor,
+        "ses_executor",
+    )
+    .await;
     live_sub_agent(
         &mut herdr,
         "KB-3",
+        Stage::Test,
+        SubAgentRole::TestBuilder,
+        "ses_test_builder",
+    )
+    .await;
+    live_sub_agent(
+        &mut herdr,
+        "KB-3",
+        Stage::Test,
         SubAgentRole::TestReviewer,
-        "fin",
         "ses_test_reviewer",
     )
     .await;
@@ -999,11 +1002,11 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
     // Every agent's herdr tab closed (4 roster tabs + the owning tab).
     assert_eq!(herdr.closed.len(), 5, "every tab closes");
     for session_name in [
-        "KB-1 KanByte agent",
-        "KB-1 TASK-BUILDER ada",
-        "KB-1 TASK-EXECUTOR bo",
-        "KB-3 TEST-BUILDER cod",
-        "KB-3 TEST-REVIEWER fin",
+        "KB-1 Brief KANBYTE",
+        "KB-1 Tasks TASK-BUILDER",
+        "KB-1 Tasks TASK-EXECUTOR",
+        "KB-3 Test TEST-BUILDER",
+        "KB-3 Test TEST-REVIEWER",
     ] {
         assert!(
             herdr.archived.contains(&session_name.to_string()),
@@ -1103,7 +1106,7 @@ async fn chain_close_attempted_when_herdr_is_absent(_app: Application) {
     owning_run("KB-1", Some("ses_own")).await;
     // A live sub-agent paired to its run (the roster leg's OpenCode side keys
     // off the run's session id); no tab — the herdr leg degrades anyway.
-    let session_name = StandardRoster::session_name("KB-2", SubAgentRole::TestBuilder, "ada");
+    let session_name = StandardRoster::session_name("KB-2", Stage::Test, SubAgentRole::TestBuilder);
     AgentRunRepository
         .create(NewAgentRun {
             ticket_reference: "KB-2".to_string(),
@@ -1117,7 +1120,7 @@ async fn chain_close_attempted_when_herdr_is_absent(_app: Application) {
         .create(NewSubAgent {
             ticket_reference: "KB-2".to_string(),
             role: SubAgentRole::TestBuilder,
-            name: "ada".to_string(),
+            name: SubAgentRole::TestBuilder.display_name().to_string(),
             session_name,
         })
         .await
@@ -1232,13 +1235,13 @@ async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Applica
     // The lifetime owning agent: session created + renamed on the root.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 lifetime work".to_string())],
-        "the lifetime agent is renamed to <REF> <short title>"
+        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
+        "the lifetime agent is renamed to the root ref + ' Brief KANBYTE' (add-session-naming)"
     );
     // The BRIEF roster: BRIEF-REVIEWER spawns under the lifetime session.
     assert_eq!(driver.spawned.len(), 1, "the BRIEF roster is one reviewer");
     assert!(
-        driver.spawned[0].1.starts_with("KB-1 BRIEF-REVIEWER "),
+        driver.spawned[0].1 == "KB-1 Brief BRIEF-REVIEWER",
         "BRIEF-REVIEWER — {}",
         driver.spawned[0].1
     );
@@ -1306,7 +1309,7 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
     let spec_spawns: Vec<_> = driver
         .spawned
         .iter()
-        .filter(|(_, title, _)| title.starts_with("KB-2 SPEC-"))
+        .filter(|(_, title, _)| title.starts_with("KB-2 Spec SPEC-"))
         .collect();
     assert_eq!(spec_spawns.len(), 2, "SPEC-WRITER + SPEC-REVIEWER");
     assert!(
@@ -1368,14 +1371,14 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
     // The lifetime agent is lazily ensured on the ROOT (the spec ticket).
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 Spec ticket".to_string())],
+        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
         "the lifetime agent is minted on the chain root"
     );
     // The TASKS authoring roster: builder + reviewer on the tasks ticket.
     let tasks_spawns: Vec<_> = driver
         .spawned
         .iter()
-        .filter(|(_, title, _)| title.starts_with("KB-2 TASK-"))
+        .filter(|(_, title, _)| title.starts_with("KB-2 Tasks TASK-"))
         .collect();
     assert_eq!(tasks_spawns.len(), 2, "TASK-BUILDER + TASK-REVIEWER");
     assert!(tasks_spawns[0].1.contains("TASK-BUILDER"), "{}", tasks_spawns[0].1);
@@ -1450,7 +1453,7 @@ async fn go_lazily_ensures_the_lifetime_agent_for_a_chain_without_one(_app: Appl
     // The lifetime agent is minted on the ROOT (KB-1), not the Tasks ticket.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 Brief ticket".to_string())],
+        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
         "the lifetime agent is ensured on the chain root"
     );
     let root_runs = AgentRunRepository.for_ticket(&refs[0]).await.unwrap();
@@ -1462,7 +1465,7 @@ async fn go_lazily_ensures_the_lifetime_agent_for_a_chain_without_one(_app: Appl
     let exec_spawns: Vec<_> = driver
         .spawned
         .iter()
-        .filter(|(_, title, _)| title.starts_with("KB-3 TASK-EXECUTOR"))
+        .filter(|(_, title, _)| title.starts_with("KB-3 Tasks TASK-EXECUTOR"))
         .collect();
     assert_eq!(exec_spawns.len(), 2, "the TASK-EXECUTOR pair");
     // The stage prompt reaches the lifetime session.

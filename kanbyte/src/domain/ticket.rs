@@ -14,6 +14,21 @@ pub enum Stage {
     Done,
 }
 
+impl Stage {
+    /// The ticket type the session naming uses: the stage in title case —
+    /// the board-column vocabulary (GLOSSARY "Ticket type"; add-session-naming).
+    pub fn ticket_type(self) -> &'static str {
+        match self {
+            Stage::Brief => "Brief",
+            Stage::Spec => "Spec",
+            Stage::Tasks => "Tasks",
+            Stage::Review => "Review",
+            Stage::Test => "Test",
+            Stage::Done => "Done",
+        }
+    }
+}
+
 /// Ticket lifecycle status (ticket-lifecycle R2). `Inactive` is the soft-deleted
 /// state: deletion is status-only and a ticket is never hard-deleted (R4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -247,5 +262,17 @@ mod tests {
 
         assert_eq!(ticket.stage(), Stage::Test);
         assert_eq!(ticket.tags(), ["tests", "ui"]);
+    }
+
+    #[test]
+    fn the_ticket_type_is_the_stage_in_title_case() {
+        // The session-naming vocabulary (GLOSSARY "Ticket type"): every stage
+        // renders as its board-column label, verbatim.
+        assert_eq!(Stage::Brief.ticket_type(), "Brief");
+        assert_eq!(Stage::Spec.ticket_type(), "Spec");
+        assert_eq!(Stage::Tasks.ticket_type(), "Tasks");
+        assert_eq!(Stage::Review.ticket_type(), "Review");
+        assert_eq!(Stage::Test.ticket_type(), "Test");
+        assert_eq!(Stage::Done.ticket_type(), "Done");
     }
 }

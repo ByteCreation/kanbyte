@@ -12,7 +12,7 @@ use app::application::agent_integration::{AgentIntegrationService, RosterSpawn};
 use app::application::event_log::EventLogService;
 use app::domain::{
     Actor, EdgeKind, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, SessionDriver, SessionDriverError,
-    SessionId, SubAgentRole, ThinkingFallback, ThinkingLevel,
+    SessionId, Stage, SubAgentRole, ThinkingFallback, ThinkingLevel,
 };
 use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
@@ -193,7 +193,8 @@ impl Herdr for RecordingHerdr {
 }
 
 /// R1 — acceptance: the owning agent's session is renamed to
-/// `<REF> <very short title>`, the owning run (role `None`) is minted as the
+/// `{REF} Brief KANBYTE` (add-session-naming), the owning run (role `None`) is
+/// minted as the
 /// pairing record, the herdr tab opens and attaches, and the rename is logged
 /// as a `SubAgentRenamed` event with the caller's actor.
 #[laravel::test]
@@ -206,24 +207,17 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
     let session = SessionId::new("ses_owner");
 
     let run = service
-        .accept_ticket(
-            &mut driver,
-            &mut herdr,
-            session.clone(),
-            "KB-9",
-            "auth refactor",
-            Actor::OverseerAgent,
-        )
+        .accept_ticket(&mut driver, &mut herdr, session.clone(), "KB-9", Actor::OverseerAgent)
         .await
         .unwrap();
 
     assert_eq!(
         driver.renamed,
-        [("ses_owner".to_string(), "KB-9 auth refactor".to_string())]
+        [("ses_owner".to_string(), "KB-9 Brief KANBYTE".to_string())]
     );
     assert_eq!(run.role, None, "the owning run is the pairing record");
-    assert_eq!(run.session_name, "KB-9 auth refactor");
-    assert_eq!(herdr.opened, ["KB-9 auth refactor"], "roster tabs follow the owner's");
+    assert_eq!(run.session_name, "KB-9 Brief KANBYTE");
+    assert_eq!(herdr.opened, ["KB-9 Brief KANBYTE"], "roster tabs follow the owner's");
     assert_eq!(
         herdr.opened_ids,
         ["ses_owner"],
@@ -235,7 +229,7 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].event_kind(), Some(EventKind::SubAgentRenamed));
     assert_eq!(recorded[0].actor_channel(), Some(Actor::OverseerAgent));
-    assert!(recorded[0].detail.contains("KB-9 auth refactor"));
+    assert!(recorded[0].detail.contains("KB-9 Brief KANBYTE"));
 
     // The run is discoverable as the ticket's owning run.
     let ticket_runs = runs.for_ticket("KB-9").await.unwrap();
@@ -254,18 +248,11 @@ async fn acceptance_is_idempotent(_app: Application) {
     let session = SessionId::new("ses_owner");
 
     let first = service
-        .accept_ticket(
-            &mut driver,
-            &mut herdr,
-            session.clone(),
-            "KB-9",
-            "auth refactor",
-            Actor::Auto,
-        )
+        .accept_ticket(&mut driver, &mut herdr, session.clone(), "KB-9", Actor::Auto)
         .await
         .unwrap();
     let second = service
-        .accept_ticket(&mut driver, &mut herdr, session, "KB-9", "auth refactor", Actor::Auto)
+        .accept_ticket(&mut driver, &mut herdr, session, "KB-9", Actor::Auto)
         .await
         .unwrap();
 
@@ -275,8 +262,8 @@ async fn acceptance_is_idempotent(_app: Application) {
     assert_eq!(events.events_for("KB-9").await.unwrap().len(), 1);
 }
 
-/// R2/R3 — roster spawn: one sub-agent per roster role, named
-/// `<REF> <ROLE-IN-CAPS> <name>` with the agent-chosen name component, each on
+/// R2/R3 — roster spawn: one sub-agent per roster role, named `{ref} {ticket
+/// type} {role display name}` (add-session-naming), each on
 /// its own herdr tab in roster order just after the owner's; every spawn logs
 /// a `SubAgentSpawned` event and persists run + sub-agent rows.
 #[laravel::test]
@@ -296,7 +283,7 @@ async fn roster_spawn_names_each_role_on_its_own_tab(_app: Application) {
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: true,
             },
             Actor::OverseerAgent,
@@ -309,23 +296,23 @@ async fn roster_spawn_names_each_role_on_its_own_tab(_app: Application) {
         [
             (
                 "ses_owner".to_string(),
-                "KB-9 SPEC-WRITER ada".to_string(),
+                "KB-9 Spec SPEC-WRITER".to_string(),
                 ThinkingLevel::Default
             ),
             (
                 "ses_owner".to_string(),
-                "KB-9 SPEC-REVIEWER bo".to_string(),
+                "KB-9 Spec SPEC-REVIEWER".to_string(),
                 ThinkingLevel::High
             ),
         ],
-        "roster order and agent-chosen names drive the spawn"
+        "roster order drives the spawn — one tab per role"
     );
     assert_eq!(runs.len(), 2);
     assert_eq!(runs[0].role, Some(SubAgentRole::SpecWriter));
     assert_eq!(runs[1].role, Some(SubAgentRole::SpecReviewer));
     assert_eq!(
         herdr.opened,
-        ["KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
+        ["KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
         "tabs open in roster order"
     );
     assert_eq!(
@@ -337,8 +324,8 @@ async fn roster_spawn_names_each_role_on_its_own_tab(_app: Application) {
 
     let stored = sub_agents.for_ticket("KB-9").await.unwrap();
     assert_eq!(stored.len(), 2);
-    assert_eq!(stored[0].name, "ada");
-    assert_eq!(stored[1].session_name, "KB-9 SPEC-REVIEWER bo");
+    assert_eq!(stored[0].name, "SPEC-WRITER");
+    assert_eq!(stored[1].session_name, "KB-9 Spec SPEC-REVIEWER");
     assert!(stored.iter().all(|sub| sub.archived_at.is_none()));
 
     let recorded = events.events_for("KB-9").await.unwrap();
@@ -376,7 +363,7 @@ async fn reviewer_falls_back_when_high_thinking_is_unavailable(_app: Application
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: false,
             },
             Actor::Auto,
@@ -421,8 +408,8 @@ async fn roster_key_distinguishes_building_from_executing_tasks(_app: Applicatio
             RosterSpawn {
                 ticket_reference: "KB-10",
                 roster_key: RosterKey::Tasks,
+                stage: Stage::Tasks,
                 owning_session: &session,
-                names: &["ada", "bo"],
                 high_available: true,
             },
             Actor::Auto,
@@ -436,8 +423,8 @@ async fn roster_key_distinguishes_building_from_executing_tasks(_app: Applicatio
             RosterSpawn {
                 ticket_reference: "KB-11",
                 roster_key: RosterKey::ExecuteTasks,
+                stage: Stage::Tasks,
                 owning_session: &session,
-                names: &["cy", "di"],
                 high_available: true,
             },
             Actor::Auto,
@@ -449,10 +436,10 @@ async fn roster_key_distinguishes_building_from_executing_tasks(_app: Applicatio
     assert_eq!(
         spawned_titles,
         [
-            "KB-10 TASK-BUILDER ada",
-            "KB-10 TASK-REVIEWER bo",
-            "KB-11 TASK-EXECUTOR cy",
-            "KB-11 TASK-EXECUTOR-REVIEWER di",
+            "KB-10 Tasks TASK-BUILDER",
+            "KB-10 Tasks TASK-REVIEWER",
+            "KB-11 Tasks TASK-EXECUTOR",
+            "KB-11 Tasks TASK-EXECUTOR-REVIEWER",
         ]
     );
 }
@@ -503,14 +490,7 @@ async fn owning_and_roster_tabs_land_inside_the_tickets_workspace(_app: Applicat
     let session = SessionId::new("ses_owner");
 
     service
-        .accept_ticket(
-            &mut driver,
-            &mut herdr,
-            session.clone(),
-            "KB-9",
-            "auth refactor",
-            Actor::OverseerAgent,
-        )
+        .accept_ticket(&mut driver, &mut herdr, session.clone(), "KB-9", Actor::OverseerAgent)
         .await
         .unwrap();
     service
@@ -521,7 +501,7 @@ async fn owning_and_roster_tabs_land_inside_the_tickets_workspace(_app: Applicat
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: true,
             },
             Actor::OverseerAgent,
@@ -546,7 +526,7 @@ async fn owning_and_roster_tabs_land_inside_the_tickets_workspace(_app: Applicat
     );
     assert_eq!(
         herdr.opened,
-        ["KB-9 auth refactor", "KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"]
+        ["KB-9 Brief KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"]
     );
 }
 
@@ -568,7 +548,7 @@ async fn a_second_roster_spawn_reuses_the_tickets_workspace(_app: Application) {
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: true,
             },
             Actor::Auto,
@@ -585,8 +565,8 @@ async fn a_second_roster_spawn_reuses_the_tickets_workspace(_app: Application) {
             RosterSpawn {
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
+                stage: Stage::Spec,
                 owning_session: &session,
-                names: &["cy", "di"],
                 high_available: true,
             },
             Actor::Auto,
@@ -614,14 +594,7 @@ async fn a_workspace_failure_never_fails_the_spawn(_app: Application) {
     let session = SessionId::new("ses_owner");
 
     let run = service
-        .accept_ticket(
-            &mut driver,
-            &mut herdr,
-            session.clone(),
-            "KB-9",
-            "auth refactor",
-            Actor::OverseerAgent,
-        )
+        .accept_ticket(&mut driver, &mut herdr, session.clone(), "KB-9", Actor::OverseerAgent)
         .await
         .unwrap();
     assert!(run.herdr_tab.is_some(), "the owning run still attaches its tab");
@@ -634,7 +607,7 @@ async fn a_workspace_failure_never_fails_the_spawn(_app: Application) {
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: true,
             },
             Actor::OverseerAgent,
@@ -644,37 +617,9 @@ async fn a_workspace_failure_never_fails_the_spawn(_app: Application) {
     assert_eq!(runs.len(), 2, "the roster spawns stand despite the degraded workspace");
     assert_eq!(
         herdr.opened,
-        ["KB-9 auth refactor", "KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
+        ["KB-9 Brief KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
         "the tabs open in the default workspace (the degradation rung)"
     );
-}
-
-/// A roster needs exactly one agent-chosen name per role — a mismatch is
-/// refused, never guessed.
-#[laravel::test]
-async fn roster_spawn_refuses_a_wrong_name_count(_app: Application) {
-    let service = AgentIntegrationService::new();
-    let mut driver = RecordingDriver::default();
-    let mut herdr = RecordingHerdr::default();
-    let session = SessionId::new("ses_owner");
-
-    let error = service
-        .spawn_roster(
-            &mut driver,
-            &mut herdr,
-            RosterSpawn {
-                ticket_reference: "KB-9",
-                roster_key: RosterKey::Spec,
-                owning_session: &session,
-                names: &["ada"],
-                high_available: true,
-            },
-            Actor::Auto,
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(error.status().as_u16(), 422);
-    assert!(driver.spawned.is_empty(), "nothing spawns on a refused roster");
 }
 
 /// R2 — every reviewer sign-off iteration is logged; the act belongs to the
@@ -695,7 +640,7 @@ async fn signoff_iterations_log_on_the_reviewer_only(_app: Application) {
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: true,
             },
             Actor::Auto,
@@ -751,14 +696,7 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
     // KB-9 (Spec stage) generates KB-10 (Tasks stage).
     chains.link(EdgeKind::Generated, "KB-9", "KB-10").await.unwrap();
     let owner_run = service
-        .accept_ticket(
-            &mut driver,
-            &mut herdr,
-            owner_session.clone(),
-            "KB-9",
-            "spec stage",
-            Actor::Auto,
-        )
+        .accept_ticket(&mut driver, &mut herdr, owner_session.clone(), "KB-9", Actor::Auto)
         .await
         .unwrap();
     let owner_tab = owner_run.herdr_tab.unwrap();
@@ -770,7 +708,7 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
                 owning_session: &owner_session,
-                names: &["ada", "bo"],
+                stage: Stage::Spec,
                 high_available: true,
             },
             Actor::Auto,
@@ -786,7 +724,7 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
 
     assert_eq!(
         herdr.archived,
-        ["KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
+        ["KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
         "only sub-agent sessions archive"
     );
     assert_eq!(
@@ -876,7 +814,7 @@ async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Applicati
         .create(NewAgentRun {
             ticket_reference: "KB-9".to_string(),
             role: Some(SubAgentRole::SpecWriter),
-            session_name: "KB-9 SPEC-WRITER ada".to_string(),
+            session_name: "KB-9 Spec SPEC-WRITER".to_string(),
             opencode_session_id: Some("ses_9a".to_string()),
         })
         .await
@@ -886,7 +824,7 @@ async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Applicati
             ticket_reference: "KB-9".to_string(),
             role: SubAgentRole::SpecWriter,
             name: "ada".to_string(),
-            session_name: "KB-9 SPEC-WRITER ada".to_string(),
+            session_name: "KB-9 Spec SPEC-WRITER".to_string(),
         })
         .await
         .unwrap();
@@ -897,7 +835,7 @@ async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Applicati
         .unwrap();
     assert_eq!(archived, 1, "the stage start stands despite the driver failure");
     assert_eq!(driver.attempts, ["ses_9a".to_string()], "the driver WAS called");
-    assert_eq!(herdr.archived, ["KB-9 SPEC-WRITER ada"], "the herdr side stands");
+    assert_eq!(herdr.archived, ["KB-9 Spec SPEC-WRITER"], "the herdr side stands");
     assert!(
         sub_agents.live_for_ticket("KB-9").await.unwrap().is_empty(),
         "the archival is stamped"
@@ -933,7 +871,7 @@ async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) 
         .create(NewAgentRun {
             ticket_reference: "KB-9".to_string(),
             role: Some(SubAgentRole::SpecReviewer),
-            session_name: "KB-9 SPEC-REVIEWER bo".to_string(),
+            session_name: "KB-9 Spec SPEC-REVIEWER".to_string(),
             opencode_session_id: None,
         })
         .await
@@ -943,7 +881,7 @@ async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) 
             ticket_reference: "KB-9".to_string(),
             role: SubAgentRole::SpecReviewer,
             name: "bo".to_string(),
-            session_name: "KB-9 SPEC-REVIEWER bo".to_string(),
+            session_name: "KB-9 Spec SPEC-REVIEWER".to_string(),
         })
         .await
         .unwrap();
@@ -954,7 +892,7 @@ async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) 
         .unwrap();
     assert_eq!(archived, 1, "the KanByte-side archival completes");
     assert!(driver.archived.is_empty(), "no session id — no driver call");
-    assert_eq!(herdr.archived, ["KB-9 SPEC-REVIEWER bo"]);
+    assert_eq!(herdr.archived, ["KB-9 Spec SPEC-REVIEWER"]);
 }
 
 /// B8 swap pattern at the service level: the same generic service code drives
@@ -974,7 +912,7 @@ async fn the_service_drives_any_session_driver_adapter(_app: Application) {
                     ticket_reference: "KB-9",
                     roster_key: RosterKey::Spec,
                     owning_session: &session,
-                    names: &["ada", "bo"],
+                    stage: Stage::Spec,
                     high_available: true,
                 },
                 Actor::Auto,
@@ -994,7 +932,10 @@ async fn the_service_drives_any_session_driver_adapter(_app: Application) {
 
     assert_eq!(
         via_recording,
-        ["KB-9 SPEC-WRITER ada".to_string(), "KB-9 SPEC-REVIEWER bo".to_string()]
+        [
+            "KB-9 Spec SPEC-WRITER".to_string(),
+            "KB-9 Spec SPEC-REVIEWER".to_string()
+        ]
     );
     assert_eq!(via_minimal, via_recording, "roster outcomes are adapter-independent");
 }

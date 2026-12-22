@@ -167,9 +167,9 @@ mod tests {
 
     /// Adapter-agnostic lifecycle: the same code drives any `SessionDriver`.
     async fn roster_lifecycle<D: SessionDriver + ?Sized>(driver: &mut D) -> (SessionId, SessionId) {
-        let owner = driver.create_session("KB-7 auth refactor").await.unwrap();
+        let owner = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
         let sub = driver
-            .spawn_sub_agent(&owner, "KB-7 SPEC-WRITER ada", ThinkingLevel::Default)
+            .spawn_sub_agent(&owner, "KB-7 Spec SPEC-WRITER", ThinkingLevel::Default)
             .await
             .unwrap();
         (owner, sub)
@@ -179,10 +179,10 @@ mod tests {
     async fn create_returns_an_opaque_session_id() {
         let mut driver = RecordingDriver::new();
 
-        let session = driver.create_session("KB-7 auth refactor").await.unwrap();
+        let session = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
 
         assert_eq!(session.as_str(), "ses_1");
-        assert_eq!(driver.created, ["KB-7 auth refactor"]);
+        assert_eq!(driver.created, ["KB-7 Brief KANBYTE"]);
     }
 
     #[tokio::test]
@@ -190,13 +190,13 @@ mod tests {
         let mut driver = RecordingDriver::new();
         let session = driver.create_session("old title").await.unwrap();
 
-        driver.rename_session(&session, "KB-7 auth refactor").await.unwrap();
+        driver.rename_session(&session, "KB-7 Brief KANBYTE").await.unwrap();
         driver.send_prompt(&session, "brief the spec writer").await.unwrap();
         driver.archive_session(&session).await.unwrap();
 
         assert_eq!(
             driver.renamed,
-            [("ses_1".to_string(), "KB-7 auth refactor".to_string())]
+            [("ses_1".to_string(), "KB-7 Brief KANBYTE".to_string())]
         );
         assert_eq!(
             driver.prompted,
@@ -208,10 +208,10 @@ mod tests {
     #[tokio::test]
     async fn spawn_sub_agent_carries_parent_title_and_thinking() {
         let mut driver = RecordingDriver::new();
-        let owner = driver.create_session("KB-7 auth refactor").await.unwrap();
+        let owner = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
 
         let reviewer = driver
-            .spawn_sub_agent(&owner, "KB-7 SPEC-REVIEWER bo", ThinkingLevel::High)
+            .spawn_sub_agent(&owner, "KB-7 Spec SPEC-REVIEWER", ThinkingLevel::High)
             .await
             .unwrap();
 
@@ -220,7 +220,7 @@ mod tests {
             driver.spawned,
             [(
                 "ses_1".to_string(),
-                "KB-7 SPEC-REVIEWER bo".to_string(),
+                "KB-7 Spec SPEC-REVIEWER".to_string(),
                 ThinkingLevel::High
             )]
         );

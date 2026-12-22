@@ -214,13 +214,13 @@ async fn agent_run_lifecycle_round_trips(_app: Application) {
         .create(NewAgentRun {
             ticket_reference: "KB-7".to_string(),
             role: None,
-            session_name: owning_session_name("KB-7", "auth refactor"),
+            session_name: owning_session_name("KB-7"),
             opencode_session_id: Some("ses_owner_7".to_string()),
         })
         .await
         .unwrap();
     assert_eq!(owner.role(), None);
-    assert_eq!(owner.session_name(), "KB-7 auth refactor");
+    assert_eq!(owner.session_name(), "KB-7 Brief KANBYTE");
     assert_eq!(
         owner.opencode_session_id.as_deref(),
         Some("ses_owner_7"),
@@ -234,13 +234,13 @@ async fn agent_run_lifecycle_round_trips(_app: Application) {
         .create(NewAgentRun {
             ticket_reference: "KB-7".to_string(),
             role: Some(SubAgentRole::TaskExecutor),
-            session_name: StandardRoster::session_name("KB-7", SubAgentRole::TaskExecutor, "ada"),
+            session_name: StandardRoster::session_name("KB-7", Stage::Tasks, SubAgentRole::TaskExecutor),
             opencode_session_id: None,
         })
         .await
         .unwrap();
     assert_eq!(executor.role(), Some(SubAgentRole::TaskExecutor));
-    assert_eq!(executor.session_name(), "KB-7 TASK-EXECUTOR ada");
+    assert_eq!(executor.session_name(), "KB-7 Tasks TASK-EXECUTOR");
     assert_eq!(executor.opencode_session_id, None);
 
     // Owning-agent pairing is discoverable through the ticket reference.

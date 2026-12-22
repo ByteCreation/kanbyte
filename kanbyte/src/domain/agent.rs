@@ -3,6 +3,7 @@
 //! (agent-integration R1–R3; design decision 7).
 
 use super::herdr::HerdrTabId;
+use super::ticket::Stage;
 
 /// Sub-agent roles from the per-stage roster table (agent-integration R3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -21,7 +22,8 @@ pub enum SubAgentRole {
 }
 
 impl SubAgentRole {
-    /// The ROLE-IN-CAPS token used in `<REF> <ROLE-IN-CAPS> <name>` session names.
+    /// The role's display name — the session identifier of the session-naming
+    /// format (`{ref} {ticket type} {role display name}`; add-session-naming).
     pub fn display_name(self) -> &'static str {
         match self {
             SubAgentRole::BriefReviewer => "BRIEF-REVIEWER",
@@ -94,10 +96,12 @@ pub trait Roster {
     /// Per-stage sub-agent roster table (agent-integration R3; GLOSSARY "Roster").
     fn roles_for(key: RosterKey) -> &'static [SubAgentRole];
 
-    /// Sub-agent session naming: `<REF> <ROLE-IN-CAPS> <name>`
-    /// (agent-integration R2/R3).
-    fn session_name(reference: &str, role: SubAgentRole, agent_name: &str) -> String {
-        format!("{reference} {} {agent_name}", role.display_name())
+    /// Sub-agent session naming: `{ref} {ticket type} {role display name}`
+    /// (agent-integration R2/R3; add-session-naming — the ticket type is the
+    /// ticket's stage in title case, the session identifier the role's display
+    /// name; the old agent-chosen name element dropped out).
+    fn session_name(reference: &str, stage: Stage, role: SubAgentRole) -> String {
+        format!("{reference} {} {}", stage.ticket_type(), role.display_name())
     }
 
     /// Thinking policy (agent-integration R2): builders always run on default
@@ -144,10 +148,14 @@ impl Roster for StandardRoster {
     }
 }
 
-/// The owning KanByte agent renames its session to the ticket reference plus a
-/// very short title: `<REF> <very short title>` (agent-integration R1).
-pub fn owning_session_name(reference: &str, short_title: &str) -> String {
-    format!("{reference} {short_title}")
+/// The owning KanByte agent's session name: `{ref} Brief KANBYTE`
+/// (agent-integration R1; add-session-naming D3) — the chain root is always a
+/// Brief ticket, so the ticket type is fixed at `Brief` and the session
+/// identifier is `KANBYTE` (the flow diagram's vocabulary for the owning agent).
+/// The name is FIXED at acceptance: it does NOT churn across stage transitions
+/// (the lifetime agent keeps one identity — align-agent-lifecycle D1).
+pub fn owning_session_name(reference: &str) -> String {
+    format!("{reference} {} KANBYTE", Stage::Brief.ticket_type())
 }
 
 /// One execution attempt of a stage ticket (GLOSSARY "AgentRun").
@@ -228,12 +236,12 @@ mod tests {
     }
 
     impl InMemoryAgentRun {
-        fn owning(run_id: u64, ticket_reference: &str, short_title: &str) -> Self {
+        fn owning(run_id: u64, ticket_reference: &str) -> Self {
             Self {
                 run_id,
                 ticket_reference: ticket_reference.to_string(),
                 role: None,
-                session_name: owning_session_name(ticket_reference, short_title),
+                session_name: owning_session_name(ticket_reference),
                 status: RunStatus::Active,
                 error: None,
                 thinking: ThinkingLevel::Default,
@@ -247,15 +255,15 @@ mod tests {
         fn sub_agent(
             run_id: u64,
             ticket_reference: &str,
+            stage: Stage,
             role: SubAgentRole,
-            agent_name: &str,
             decision: ThinkingDecision,
         ) -> Self {
             Self {
                 run_id,
                 ticket_reference: ticket_reference.to_string(),
                 role: Some(role),
-                session_name: StandardRoster::session_name(ticket_reference, role, agent_name),
+                session_name: StandardRoster::session_name(ticket_reference, stage, role),
                 status: RunStatus::Active,
                 error: None,
                 thinking: decision.level,
@@ -452,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn sub_agent_session_names_follow_the_naming_convention() {
+    fn roster_session_names_follow_the_session_naming_format() {
         let expected = [
             (SubAgentRole::BriefReviewer, "BRIEF-REVIEWER"),
             (SubAgentRole::SpecWriter, "SPEC-WRITER"),
@@ -469,16 +477,54 @@ mod tests {
 
         for (role, in_caps) in expected {
             assert_eq!(
-                StandardRoster::session_name("KB-7", role, "ada"),
-                format!("KB-7 {in_caps} ada")
+                StandardRoster::session_name("KB-7", Stage::Tasks, role),
+                format!("KB-7 Tasks {in_caps}")
             );
             assert_eq!(role.display_name(), in_caps);
         }
     }
 
     #[test]
-    fn owning_agent_session_is_reference_plus_short_title() {
-        assert_eq!(owning_session_name("KB-7", "auth refactor"), "KB-7 auth refactor");
+    fn owning_session_is_reference_brief_kanbyte() {
+        // The root type is fixed at Brief (chains always root at Brief) and
+        // the identifier KANBYTE — fixed at acceptance, no per-stage churn.
+        assert_eq!(owning_session_name("KB-7"), "KB-7 Brief KANBYTE");
+    }
+
+    #[test]
+    fn session_names_are_collision_free_for_stage_spawns() {
+        // Within a ticket each role spawns once per stage (the idempotency
+        // guards stand), so every `{ref} {type} {role}` name is collision-free
+        // across a ticket's stage spawns — including the Tasks ticket's two
+        // roster contexts (building vs executing the task list).
+        let mut names: Vec<String> = Vec::new();
+        for (stage, roles) in [
+            (Stage::Brief, StandardRoster::roles_for(RosterKey::Brief)),
+            (Stage::Spec, StandardRoster::roles_for(RosterKey::Spec)),
+            (Stage::Tasks, StandardRoster::roles_for(RosterKey::Tasks)),
+            (Stage::Tasks, StandardRoster::roles_for(RosterKey::ExecuteTasks)),
+            (Stage::Review, StandardRoster::roles_for(RosterKey::ExecuteReview)),
+            (Stage::Test, StandardRoster::roles_for(RosterKey::ExecuteTest)),
+        ] {
+            for role in roles {
+                let name = StandardRoster::session_name("KB-7", stage, *role);
+                assert!(!names.contains(&name), "{name} collides within the ticket");
+                names.push(name);
+            }
+        }
+
+        // Rework loops mint a NEW reference, so the rework ticket's sessions
+        // carry the new ref — the reference is the collision boundary.
+        assert_ne!(
+            StandardRoster::session_name("KB-8", Stage::Tasks, SubAgentRole::TaskBuilder),
+            StandardRoster::session_name("KB-7", Stage::Tasks, SubAgentRole::TaskBuilder)
+        );
+
+        // Scope note (add-session-recovery D8): a restart's regeneration
+        // REUSES the run's session name on purpose — kanbyte looks runs up by
+        // id/ticket-reference/role, never by name, so same-name runs on a
+        // ticket after a restart are expected; the uniqueness above scopes to
+        // stage spawns.
     }
 
     #[test]
@@ -532,25 +578,25 @@ mod tests {
 
     #[test]
     fn owning_and_sub_agent_runs_pair_with_the_ticket_through_history() {
-        let owner = InMemoryAgentRun::owning(1, "KB-7", "auth refactor");
+        let owner = InMemoryAgentRun::owning(1, "KB-7");
         let executor = InMemoryAgentRun::sub_agent(
             2,
             "KB-7",
+            Stage::Tasks,
             SubAgentRole::TaskExecutor,
-            "ada",
             StandardRoster::thinking_for(SubAgentRole::TaskExecutor, true),
         );
 
         assert_eq!(owner.role(), None);
-        assert_eq!(owner.session_name(), "KB-7 auth refactor");
+        assert_eq!(owner.session_name(), "KB-7 Brief KANBYTE");
         assert_eq!(executor.role(), Some(SubAgentRole::TaskExecutor));
-        assert_eq!(executor.session_name(), "KB-7 TASK-EXECUTOR ada");
+        assert_eq!(executor.session_name(), "KB-7 Tasks TASK-EXECUTOR");
         assert_eq!(owner.ticket_reference(), executor.ticket_reference());
     }
 
     #[test]
     fn runs_carry_status_error_and_heartbeats() {
-        let mut run = InMemoryAgentRun::owning(1, "KB-7", "auth refactor");
+        let mut run = InMemoryAgentRun::owning(1, "KB-7");
         assert_eq!(run.status(), RunStatus::Active);
 
         run.record_heartbeat();
@@ -574,8 +620,8 @@ mod tests {
         let mut run = InMemoryAgentRun::sub_agent(
             2,
             "KB-7",
+            Stage::Spec,
             SubAgentRole::SpecReviewer,
-            "bo",
             StandardRoster::thinking_for(SubAgentRole::SpecReviewer, true),
         );
         assert_eq!(run.signoff_iterations(), 0);
@@ -590,7 +636,7 @@ mod tests {
     #[test]
     fn thinking_fallback_is_recorded_on_the_run() {
         let decision = StandardRoster::thinking_for(SubAgentRole::TestReviewer, false);
-        let mut run = InMemoryAgentRun::sub_agent(3, "KB-7", SubAgentRole::TestReviewer, "cy", decision);
+        let mut run = InMemoryAgentRun::sub_agent(3, "KB-7", Stage::Test, SubAgentRole::TestReviewer, decision);
         assert_eq!(run.thinking(), ThinkingLevel::Default);
         assert_eq!(
             run.thinking_fallback(),
@@ -613,19 +659,20 @@ mod tests {
         // The ticket's workspace is ensured once; every tab lands inside it
         // (add-herdr-ticket-workspaces D1).
         let workspace = herdr.ensure_workspace("KB-7");
-        let mut owner = InMemoryAgentRun::owning(1, "KB-7", "auth refactor");
+        let mut owner = InMemoryAgentRun::owning(1, "KB-7");
         owner.attach_herdr_tab(herdr.open_tab_in_workspace(workspace, owner.session_name(), "ses_7_owner"));
 
         // Spawn the ExecuteTasks roster just after the owning agent, each on
-        // its own tab (agent-integration R2).
+        // its own tab (agent-integration R2). The ticket's stage (Tasks) is
+        // the type element of the session name.
         let mut roster_runs = Vec::new();
         for (index, role) in StandardRoster::roles_for(RosterKey::ExecuteTasks).iter().enumerate() {
             let agent_name = if role.is_reviewer() { "bo" } else { "ada" };
             let mut run = InMemoryAgentRun::sub_agent(
                 index as u64 + 2,
                 "KB-7",
+                Stage::Tasks,
                 *role,
-                agent_name,
                 StandardRoster::thinking_for(*role, false),
             );
             run.attach_herdr_tab(herdr.open_tab_in_workspace(
@@ -638,9 +685,9 @@ mod tests {
         assert_eq!(
             herdr.opened,
             [
-                ("KB-7 auth refactor".to_string(), "ses_7_owner".to_string()),
-                ("KB-7 TASK-EXECUTOR ada".to_string(), "ses_7_ada".to_string()),
-                ("KB-7 TASK-EXECUTOR-REVIEWER bo".to_string(), "ses_7_bo".to_string()),
+                ("KB-7 Brief KANBYTE".to_string(), "ses_7_owner".to_string()),
+                ("KB-7 Tasks TASK-EXECUTOR".to_string(), "ses_7_ada".to_string()),
+                ("KB-7 Tasks TASK-EXECUTOR-REVIEWER".to_string(), "ses_7_bo".to_string()),
             ],
             "each tab binds its own session — the owner's and the roster's"
         );
@@ -663,7 +710,7 @@ mod tests {
         }
         assert_eq!(
             herdr.archived,
-            ["KB-7 TASK-EXECUTOR ada", "KB-7 TASK-EXECUTOR-REVIEWER bo"]
+            ["KB-7 Tasks TASK-EXECUTOR", "KB-7 Tasks TASK-EXECUTOR-REVIEWER"]
         );
         assert_eq!(
             herdr.closed,

@@ -19,7 +19,7 @@ use app::application::event_log::EventLogService;
 use app::config::services::Kanbyte;
 use app::domain::{
     Actor, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, RunStatus, SessionDriver, SessionDriverError,
-    SessionId, Stage, ThinkingLevel,
+    SessionId, Stage, ThinkingLevel, owning_session_name,
 };
 use app::infra::sqlite::artifacts::ArtifactRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
@@ -168,7 +168,7 @@ async fn owning_run(
     runs.create(NewAgentRun {
         ticket_reference: ticket_reference.to_string(),
         role: None,
-        session_name: format!("{ticket_reference} auth refactor"),
+        session_name: owning_session_name(ticket_reference),
         opencode_session_id: Some(session.to_string()),
     })
     .await
@@ -968,7 +968,7 @@ async fn message_injection_targets_the_runs_session_and_logs(_app: Application) 
         .create(NewAgentRun {
             ticket_reference: "KB-9".to_string(),
             role: None,
-            session_name: "KB-9 orphan".to_string(),
+            session_name: owning_session_name("KB-9"),
             opencode_session_id: None,
         })
         .await
@@ -1015,7 +1015,6 @@ async fn acceptance_and_roster_spawn_persist_the_opencode_session_ids(_app: Appl
             &mut herdr,
             owner_session.clone(),
             "KB-9",
-            "auth refactor",
             Actor::OverseerAgent,
         )
         .await
@@ -1043,8 +1042,8 @@ async fn acceptance_and_roster_spawn_persist_the_opencode_session_ids(_app: Appl
             RosterSpawn {
                 ticket_reference: "KB-9",
                 roster_key: RosterKey::Spec,
+                stage: Stage::Spec,
                 owning_session: &owner_session,
-                names: &["ada", "bo"],
                 high_available: true,
             },
             Actor::Auto,

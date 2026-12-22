@@ -8,7 +8,7 @@
 use laravel::Application;
 use laravel::testing::prelude::*;
 
-use app::domain::{RunStatus, Stage, Ticket as TicketTrait, TicketStatus};
+use app::domain::{RunStatus, Stage, Ticket as TicketTrait, TicketStatus, owning_session_name};
 use app::infra::sqlite::artifacts::ArtifactRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
@@ -190,7 +190,7 @@ async fn the_board_page_flags_tickets_with_stalled_runs_for_the_badge(app: Appli
         .create(NewAgentRun {
             ticket_reference: stalled_ticket.reference.to_string(),
             role: None,
-            session_name: format!("{} kanbyte", stalled_ticket.reference),
+            session_name: owning_session_name(&stalled_ticket.reference),
             opencode_session_id: None,
         })
         .await
@@ -199,7 +199,7 @@ async fn the_board_page_flags_tickets_with_stalled_runs_for_the_badge(app: Appli
         .create(NewAgentRun {
             ticket_reference: active_ticket.reference.to_string(),
             role: None,
-            session_name: format!("{} kanbyte", active_ticket.reference),
+            session_name: owning_session_name(&active_ticket.reference),
             opencode_session_id: None,
         })
         .await

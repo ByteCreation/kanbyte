@@ -11,7 +11,7 @@ use laravel::Application;
 use laravel::testing::prelude::*;
 
 use app::application::event_log::EventLogService;
-use app::domain::{RunStatus, Stage};
+use app::domain::{RunStatus, Stage, owning_session_name};
 use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
@@ -36,7 +36,7 @@ async fn ticket_with_run() -> (String, i64) {
         .create(NewAgentRun {
             ticket_reference: ticket.reference.to_string(),
             role: None,
-            session_name: format!("{} kanbyte", ticket.reference),
+            session_name: owning_session_name(&ticket.reference),
             opencode_session_id: Some("session-abc".to_string()),
         })
         .await

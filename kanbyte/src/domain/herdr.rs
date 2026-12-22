@@ -209,7 +209,7 @@ mod tests {
         let mut herdr = RecordingHerdr::new();
         let workspace = herdr.ensure_workspace("KB-7");
 
-        herdr.open_tab_in_workspace(workspace, "KB-7 TASK-BUILDER demo run (seeded)", "ses_7b");
+        herdr.open_tab_in_workspace(workspace, "KB-7 Tasks TASK-BUILDER", "ses_7b");
 
         assert_eq!(
             herdr.opened_workspaces,
@@ -218,7 +218,7 @@ mod tests {
         );
         assert_eq!(
             herdr.opened_sessions,
-            [("KB-7 TASK-BUILDER demo run (seeded)".to_string(), "ses_7b".to_string())],
+            [("KB-7 Tasks TASK-BUILDER".to_string(), "ses_7b".to_string())],
             "the tab carries the OpenCode session it must attach to"
         );
     }
@@ -228,8 +228,8 @@ mod tests {
         let mut herdr = RecordingHerdr::new();
         let workspace = herdr.ensure_workspace("KB-1");
 
-        let first = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
-        let second = herdr.open_tab_in_workspace(workspace, "KB-1 SPEC-WRITER ada", "ses_sub");
+        let first = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
+        let second = herdr.open_tab_in_workspace(workspace, "KB-1 Spec SPEC-WRITER", "ses_sub");
 
         assert_ne!(first, second);
         assert_eq!(first.as_u64(), 1);
@@ -240,7 +240,7 @@ mod tests {
     fn close_tab_records_the_closure() {
         let mut herdr = RecordingHerdr::new();
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 TASK-EXECUTOR ada", "ses_exec");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Tasks TASK-EXECUTOR", "ses_exec");
 
         herdr.close_tab(tab);
 
@@ -255,7 +255,7 @@ mod tests {
         // is gone (a retried chain close finds nothing — idempotent).
         let mut herdr = RecordingHerdr::new();
         let workspace = herdr.ensure_workspace("KB-7");
-        herdr.open_tab_in_workspace(workspace, "KB-7 KanByte agent", "ses_own");
+        herdr.open_tab_in_workspace(workspace, "KB-7 Brief KANBYTE", "ses_own");
 
         herdr.close_workspace("KB-7");
 
@@ -270,12 +270,12 @@ mod tests {
     fn archive_session_records_the_session() {
         let mut herdr = RecordingHerdr::new();
 
-        herdr.archive_session("KB-1 SPEC-WRITER ada");
-        herdr.archive_session("KB-1 SPEC-REVIEWER bo");
+        herdr.archive_session("KB-1 Spec SPEC-WRITER");
+        herdr.archive_session("KB-1 Spec SPEC-REVIEWER");
 
         assert_eq!(
             herdr.archived_sessions,
-            ["KB-1 SPEC-WRITER ada", "KB-1 SPEC-REVIEWER bo"]
+            ["KB-1 Spec SPEC-WRITER", "KB-1 Spec SPEC-REVIEWER"]
         );
     }
 
@@ -283,7 +283,7 @@ mod tests {
     fn the_trait_is_object_safe_for_adapter_swap() {
         fn lifecycle(herdr: &mut dyn Herdr) -> HerdrTabId {
             let workspace = herdr.ensure_workspace("KB-1");
-            let tab = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
+            let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
             // The chain-close leg rides the same trait object (align-agent-
             // lifecycle D3.3): object safety covers close_workspace too.
             herdr.close_workspace("KB-1");
@@ -295,7 +295,7 @@ mod tests {
 
         assert_eq!(
             herdr.opened_sessions,
-            [("KB-1 KanByte agent".to_string(), "ses_own".to_string())]
+            [("KB-1 Brief KANBYTE".to_string(), "ses_own".to_string())]
         );
         assert_eq!(herdr.closed_workspaces, ["KB-1"]);
         assert_eq!(tab.as_u64(), 1);

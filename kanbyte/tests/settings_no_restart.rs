@@ -21,7 +21,7 @@ use laravel::Application;
 use app::application::event_log::EventLogService;
 use app::application::live_spawn::LiveSpawnService;
 use app::application::settings::SettingsService;
-use app::domain::{Actor, EventKind, RunStatus};
+use app::domain::{Actor, EventKind, RunStatus, owning_session_name};
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
@@ -105,7 +105,7 @@ async fn a_db_override_changes_the_sweep_timeout_without_a_restart(_app: Applica
         .create(NewAgentRun {
             ticket_reference: reference.clone(),
             role: None,
-            session_name: format!("{reference} silent"),
+            session_name: owning_session_name(&reference),
             opencode_session_id: Some("ses_sweep_override".to_string()),
         })
         .await

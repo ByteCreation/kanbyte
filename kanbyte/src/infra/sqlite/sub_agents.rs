@@ -23,7 +23,9 @@ pub struct SubAgentView {
     pub db_id: i64,
     pub ticket_reference: String,
     pub role: domain::SubAgentRole,
-    /// The agent-chosen name component of `<REF> <ROLE-IN-CAPS> <name>`.
+    /// The sub-agent's identifier — its role display name (the session
+    /// identifier of the session-naming format; the agent-chosen name element
+    /// dropped out — add-session-naming).
     pub name: String,
     pub session_name: String,
     /// Set on stage-advance archival (agent-integration R4); `None` while live.

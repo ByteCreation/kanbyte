@@ -279,8 +279,8 @@ fn agent_start_args<'a>(agent_name: &'a str, pane_id: &'a str, session_id: &'a s
 /// outside `[a-z0-9_-]` becomes `-`; runs of `-` collapse and a leading `-`
 /// is dropped; truncate to [`AGENT_NAME_MAX`]; trim a trailing `-`; a leading
 /// non-letter (e.g. a name starting with a digit) becomes `a`; an empty
-/// result is `"agent"`. `"KB-7 TASK-BUILDER demo run (seeded)"` →
-/// `"kb-7-task-builder-demo-run-seede"` (truncated at the cap).
+/// result is `"agent"`. `"KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)"` →
+/// `"kb-7-tasks-task-executor-reviewe"` (truncated at the cap).
 fn sanitize_agent_name(session_name: &str) -> String {
     let mut name = String::new();
     for ch in session_name.chars() {
@@ -739,18 +739,18 @@ fi
         let dir = shim_dir("open");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let first = open_tab(&mut herdr, "KB-1 KanByte agent", "ses_own");
-        let second = open_tab(&mut herdr, "KB-1 TASK-BUILDER ada", "ses_sub");
+        let first = open_tab(&mut herdr, "KB-1 Brief KANBYTE", "ses_own");
+        let second = open_tab(&mut herdr, "KB-1 Tasks TASK-BUILDER", "ses_sub");
 
         assert_eq!(first.as_u64(), 1, "handles start at 1 and increment");
         assert_eq!(second.as_u64(), 2);
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-1 KanByte agent --no-focus",
-                "agent start kb-1-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_own",
-                "tab create --label KB-1 TASK-BUILDER ada --no-focus",
-                "agent start kb-1-task-builder-ada --kind opencode --pane w7:p2 -- --session ses_sub",
+                "tab create --label KB-1 Brief KANBYTE --no-focus",
+                "agent start kb-1-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_own",
+                "tab create --label KB-1 Tasks TASK-BUILDER --no-focus",
+                "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p2 -- --session ses_sub",
             ]
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -765,15 +765,15 @@ fi
         std::fs::write(dir.join("no_root_pane"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 TASK-BUILDER demo run (seeded)", "ses_7b");
+        let tab = open_tab(&mut herdr, "KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)", "ses_7b");
 
         assert_eq!(tab.as_u64(), 1);
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-7 TASK-BUILDER demo run (seeded) --no-focus",
+                "tab create --label KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded) --no-focus",
                 "pane list",
-                "agent start kb-7-task-builder-demo-run-seede --kind opencode --pane w7:p1 -- --session ses_7b",
+                "agent start kb-7-tasks-task-executor-reviewe --kind opencode --pane w7:p1 -- --session ses_7b",
             ]
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -785,13 +785,13 @@ fi
         std::fs::write(dir.join("agent_start_fail"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
 
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-7 KanByte agent --no-focus",
-                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_7",
+                "tab create --label KB-7 Brief KANBYTE --no-focus",
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_7",
                 "pane run w7:p1 opencode --session ses_7",
             ],
             "the typed attach command is the fallback"
@@ -814,7 +814,7 @@ fi
         std::fs::write(dir.join("pane_run_fail"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
 
         assert_eq!(tab.as_u64(), 1, "the tab handle stands");
         assert_eq!(calls(&dir).len(), 3, "create + agent start + pane run, nothing more");
@@ -829,15 +829,15 @@ fi
         std::fs::write(dir.join("agent_start_conflict"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
+        open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
 
         let suffix = dedup_suffix("ses_7");
         assert_eq!(
             calls(&dir),
             vec![
-                "tab create --label KB-7 KanByte agent --no-focus".to_string(),
-                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_7".to_string(),
-                format!("agent start kb-7-kanbyte-agent{suffix} --kind opencode --pane w7:p1 -- --session ses_7"),
+                "tab create --label KB-7 Brief KANBYTE --no-focus".to_string(),
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_7".to_string(),
+                format!("agent start kb-7-brief-kanbyte{suffix} --kind opencode --pane w7:p1 -- --session ses_7"),
             ],
             "the collision retries once with the suffixed name; the retry's success ends the ladder"
         );
@@ -853,14 +853,14 @@ fi
         std::fs::write(dir.join("agent_start_not_ready"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 KanByte agent", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
 
         assert_eq!(tab.as_u64(), 1);
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-7 KanByte agent --no-focus",
-                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_7",
+                "tab create --label KB-7 Brief KANBYTE --no-focus",
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_7",
             ],
             "no pane run — the pane already runs the agent"
         );
@@ -871,8 +871,8 @@ fi
     fn close_closes_the_tab_and_deregisters_it() {
         let dir = shim_dir("close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let first = open_tab(&mut herdr, "KB-1 KanByte agent", "ses_own");
-        let second = open_tab(&mut herdr, "KB-1 SPEC-WRITER ada", "ses_spec");
+        let first = open_tab(&mut herdr, "KB-1 Brief KANBYTE", "ses_own");
+        let second = open_tab(&mut herdr, "KB-1 Spec SPEC-WRITER", "ses_spec");
         assert_eq!(second.as_u64(), 2);
 
         herdr.close_tab(first);
@@ -891,7 +891,7 @@ fi
     fn double_close_is_a_no_op() {
         let dir = shim_dir("double-close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let tab = open_tab(&mut herdr, "KB-1 TASK-BUILDER ada", "ses_builder");
+        let tab = open_tab(&mut herdr, "KB-1 Tasks TASK-BUILDER", "ses_builder");
 
         herdr.close_tab(tab);
         herdr.close_tab(tab); // archive_previous_stage closes the same tab twice
@@ -909,10 +909,10 @@ fi
     fn archive_session_closes_matching_labels_only() {
         let dir = shim_dir("archive");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        open_tab(&mut herdr, "KB-1 TASK-BUILDER ada", "ses_builder");
-        open_tab(&mut herdr, "KB-1 TASK-REVIEWER bo", "ses_reviewer");
+        open_tab(&mut herdr, "KB-1 Tasks TASK-BUILDER", "ses_builder");
+        open_tab(&mut herdr, "KB-1 Tasks TASK-REVIEWER", "ses_reviewer");
 
-        herdr.archive_session("KB-1 TASK-REVIEWER bo");
+        herdr.archive_session("KB-1 Tasks TASK-REVIEWER");
 
         let logged = calls(&dir);
         assert_eq!(
@@ -923,10 +923,10 @@ fi
         assert_eq!(
             logged,
             [
-                "tab create --label KB-1 TASK-BUILDER ada --no-focus",
-                "agent start kb-1-task-builder-ada --kind opencode --pane w7:p1 -- --session ses_builder",
-                "tab create --label KB-1 TASK-REVIEWER bo --no-focus",
-                "agent start kb-1-task-reviewer-bo --kind opencode --pane w7:p2 -- --session ses_reviewer",
+                "tab create --label KB-1 Tasks TASK-BUILDER --no-focus",
+                "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p1 -- --session ses_builder",
+                "tab create --label KB-1 Tasks TASK-REVIEWER --no-focus",
+                "agent start kb-1-tasks-task-reviewer --kind opencode --pane w7:p2 -- --session ses_reviewer",
                 "tab list",
                 "tab close w7:t2",
             ],
@@ -945,13 +945,13 @@ fi
         let shim = dir.join("herdr-shim").to_string_lossy().into_owned();
 
         let mut instance_a = RealHerdr::new(shim.clone());
-        open_tab(&mut instance_a, "KB-1 KanByte agent", "ses_own");
-        open_tab(&mut instance_a, "KB-1 TASK-BUILDER ada", "ses_builder");
+        open_tab(&mut instance_a, "KB-1 Brief KANBYTE", "ses_own");
+        open_tab(&mut instance_a, "KB-1 Tasks TASK-BUILDER", "ses_builder");
 
         // A fresh instance (instance B's registry is empty) archives one of
         // the sessions A opened.
         let mut instance_b = RealHerdr::new(shim);
-        instance_b.archive_session("KB-1 TASK-BUILDER ada");
+        instance_b.archive_session("KB-1 Tasks TASK-BUILDER");
 
         let logged = calls(&dir);
         assert_eq!(
@@ -965,7 +965,7 @@ fi
             "the label match closes, not the owner's tab"
         );
         let remaining = std::fs::read_to_string(dir.join("tabs")).unwrap();
-        assert!(remaining.contains("KB-1 KanByte agent"), "the owner's tab survives");
+        assert!(remaining.contains("KB-1 Brief KANBYTE"), "the owner's tab survives");
         assert!(!remaining.contains("TASK-BUILDER"), "the archived tab is gone");
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -978,10 +978,10 @@ fi
         // The workspace leg degrades too: list + create both fail, the
         // synthetic handle stands, and the tab opens in the default workspace.
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = open_tab(&mut herdr, "KB-1 KanByte agent", "ses_own");
+        let tab = open_tab(&mut herdr, "KB-1 Brief KANBYTE", "ses_own");
         assert_eq!(tab.as_u64(), 1, "a synthetic handle keeps the contract");
         herdr.close_tab(tab);
-        herdr.archive_session("KB-1 KanByte agent");
+        herdr.archive_session("KB-1 Brief KANBYTE");
         let _ = workspace;
     }
 
@@ -1018,15 +1018,15 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         let workspace = herdr.ensure_workspace("KB-7");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-7 KanByte agent", "ses_own");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-7 Brief KANBYTE", "ses_own");
 
         let logged = calls(&dir);
         assert_eq!(
             logged,
             [
                 "workspace list",
-                "tab create --workspace w9 --label KB-7 KanByte agent --no-focus",
-                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_own",
+                "tab create --workspace w9 --label KB-7 Brief KANBYTE --no-focus",
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_own",
             ],
             "the label match resolves the workspace; the tab lands inside it"
         );
@@ -1055,7 +1055,7 @@ fi
 
         let mut instance_b = RealHerdr::new(shim);
         let workspace = instance_b.ensure_workspace("KB-7");
-        instance_b.open_tab_in_workspace(workspace, "KB-7 TASK-BUILDER ada", "ses_builder");
+        instance_b.open_tab_in_workspace(workspace, "KB-7 Tasks TASK-BUILDER", "ses_builder");
 
         let logged = calls(&dir);
         assert_eq!(
@@ -1067,7 +1067,7 @@ fi
             "exactly one create — the second instance resolves by label"
         );
         assert!(
-            logged.contains(&"tab create --workspace w1 --label KB-7 TASK-BUILDER ada --no-focus".to_string()),
+            logged.contains(&"tab create --workspace w1 --label KB-7 Tasks TASK-BUILDER --no-focus".to_string()),
             "the fresh instance's tab lands in the workspace herdr already holds: {logged:?}"
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -1085,7 +1085,7 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
 
         assert_eq!(tab.as_u64(), 1, "the tab handle stands — the spawn did not fail");
         let logged = calls(&dir);
@@ -1099,7 +1099,7 @@ fi
             "the ladder's first rung: a failed list falls through to create: {logged:?}"
         );
         assert!(
-            logged.contains(&"tab create --label KB-1 KanByte agent --no-focus".to_string()),
+            logged.contains(&"tab create --label KB-1 Brief KANBYTE --no-focus".to_string()),
             "the fallback tab create carries NO --workspace: {logged:?}"
         );
         // The tab is registered like any other — closable.
@@ -1119,7 +1119,7 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 KanByte agent", "ses_own");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
         assert!(
             std::fs::read_to_string(dir.join("tabs"))
                 .unwrap()
@@ -1129,11 +1129,11 @@ fi
 
         // KanByte's lifecycle touches only its own tab: close + archive.
         herdr.close_tab(tab);
-        herdr.archive_session("KB-1 KanByte agent");
+        herdr.archive_session("KB-1 Brief KANBYTE");
 
         let remaining = std::fs::read_to_string(dir.join("tabs")).unwrap();
         assert!(remaining.contains("w1:t1|root"), "the root tab survives");
-        assert!(!remaining.contains("KB-1 KanByte agent"), "the session tab closed");
+        assert!(!remaining.contains("KB-1 Brief KANBYTE"), "the session tab closed");
         // The workspace stays open — only the chain-close leg closes it.
         assert!(
             !calls(&dir).iter().any(|call| call.starts_with("workspace close")),
@@ -1232,11 +1232,11 @@ fi
     #[test]
     fn sanitize_maps_session_names_onto_the_herdr_name_shape() {
         // Uppercase → lowercase.
-        assert_eq!(sanitize_agent_name("KB-1 KanByte agent"), "kb-1-kanbyte-agent");
+        assert_eq!(sanitize_agent_name("KB-1 Brief KANBYTE"), "kb-1-brief-kanbyte");
         // Spaces and punctuation → '-', runs collapsed.
         assert_eq!(
-            sanitize_agent_name("KB-7 TASK-BUILDER demo run (seeded)"),
-            "kb-7-task-builder-demo-run-seede",
+            sanitize_agent_name("KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)"),
+            "kb-7-tasks-task-executor-reviewe",
             "the 32-char cap cuts the mapped name"
         );
         // Leading/trailing separators dropped.
@@ -1257,8 +1257,8 @@ fi
 
         // Every output conforms to `[a-z][a-z0-9_-]{0,31}`.
         for name in [
-            "KB-1 KanByte agent",
-            "KB-7 TASK-BUILDER demo run (seeded)",
+            "KB-1 Brief KANBYTE",
+            "KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)",
             "7-foo",
             "",
             "!!!",
@@ -1292,12 +1292,12 @@ fi
         );
         assert_ne!(dedup_suffix("ses_7"), dedup_suffix("ses_8"));
 
-        let base = sanitize_agent_name("KB-7 TASK-BUILDER demo run (seeded)");
+        let base = sanitize_agent_name("KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)");
         let deduped = dedup_name(&base, "ses_7");
         assert_eq!(deduped.len(), AGENT_NAME_MAX, "the suffixed name fills the cap exactly");
         assert!(deduped.ends_with(&dedup_suffix("ses_7")));
         assert!(
-            deduped.starts_with("kb-7-task-builder"),
+            deduped.starts_with("kb-7-tasks-task"),
             "the base's identity survives the truncation: {deduped}"
         );
 

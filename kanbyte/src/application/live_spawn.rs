@@ -2,7 +2,8 @@
 //! trigger the agent-integration service layer was built for — pressing Go
 //! AFTER `start_execution` commits (ticket In-progress + `StageTriggered`)
 //! archives the previous stage's sub-agents (R4), creates the ticket's
-//! owning OpenCode session (title `<REF> KanByte agent`), accepts the ticket
+//! owning OpenCode session (`{REF} Brief KANBYTE` — add-session-naming),
+//! accepts the ticket
 //! (owning `AgentRun` + herdr tab, R1), spawns the stage's roster (R2/R3),
 //! and delivers the stage's latest versioned prompt (R5) to the owning
 //! session behind a connection header (L6) so the agent can work the ticket
@@ -38,10 +39,11 @@
 //!   generation-gated stages (Brief/Spec) have no Go trigger and are not
 //!   wired; `RosterKey::ExecuteTasks` (the Tasks ticket's second roster
 //!   context) has no app-side trigger yet — a recorded follow-up.
-//! - The owning session's short title and the roster's agent-chosen names
-//!   are deterministic (ticket title's first words, truncated; a small name
-//!   pool seeded by the reference's FNV-1a hash) — reproducibility over
-//!   charm for machine-derived names, stable across retries.
+//! - Session naming (add-session-naming): every session is named
+//!   `{ref} {ticket type} {session identifier}` — the lifetime owning session
+//!   `{root} Brief KANBYTE` (fixed at acceptance, no per-stage churn) and
+//!   roster sessions `{ticket ref} {ticket's stage} {role display name}`
+//!   (deterministic by construction; reproducibility over charm).
 //! - The connection header embeds the API base (`KANBYTE_API_BASE`), the
 //!   seed token (`KANBYTE_SEED_TOKEN`, env-only per N2) when set, and the
 //!   heartbeat guidance for the runs the spawn minted (owning run id +
@@ -57,8 +59,8 @@ use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::StagePromptStore;
 use crate::config::services::KanbyteAuth;
 use crate::domain::{
-    Actor, AgentRepository, AgentRun, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
-    StandardRoster, TicketChain,
+    Actor, AgentRepository, AgentRun, EventKind, Herdr, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
+    TicketChain, owning_session_name,
 };
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
@@ -66,15 +68,6 @@ use crate::infra::sqlite::agent_registry::SqliteAgentRepository;
 use crate::infra::sqlite::chain::ChainRepository;
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView};
 use crate::infra::sqlite::tickets::TicketRepository;
-
-/// The agent-chosen-name pool (L2): small and fixed; the reference's hash
-/// picks the roster's names so a retried spawn reuses the same names.
-const NAME_POOL: [&str; 8] = ["ada", "bo", "cod", "fin", "gap", "hop", "ivy", "jot"];
-
-/// The owning session's very short title (L2): the ticket title's first
-/// words, truncated — deterministic, no LLM call.
-const SHORT_TITLE_WORDS: usize = 3;
-const SHORT_TITLE_MAX_CHARS: usize = 24;
 
 /// The live-spawn service: the Go trigger's fail-soft entry point over the
 /// generic [`spawn_for_stage_with`](Self::spawn_for_stage_with) core. State
@@ -145,8 +138,10 @@ impl LiveSpawnService {
             .await?;
 
         // 3. R2/R3 — the stage roster, parented by the LIFETIME session and
-        //    landing in the stage ticket's workspace. The reference-seeded name
-        //    pool keeps names reproducible across retries (L4). The roster run
+        //    landing in the stage ticket's workspace. The session names are
+        //    deterministic by construction (`{ref} {ticket type} {role}` —
+        //    add-session-naming), so a retried spawn reuses the same names;
+        //    the L4 guard keeps a retried Go from re-spawning. The roster run
         //    ids join the header (the supervisor tracks them too). The
         //    high-thinking availability resolves per use (task 3.3).
         let roster_runs = self
@@ -366,8 +361,9 @@ impl LiveSpawnService {
     /// the owning run (role `None`) on the chain ROOT — the one that survives
     /// every stage transition — or, when the chain has none (pre-change chains,
     /// gate-off history), lazily ensure one through the same gated/fail-soft
-    /// path: create the owning OpenCode session (`{root} KanByte agent`) and
-    /// accept it on the root reference. Returns the lifetime run + its session.
+    /// path: create the owning OpenCode session (`{root} Brief KANBYTE` —
+    /// add-session-naming D3, fixed at acceptance) and accept it on the root
+    /// reference. Returns the lifetime run + its session.
     async fn resolve_or_ensure_lifetime<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -383,35 +379,31 @@ impl LiveSpawnService {
             return Ok((run, SessionId::new(session_id)));
         }
         // Lazily ensure — the brief-time spawn's shape, reached lazily for a
-        // chain created before the gate (or before this change).
-        let ticket = self
-            .tickets
+        // chain created before the gate (or before this change). The root must
+        // exist: a lazy ensure on a missing root is a 404, never a dangling
+        // owning run.
+        self.tickets
             .find_by_reference(&root)
             .await?
             .ok_or_else(|| laravel::abort_with(404, format!("chain root {root} does not exist")))?;
         let session = driver
-            .create_session(&format!("{root} KanByte agent"))
+            .create_session(&owning_session_name(&root))
             .await
             .map_err(|error| {
                 laravel::abort_with(502, format!("lifetime session creation failed for {root}: {error}"))
             })?;
         let run = self
             .integration
-            .accept_ticket(
-                driver,
-                herdr,
-                session.clone(),
-                &root,
-                &short_title_from(&ticket.title),
-                actor,
-            )
+            .accept_ticket(driver, herdr, session.clone(), &root, actor)
             .await?;
         Ok((run, session))
     }
 
     /// Spawn a stage's roster (R2/R3): one sub-agent per role of `roster_key`,
     /// parented by `owning_session`, each on its own herdr tab inside the
-    /// ticket's workspace. Returns the roster's runs in roster order.
+    /// ticket's workspace. The ticket's stage (read from the ticket itself) is
+    /// the type element of the session names (add-session-naming). Returns the
+    /// roster's runs in roster order.
     async fn spawn_stage_roster<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -421,8 +413,11 @@ impl LiveSpawnService {
         owning_session: &SessionId,
         actor: Actor,
     ) -> laravel::Result<Vec<AgentRunView>> {
-        let roles = StandardRoster::roles_for(roster_key);
-        let names = roster_names(ticket_ref, roles.len());
+        let ticket = self
+            .tickets
+            .find_by_reference(ticket_ref)
+            .await?
+            .ok_or_else(|| laravel::abort_with(404, format!("ticket {ticket_ref} does not exist")))?;
         let settings = SettingsService::new();
         self.integration
             .spawn_roster(
@@ -431,8 +426,8 @@ impl LiveSpawnService {
                 RosterSpawn {
                     ticket_reference: ticket_ref,
                     roster_key,
+                    stage: ticket.stage,
                     owning_session,
-                    names: &names,
                     high_available: settings.high_thinking().await?,
                 },
                 actor,
@@ -492,8 +487,9 @@ impl LiveSpawnService {
     /// The create-spec / create-tasks stage-trigger core (generic over the
     /// driver): resolve/ensure the lifetime agent, archive the predecessor's
     /// live sub-agents (R4 — the mechanism is unchanged, more stages feed it),
-    /// spawn this trigger's roster in the ticket's workspace, and deliver the
-    /// versioned stage prompt to the lifetime session.
+    /// spawn this trigger's roster in the ticket's workspace (the roster's
+    /// session names carry the ticket's own stage — add-session-naming), and
+    /// deliver the versioned stage prompt to the lifetime session.
     pub async fn spawn_roster_at_trigger_with<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -859,78 +855,9 @@ fn roster_key_for(stage: Stage) -> Option<RosterKey> {
     }
 }
 
-/// The owning session's very short title (L2): the ticket title's first
-/// words, truncated — deterministic, no LLM call.
-fn short_title_from(title: &str) -> String {
-    title
-        .split_whitespace()
-        .take(SHORT_TITLE_WORDS)
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(SHORT_TITLE_MAX_CHARS)
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
-/// The roster's agent-chosen names (L2): consecutive entries of the pool
-/// starting at the reference's FNV-1a hash — stable across processes
-/// (`DefaultHasher` is not: `RandomState`), so a retried spawn reuses the
-/// same names.
-fn roster_names(reference: &str, count: usize) -> Vec<&'static str> {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in reference.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    (0..count)
-        .map(|index| NAME_POOL[((hash + index as u64) % NAME_POOL.len() as u64) as usize])
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_short_title_is_the_first_words_truncated() {
-        assert_eq!(
-            short_title_from("refresh token auth refactor"),
-            "refresh token auth",
-            "the first words, truncated"
-        );
-        assert_eq!(
-            short_title_from("  spaced   title  "),
-            "spaced title",
-            "whitespace collapses"
-        );
-        assert_eq!(
-            short_title_from("supercalifragilistic expialidocious antidisestablishmentarianism"),
-            "supercalifragilistic exp",
-            "the char cap cuts mid-word without a trailing space"
-        );
-        assert_eq!(short_title_from("a"), "a");
-    }
-
-    #[test]
-    fn roster_names_come_from_the_pool_seeded_by_the_reference() {
-        let names = roster_names("KB-3", 2);
-        assert_eq!(names.len(), 2);
-        for name in &names {
-            assert!(NAME_POOL.contains(name), "{name} is not a pool name");
-        }
-        assert_eq!(
-            names,
-            roster_names("KB-3", 2),
-            "the same reference always picks the same names"
-        );
-        assert_ne!(
-            names,
-            roster_names("KB-4", 2),
-            "a different reference seeds a different pick"
-        );
-    }
 
     #[test]
     fn the_stage_map_covers_only_the_go_triggerable_stages() {

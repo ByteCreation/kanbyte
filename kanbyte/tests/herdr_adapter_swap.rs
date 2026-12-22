@@ -121,9 +121,9 @@ fn run_stage_session_lifecycle(herdr: &mut dyn Herdr, ticket_ref: &str, sessions
 #[test]
 fn stub_and_recording_adapters_are_interchangeable() {
     let sessions = [
-        ("KB-1 KanByte agent", "ses_1"),
-        ("KB-1 TASK-EXECUTOR ada", "ses_2"),
-        ("KB-1 TASK-EXECUTOR-REVIEWER bo", "ses_3"),
+        ("KB-1 Brief KANBYTE", "ses_1"),
+        ("KB-1 Tasks TASK-EXECUTOR", "ses_2"),
+        ("KB-1 Tasks TASK-EXECUTOR-REVIEWER", "ses_3"),
     ];
 
     let mut stub = NoopHerdr;
@@ -155,9 +155,9 @@ fn stub_and_recording_adapters_are_interchangeable() {
     assert_eq!(
         recorder.archived,
         [
-            "KB-1 KanByte agent",
-            "KB-1 TASK-EXECUTOR ada",
-            "KB-1 TASK-EXECUTOR-REVIEWER bo"
+            "KB-1 Brief KANBYTE",
+            "KB-1 Tasks TASK-EXECUTOR",
+            "KB-1 Tasks TASK-EXECUTOR-REVIEWER"
         ]
     );
     assert_eq!(recorder.closed.len(), sessions.len());
@@ -166,7 +166,7 @@ fn stub_and_recording_adapters_are_interchangeable() {
 #[test]
 fn adapters_swap_behind_the_same_trait_object() {
     fn lifecycle_with(herdr: &mut dyn Herdr) -> usize {
-        run_stage_session_lifecycle(herdr, "KB-1", &[("KB-1 KanByte agent", "ses_1")]).len()
+        run_stage_session_lifecycle(herdr, "KB-1", &[("KB-1 Brief KANBYTE", "ses_1")]).len()
     }
 
     let mut stub = NoopHerdr;
@@ -176,6 +176,6 @@ fn adapters_swap_behind_the_same_trait_object() {
     assert_eq!(lifecycle_with(&mut recorder), 1);
     assert_eq!(
         recorder.opened,
-        [("KB-1 KanByte agent".to_string(), "ses_1".to_string())]
+        [("KB-1 Brief KANBYTE".to_string(), "ses_1".to_string())]
     );
 }

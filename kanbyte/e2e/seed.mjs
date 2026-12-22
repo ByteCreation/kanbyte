@@ -147,7 +147,7 @@ try {
             .prepare(
                 'INSERT INTO agent_runs (ticket_reference, role, session_name, status, thinking, signoff_iterations, heartbeat_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             )
-            .run(args.ticket, args.role, `${args.ticket} seeded run`, args.runStatus, 'default', 0, 0, now, now);
+            .run(args.ticket, args.role, `${args.ticket} Brief KANBYTE`, args.runStatus, 'default', 0, 0, now, now);
         console.log(JSON.stringify({ runId: Number(result.lastInsertRowid) }));
     } else {
         console.error(`seed.mjs: unknown command ${args.command} (expected todos|run)`);
