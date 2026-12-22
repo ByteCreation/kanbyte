@@ -130,12 +130,16 @@ test('artifact rows render with assigned-agent icons; record-only rows greyed (r
     await expect(row.getByText('Executor One', { exact: true })).toBeVisible();
     await expect(row.getByText('EO', { exact: true })).toBeVisible();
 
-    // Record-only + future rows render GREYED (R3) and carry NO triggers
-    // (row 25 — the todo popup lives only on in-progress/paused rows).
+    // Record-only + future rows render GREYED (R3) and carry NO action
+    // triggers (row 25 — the todo popup lives only on in-progress/paused
+    // rows). The only button on a display-only row is the expand chevron —
+    // pure client-side detail rendering, not an action control
+    // (fix-board-control-gaps).
     await expect(card.getByTestId(`todo-row-${todoIds[1]}`)).toHaveClass(/text-zinc-400/);
     await expect(card.getByTestId(`todo-row-${todoIds[2]}`)).toHaveClass(/text-zinc-400/);
-    await expect(card.getByTestId(`todo-row-${todoIds[1]}`).locator('button')).toHaveCount(0);
-    await expect(card.getByTestId(`todo-row-${todoIds[2]}`).locator('button')).toHaveCount(0);
+    for (const todoId of todoIds.slice(1)) {
+        await expect(card.getByTestId(`todo-row-${todoId}`).locator('button')).toHaveCount(1);
+    }
 });
 
 test('the New Brief dialog creates the opening Brief (row 13)', async ({ page, request }) => {

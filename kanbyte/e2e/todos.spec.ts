@@ -1,6 +1,8 @@
-// Todo-popup click-throughs (Phase G4; checklist rows 22–25): pause, resume,
-// send-message, the record-only display-only rule, and the dependency-blocked
-// resume refusal (row 23's guard + row 28's 422 toast surfacing).
+// Todo-popup click-throughs (Phase G4; checklist rows 22–25, 28, 30): pause,
+// resume, send-message, the description edit (fix-board-control-gaps), the
+// record-only display-only rule, the dependency-blocked resume refusal
+// (row 23's guard + row 28's 422 toast surfacing), and the artifact-row
+// chevron's client-only expand/collapse (no network).
 //
 // Seeding constraint: todos are agent-minted — there is NO API create-todo
 // path — so the fixture todos are seeded through e2e/seed.mjs (direct SQLite
@@ -78,6 +80,81 @@ test('the todo popup sends a message to the executing agent (row 24)', async ({ 
     expect(injected?.actor).toBe('human-UI');
 });
 
+test("the todo popup edits an in-progress todo's description (row 30)", async ({ page, request }) => {
+    // skipGo: the popup needs no execution start (a pending Tasks card
+    // renders identical todo rows) — and no live-spawn attempt.
+    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('todo description'), undefined, true);
+    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const todoId = todoIds[0];
+    const description = 'blocked on the migration order — needs a re-run';
+
+    await page.goto('/');
+    const card = page.getByTestId(`card-${tasksReference}`);
+    const row = card.getByTestId(`todo-row-${todoId}`);
+    await expect(row).toBeVisible();
+
+    // The popup's third option opens the description textarea...
+    await row.getByRole('button', { name: `Edit todo ${todoId}`, exact: true }).click();
+    await row.getByRole('button', { name: 'Edit description…', exact: true }).click();
+    await row.getByPlaceholder("Type the todo's description — a blocker note or refinement…").fill(description);
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+
+    // ...the reload shows the new text (the server is the truth)...
+    await expect(row).toContainText(description);
+    // ...the row stays in-progress (an edit is not a status move)...
+    expect(await todoStatus(request, todoId)).toBe('in-progress');
+    // ...and the edit is logged as todo_description_updated on the owning
+    // ticket through the EXISTING endpoint (no new endpoint/scope/event).
+    const body = await apiGet<{ history: { events: { kind: string; actor: string }[] } }>(
+        request,
+        `/api/tickets/${tasksReference}/history`,
+    );
+    const updated = body.history.events.find((event) => event.kind === 'todo_description_updated');
+    expect(updated, 'the description edit logged no todo_description_updated event').toBeDefined();
+    expect(updated?.actor).toBe('human-UI');
+});
+
+test('artifact rows expand to full todo details without any network call (row 9 anatomy)', async ({
+    page,
+    request,
+}) => {
+    // skipGo: the chevron is pure client-side rendering — no execution
+    // start needed (and no live-spawn attempt).
+    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('chevron'), undefined, true);
+    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const todoId = todoIds[0];
+    const description =
+        'a deliberately long description that the collapsed row truncates — the expanded panel shows it in full, untruncated';
+
+    // Give the todo a full description through the real endpoint (the seeded
+    // row carries none), then load the board carrying it.
+    await apiPatch(request, `/api/todos/${todoId}`, { description });
+
+    await page.goto('/');
+    const card = page.getByTestId(`card-${tasksReference}`);
+    const row = card.getByTestId(`todo-row-${todoId}`);
+    await expect(row).toBeVisible();
+
+    // Expansion is pure client-side rendering of the card payload: track
+    // every request the page makes around it.
+    const requests: string[] = [];
+    page.on('request', (req) => requests.push(`${req.method()} ${req.url()}`));
+
+    await row.getByRole('button', { name: `Expand todo ${todoId}`, exact: true }).click();
+    const detail = row.getByTestId(`todo-detail-${todoId}`);
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText(todoId); // full id
+    await expect(detail).toContainText('in-progress'); // status
+    await expect(detail).toContainText('Executor One'); // assigned agent
+    await expect(detail).toContainText(description); // untruncated description
+
+    // Pressing the chevron again collapses the row.
+    await row.getByRole('button', { name: `Collapse todo ${todoId}`, exact: true }).click();
+    await expect(detail).toHaveCount(0);
+
+    expect(requests, 'expanding/collapsing made a network call').toEqual([]);
+});
+
 test('resuming a dependency-blocked todo is refused and the refusal toasts (rows 23, 28)', async ({
     page,
     request,
@@ -118,8 +195,11 @@ test('record-only and future rows carry no triggers; complete rows stay display-
         const row = card.getByTestId(`todo-row-${todoId}`);
         await expect(row).toBeVisible();
         // No edit/resume trigger on display-only rows (the popup lives only
-        // on in-progress/paused rows of actionable cards).
-        await expect(row.locator('button')).toHaveCount(0);
+        // on in-progress/paused rows of actionable cards). The row's only
+        // button is the expand chevron — pure client-side detail rendering,
+        // not an action control (fix-board-control-gaps).
+        await expect(row.locator('button')).toHaveCount(1);
+        await expect(row.getByRole('button', { name: `Expand todo ${todoId}`, exact: true })).toBeVisible();
     }
     // Record-only + future render greyed (R3); complete renders its check icon.
     await expect(card.getByTestId(`todo-row-${todoIds[0]}`)).toHaveClass(/text-zinc-400/);
@@ -141,7 +221,10 @@ test('a status transition through the API is visible on the board (agent-path fi
     await page.goto('/');
     const row = page.getByTestId(`card-${tasksReference}`).getByTestId(`todo-row-${todoId}`);
     await expect(row).toBeVisible();
-    await expect(row.locator('button')).toHaveCount(0); // future: display-only
+    // future: display-only — no edit trigger; the only button is the
+    // client-only expand chevron (fix-board-control-gaps).
+    await expect(row.locator('button')).toHaveCount(1);
+    await expect(row.getByRole('button', { name: `Expand todo ${todoId}`, exact: true })).toBeVisible();
 
     await apiPatch(request, `/api/todos/${todoId}/status`, { status: 'in-progress' });
     await page.reload();

@@ -17,14 +17,15 @@ import { WarningIcon } from './icons';
 //   - reference/dependencies element (KB-{n} + the dependency edges gating
 //     the ticket's todos; the schema carries dependencies at the todo level),
 //   - truncated stage summary (the agent-generated ticket description),
-//   - Review link under the summary (board-ui R4 — the review-prompt channel
-//     to the owning KanByte agent; on EVERY card, see the Done-card note),
-//   - artifact rows with assigned-agent icons + the todo popup (board-ui R6),
+//   - artifact rows with assigned-agent icons, the wireframe's expand
+//     chevron (client-only todo-detail expansion), and the todo popup
+//     (board-ui R6),
 //   - assigned avatar (gap G4 fallback — see AgentAvatar),
 //   - History dropdown,
-//   - stage controls (board-ui R3/R5) and the red X delete with confirmation
-//     sharing the footer control slot — one row: the stage controls grouped
-//     together, then the X.
+//   - stage controls (board-ui R3/R5), the Review button (board-ui R4 —
+//     the review-prompt channel to the owning KanByte agent), and the red X
+//     delete with confirmation sharing the footer control slot — one row:
+//     the stage controls grouped together, then Review, then the X.
 //
 // Control display state (decision: the UI never pre-gates beyond what the
 // payload already shows — stage/status ARE the payload):
@@ -39,13 +40,12 @@ import { WarningIcon } from './icons';
 //   - Red X: every non-terminal card; Done cards render NO controls.
 //
 // Done card (board-ui R7): NO controls at all — the footer control slot is
-// not rendered, no todo popup triggers — the database id is shown instead.
-// The REVIEW LINK stays (documented reading: R4 says "every card" and R7's
-// text scopes to FOOTER controls; the Review link sits under the summary,
-// not in the footer). Its
-// endpoint refuses Done tickets (409), so a submission there surfaces the
-// API's refusal through the toast channel — the API stays the source of
-// truth. The read-only anatomy + History dropdown stay (Done tickets remain
+// not rendered, no todo popup triggers, NO Review control anywhere (the
+// Review button IS a footer control, so R7's prohibition covers it; the
+// superseded "Review link stays on Done" reading is retired — the endpoint's
+// 409 refusal on Done remains the API's defense, not a UI affordance). The
+// database id is shown instead. The read-only anatomy (artifact rows with
+// their client-only chevrons) + History dropdown stay (Done tickets remain
 // fully queryable).
 //
 // Every control calls its parity endpoint (decision 9); errors surface via
@@ -123,26 +123,11 @@ export function TicketCard({ ticket, todoItems, dependencyEdges, stalled }: Prop
                 </p>
             )}
 
-            {/* Review link (board-ui R4) — the review-prompt channel to the
-                owning KanByte agent, under the summary, on EVERY card
-                (documented Done-card reading: R7 scopes to footer controls).
-                Done submissions are refused by the API (409) — surfaced via
-                the toast channel. */}
-            <div data-slot="review-link">
-                <PromptDialog
-                    label="Review"
-                    triggerClassName="inline-flex items-center rounded text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
-                    heading="Review prompt — to the owning KanByte agent"
-                    placeholder="What should the owning agent review or edit on this ticket?"
-                    endpoint={api('/review-prompt')}
-                    bodyKey="message"
-                    submitLabel="Send review prompt"
-                />
-            </div>
-
             {/* Artifact rows (board-ui R2; artifacts-and-todos R3/R4) — the
-                todo popup triggers live on the in-progress/paused rows
-                (board-ui R6); Done cards render display-only rows. */}
+                todo popup lives on the in-progress rows (board-ui R6), the
+                paused row's pause icon is the one-press resume control;
+                every row carries the wireframe's expand chevron (client-only
+                todo-detail expansion); Done cards render display-only rows. */}
             {todoItems.length > 0 && (
                 <ul className="space-y-1.5 rounded border border-zinc-100 p-2 dark:border-zinc-800">
                     {todoItems.map((item, index) => (
@@ -168,8 +153,9 @@ export function TicketCard({ ticket, todoItems, dependencyEdges, stalled }: Prop
                 </p>
             ) : (
                 /* Footer control slot: the stage controls (board-ui R3/R5)
-                   grouped together, then the red X delete with its confirmation
-                   popup (board-ui R3). Dismissing the popup makes no call and
+                   grouped together, then the Review button (board-ui R4),
+                   then the red X delete with its confirmation popup
+                   (board-ui R3). Dismissing the popup makes no call and
                    emits no event. */
                 <div
                     data-slot="card-footer-controls"
@@ -228,6 +214,20 @@ export function TicketCard({ ticket, todoItems, dependencyEdges, stalled }: Prop
                             />
                         </>
                     )}
+                    {/* Review (board-ui R4): the review-prompt channel to the
+                        owning KanByte agent — a footer-row button on every
+                        card that renders a footer (all non-Done cards; the
+                        link-under-summary placement is superseded). Done
+                        cards render no Review control (R7); the endpoint's
+                        409 refusal on Done stays as API defense. */}
+                    <PromptDialog
+                        label="Review"
+                        heading="Review prompt — to the owning KanByte agent"
+                        placeholder="What should the owning agent review or edit on this ticket?"
+                        endpoint={api('/review-prompt')}
+                        bodyKey="message"
+                        submitLabel="Send review prompt"
+                    />
                     <DeleteControl reference={ticket.reference} />
                 </div>
             )}

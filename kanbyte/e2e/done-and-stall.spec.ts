@@ -1,7 +1,9 @@
 // Terminal-state + derived-display click-throughs (Phase G4; checklist rows
-// 11, 26, 27): the Done card (NO controls, database id shown, Review link
-// stays with its 409 refusal toasted) and the stall badge (seeded stalled run
-// ⇒ amber pill; heartbeat recovery clears it on the next board load).
+// 11, 26, 27): the Done card (NO controls — no Review control anywhere,
+// database id shown; fix-board-control-gaps retired the 409-refusal-toast
+// leg — the endpoint's refusal stays API-side defense) and the stall badge
+// (seeded stalled run ⇒ amber pill; heartbeat recovery clears it on the next
+// board load).
 // Against the app AS SERVED, no mocked backend; the Done fixture drives the
 // real chain to its terminal state (the todos it needs are agent-minted —
 // seeded through e2e/seed.mjs, fixture tooling not mocks).
@@ -10,7 +12,7 @@ import { expect, test } from '@playwright/test';
 import { apiGet, apiPost, type EventRow, type TicketResource } from './helpers/api';
 import { driveToDone, seedStalledRun, uniqueTitle } from './helpers/fixtures';
 
-test('the Done card shows the database id and NO controls; its Review refusal toasts (rows 11, 26, 28)', async ({
+test('the Done card shows the database id and NO controls; it renders no Review control (rows 11, 26, 28)', async ({
     page,
     request,
 }) => {
@@ -25,26 +27,20 @@ test('the Done card shows the database id and NO controls; its Review refusal to
     await expect(card).toContainText('Database id:');
     await expect(card).toContainText(`#${done.db_id}`);
 
-    // NO controls: no header stage actions, no red X, no todo triggers — the
-    // only buttons left are the two read/query affordances that stay on Done
-    // cards (R4's "every card" Review link + History; Done stays queryable).
+    // NO controls: no header stage actions, no red X, no todo triggers, and
+    // NO Review control — the Review button IS a footer control, so R7's
+    // prohibition covers it (fix-board-control-gaps supersedes the "Review
+    // link stays on Done" reading; the endpoint's 409 refusal stays
+    // API-side defense — no UI leg to toast). The only button left is the
+    // read/query affordance that stays on Done cards (History; Done stays
+    // queryable) — the Done card carries no todo rows of its own.
     await expect(card.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
     await expect(card.locator('[data-slot="card-header-controls"]')).toHaveCount(0);
     await expect(card.locator('[data-slot="card-footer-controls"]')).toHaveCount(0);
-    await expect(card.getByRole('button')).toHaveCount(2); // Review + History
-    await expect(card.getByRole('button', { name: 'Review', exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: /Edit todo|Resume todo/ })).toHaveCount(0);
+    await expect(card.getByRole('button')).toHaveCount(1); // History only
     await expect(card.getByRole('button', { name: 'History', exact: true })).toBeVisible();
-
-    // The Review link stays on Done cards, but the endpoint refuses the
-    // submission (409) — the refusal surfaces verbatim through the toast
-    // channel and the dialog stays open (the API is the source of truth).
-    await card.getByRole('button', { name: 'Review', exact: true }).click();
-    await card.getByPlaceholder('What should the owning agent review or edit on this ticket?').fill('looks complete');
-    await card.getByRole('button', { name: 'Send review prompt', exact: true }).click();
-    const toasts = page.getByTestId('action-toasts');
-    await expect(toasts).toBeVisible();
-    await expect(toasts).toContainText(`ticket ${done.reference} is Done — Done is terminal`);
-    await expect(card.getByPlaceholder('What should the owning agent review or edit on this ticket?')).toBeVisible();
 });
 
 test('the stall badge rides a seeded stalled run and a heartbeat clears it (row 27)', async ({ page, request }) => {

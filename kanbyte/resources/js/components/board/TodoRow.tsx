@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { performAction } from '../../lib/boardActions';
 import type { TodoResource, TodoStatus } from '../../types/board';
 import { AgentAvatar } from './AgentAvatar';
-import { CheckIcon, PencilIcon, PauseIcon } from './icons';
+import { CheckIcon, PencilIcon, PauseIcon, TriangleIcon } from './icons';
 
 // The card's artifact rows (board-ui R2; artifacts-and-todos R3/R4): one row
 // per todo of the ticket's artifact — its status icon and its assigned-agent
@@ -14,17 +14,26 @@ import { CheckIcon, PencilIcon, PauseIcon } from './icons';
 // Phase F-2 — the todo popup (board-ui R6; task 6.4):
 //
 //   - an IN-PROGRESS todo's edit control (the pencil icon) opens a popup
-//     offering PAUSE or SEND-MESSAGE; pause posts to the todo's pause
-//     endpoint and the row icon swaps to the pause icon (the server's status
-//     is the source of truth — the swap comes from the reload, not a local
-//     toggle); send-message posts the typed prompt to the message endpoint
-//     (delivered to the executing agent, logged as an event);
+//     offering PAUSE, SEND-MESSAGE, or EDIT-DESCRIPTION; pause posts to the
+//     todo's pause endpoint and the row icon swaps to the pause icon (the
+//     server's status is the source of truth — the swap comes from the
+//     reload, not a local toggle); send-message posts the typed prompt to
+//     the message endpoint (delivered to the executing agent, logged as an
+//     event); edit-description saves the typed text through the EXISTING
+//     PATCH /api/todos/{todo_id} (logs the existing todo_description_updated
+//     event; the artifact versions stay untouched);
 //   - a PAUSED todo's pause icon IS the resume control — pressing it again
 //     resumes (the spec's "pressing it again SHALL resume");
 //   - record-only / future / complete rows stay display-only (record-only
 //     rows are NOT actioned — R3);
 //   - on Done cards (`canAction` false) every row is display-only: the API
 //     refuses todo actions on Done tickets (409), so no trigger renders.
+//
+// The artifact-row chevron (fix-board-control-gaps): EVERY row renders the
+// wireframe's expand triangle (overall.drawio) — pure client-side rendering
+// of the row's own payload data (full id, status, assigned agent,
+// untruncated description; no endpoint, no event; client-local state per
+// row).
 //
 // Errors surface through the shared toast channel (lib/boardActions).
 
@@ -83,15 +92,19 @@ export function TodoRow({ item, index, canAction }: Props) {
     const greyed = item.status === 'record-only' || item.status === 'future';
     const [popupOpen, setPopupOpen] = useState(false);
     const [messageMode, setMessageMode] = useState(false);
+    const [editMode, setEditMode] = useState(false);
     const [message, setMessage] = useState('');
+    const [description, setDescription] = useState('');
+    const [expanded, setExpanded] = useState(false);
     const [pending, setPending] = useState(false);
     const container = useRef<HTMLDivElement>(null);
 
     // Close the popup on outside click or Escape (the HistoryDropdown
-    // pattern); reset the message mode so reopening starts at the choices.
+    // pattern); reset the popup modes so reopening starts at the choices.
     useEffect(() => {
         if (!popupOpen) {
             setMessageMode(false);
+            setEditMode(false);
             return;
         }
         const onPointerDown = (event: MouseEvent) => {
@@ -112,19 +125,20 @@ export function TodoRow({ item, index, canAction }: Props) {
         };
     }, [popupOpen]);
 
-    const run = async (url: string, body?: Record<string, string>) => {
+    const run = async (url: string, body?: Record<string, string>, method: 'POST' | 'PATCH' = 'POST') => {
         if (pending) {
             return;
         }
         setPending(true);
         const ok = await performAction(url, {
-            method: 'POST',
+            method,
             body: body === undefined ? undefined : JSON.stringify(body),
         });
         setPending(false);
         if (ok) {
             setPopupOpen(false);
             setMessage('');
+            setDescription('');
             router.reload();
         }
     };
@@ -132,17 +146,32 @@ export function TodoRow({ item, index, canAction }: Props) {
     return (
         <li
             data-testid={`todo-row-${item.id}`}
-            className={`flex items-center gap-2 ${greyed ? 'text-zinc-400 dark:text-zinc-500' : ''}`}
+            className={`flex flex-wrap items-center gap-2 ${greyed ? 'text-zinc-400 dark:text-zinc-500' : ''}`}
         >
+            {/* The wireframe's expand chevron (overall.drawio): pure
+                client-side rendering of this row's own payload data — no
+                endpoint, no event; client-local state per row. Renders on
+                EVERY row (display-only rows included: it is not an action
+                control). */}
+            <button
+                type="button"
+                onClick={() => setExpanded((value) => !value)}
+                aria-expanded={expanded}
+                aria-label={`${expanded ? 'Collapse' : 'Expand'} todo ${item.id}`}
+                title={expanded ? `Collapse ${item.id}` : `Expand ${item.id} — full todo details`}
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+                <TriangleIcon className={`h-2 w-2 transition-transform ${expanded ? '' : '-rotate-90'}`} />
+            </button>
             <div className="relative shrink-0" ref={container}>
                 {item.status === 'in-progress' && canAction ? (
-                    // The edit control: opens the pause/message popup.
+                    // The edit control: opens the pause/message/description popup.
                     <button
                         type="button"
                         onClick={() => setPopupOpen((value) => !value)}
                         aria-expanded={popupOpen}
                         aria-label={`Edit todo ${item.id}`}
-                        title={`Edit ${item.id} — pause or send a message`}
+                        title={`Edit ${item.id} — pause, message, or edit the description`}
                         className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-500"
                     >
                         <PencilIcon className="h-3 w-3" />
@@ -199,6 +228,39 @@ export function TodoRow({ item, index, canAction }: Props) {
                                     </button>
                                 </div>
                             </>
+                        ) : editMode ? (
+                            <>
+                                <p className="text-[11px] font-medium text-zinc-700 dark:text-zinc-200">
+                                    Edit the description of <span className="font-mono">{item.id}</span>
+                                </p>
+                                <textarea
+                                    value={description}
+                                    onChange={(event) => setDescription(event.target.value)}
+                                    placeholder="Type the todo's description — a blocker note or refinement…"
+                                    required
+                                    rows={3}
+                                    className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+                                />
+                                <div className="flex justify-end gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditMode(false)}
+                                        className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                                    >
+                                        Back
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            run(`/api/todos/${encodeURIComponent(item.id)}`, { description }, 'PATCH')
+                                        }
+                                        disabled={pending || description.trim() === ''}
+                                        className="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                                    >
+                                        {pending ? 'Saving…' : 'Save'}
+                                    </button>
+                                </div>
+                            </>
                         ) : (
                             <div className="flex flex-col gap-1.5">
                                 <button
@@ -215,6 +277,16 @@ export function TodoRow({ item, index, canAction }: Props) {
                                     className="rounded border border-zinc-300 px-2 py-1 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                                 >
                                     Send message…
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setDescription(item.description ?? '');
+                                        setEditMode(true);
+                                    }}
+                                    className="rounded border border-zinc-300 px-2 py-1 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                >
+                                    Edit description…
                                 </button>
                             </div>
                         )}
@@ -250,6 +322,33 @@ export function TodoRow({ item, index, canAction }: Props) {
                     </span>
                 )}
             </span>
+
+            {/* The expanded detail (fix-board-control-gaps): the todo's FULL
+                details — id, status, assigned agent, untruncated description —
+                all from data the card payload already carries (the collapsed
+                row's truncation is display-only). No endpoint, no event. */}
+            {expanded && (
+                <div
+                    data-testid={`todo-detail-${item.id}`}
+                    className="w-full rounded border border-zinc-100 bg-zinc-50 p-2 text-[11px] dark:border-zinc-800 dark:bg-zinc-800/50"
+                >
+                    <p>
+                        <span className="text-zinc-400 dark:text-zinc-500">id: </span>
+                        <span className="font-mono">{item.id}</span>
+                    </p>
+                    <p>
+                        <span className="text-zinc-400 dark:text-zinc-500">status: </span>
+                        {item.status}
+                    </p>
+                    <p>
+                        <span className="text-zinc-400 dark:text-zinc-500">assigned agent: </span>
+                        {item.assigned_agent ?? 'unassigned'}
+                    </p>
+                    {item.description !== null && (
+                        <p className="mt-1 break-words leading-relaxed">{item.description}</p>
+                    )}
+                </div>
+            )}
         </li>
     );
 }

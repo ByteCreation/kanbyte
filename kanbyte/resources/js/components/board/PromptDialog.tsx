@@ -27,11 +27,9 @@ interface Props {
     /** The endpoint's text field name ("message" | "learnings"). */
     bodyKey: string;
     submitLabel: string;
-    /** Trigger styling override (the Review link reads as a link). */
-    triggerClassName?: string;
 }
 
-export function PromptDialog({ label, heading, placeholder, endpoint, bodyKey, submitLabel, triggerClassName }: Props) {
+export function PromptDialog({ label, heading, placeholder, endpoint, bodyKey, submitLabel }: Props) {
     const [open, setOpen] = useState(false);
     const [text, setText] = useState('');
     const [submitting, setSubmitting] = useState(false);
@@ -86,10 +84,7 @@ export function PromptDialog({ label, heading, placeholder, endpoint, bodyKey, s
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
-                className={
-                    triggerClassName ??
-                    'inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800'
-                }
+                className="inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
                 {label}
             </button>

@@ -1,6 +1,7 @@
 // Stage-control click-throughs (Phase G4; checklist rows 14–21, 28): Green
 // Light, Create Spec, Create Tasks, Go, Update, Brief action, red X delete
-// with confirmation, the Review link, and the one toast error channel.
+// with confirmation, the Review button (footer row — fix-board-control-gaps),
+// and the one toast error channel.
 // Against the app AS SERVED, no mocked backend.
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
@@ -150,11 +151,11 @@ test('the Brief action restarts the chain from learnings (row 19)', async ({ pag
     expect(kinds).toContain('stage_triggered');
 });
 
-test('the Review link prompts the owning KanByte agent (row 21)', async ({ page, request }) => {
-    const title = uniqueTitle('review link');
+test('the Review button on the footer row prompts the owning KanByte agent (row 21)', async ({ page, request }) => {
+    const title = uniqueTitle('review button');
     const created = await apiPost<{ ticket: TicketResource }>(request, '/api/tickets', {
         title,
-        description: 'the review-link fixture',
+        description: 'the review-button fixture',
     });
     const reference = created.ticket.reference;
 
@@ -162,16 +163,18 @@ test('the Review link prompts the owning KanByte agent (row 21)', async ({ page,
     const card = page.getByTestId(`card-${reference}`);
     await expect(card).toBeVisible();
 
-    // The Review link sits under the summary (the review-link slot).
-    const reviewSlot = card.locator('[data-slot="review-link"]');
-    await expect(reviewSlot).toBeVisible();
-    await reviewSlot.getByRole('button', { name: 'Review', exact: true }).click();
-    await reviewSlot
+    // The Review button sits on the footer control row (the same row as the
+    // stage controls + the red X — fix-board-control-gaps superseded the
+    // link-under-summary placement).
+    const footer = card.locator('[data-slot="card-footer-controls"]');
+    await expect(footer).toBeVisible();
+    await footer.getByRole('button', { name: 'Review', exact: true }).click();
+    await footer
         .getByPlaceholder('What should the owning agent review or edit on this ticket?')
         .fill('please review the acceptance criteria');
     await clickControl(
         page,
-        reviewSlot.getByRole('button', { name: 'Send review prompt', exact: true }),
+        footer.getByRole('button', { name: 'Send review prompt', exact: true }),
         /\/review-prompt$/,
     );
 

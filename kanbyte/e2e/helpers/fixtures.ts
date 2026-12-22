@@ -93,11 +93,16 @@ export async function findTicketByTitle(request: APIRequestContext, title: strin
     return matches[matches.length - 1];
 }
 
-/** Drives a fresh chain Brief → Spec → Tasks, Tasks started (Go). Returns refs. */
+/** Drives a fresh chain Brief → Spec → Tasks, Tasks started (Go). Returns
+ *  refs. `skipGo` leaves the Tasks ticket PENDING — the todo-popup fixtures
+ *  need no execution start (pending Tasks cards render identical todo rows),
+ *  and skipping the leg avoids a live-spawn attempt (fix-board-control-gaps
+ *  e2e note). Existing callers keep the started default. */
 export async function driveToStartedTasks(
     request: APIRequestContext,
     title: string,
     token?: string,
+    skipGo = false,
 ): Promise<{ briefReference: string; specReference: string; tasksReference: string }> {
     const brief = await apiPost<{ ticket: TicketResource }>(
         request,
@@ -121,7 +126,9 @@ export async function driveToStartedTasks(
         token,
     );
     const tasksReference = tasks.ticket.reference;
-    await apiPost(request, `/api/tickets/${tasksReference}/go`, undefined, token);
+    if (!skipGo) {
+        await apiPost(request, `/api/tickets/${tasksReference}/go`, undefined, token);
+    }
     return { briefReference, specReference, tasksReference };
 }
 
