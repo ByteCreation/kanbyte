@@ -3,7 +3,7 @@
 ## 1. Domain layer (trait-first — decision 13)
 
 - [ ] 1.1 `src/domain/agent.rs`: `Roster::session_name` → `{reference} {ticket type} {role display name}` (signature: ticket type in, agent_name out) + trait tests for the format across all 11 roles; `owning_session_name` → `{reference} {ticket type} KANBYTE` + tests (root type fixed; no per-stage churn)
-- [ ] 1.2 Uniqueness test: within a ticket, `{ref} {type} {role}` is collision-free (idempotent spawns; rework = new ref); decide the fate of the now-unused `roster_names` pool + `short_title_from` (remove or keep — builder's discretion, no dead code left behind)
+- [ ] 1.2 Uniqueness test: within a ticket, `{ref} {type} {role}` is collision-free for STAGE SPAWNS (idempotent spawns; rework = new ref). REVIEWER CROSS-CHANGE NOTE: add-session-recovery's restart REUSES the run's session name intentionally (regeneration pattern) — same-name runs on a ticket after a restart are EXPECTED (design D8); the uniqueness requirement is scoped to stage spawns; kanbyte looks runs up by id/ticket-ref/role, never by name. Decide the fate of the now-unused `roster_names` pool + `short_title_from` (remove or keep — builder's discretion, no dead code left behind)
 
 ## 2. Wiring
 

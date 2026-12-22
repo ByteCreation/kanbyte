@@ -29,7 +29,7 @@
 ## 6. Dual-path + e2e
 
 - [ ] 6.1 Cargo contract legs: reconnect + restart (UI vs API identical state + `session_recovered` frames, actor-only difference)
-- [ ] 6.2 Playwright: launch menu click-through — menu lists runs with state; reconnect a tab-closed session → tab restored + event in History; restart with a model choice → new run + tab + event; reconnect-refused → offer restart; Done card renders no launch control
+- [ ] 6.2 Playwright: launch menu click-through — menu lists runs with state; reconnect a tab-closed session → tab restored + event in History; restart with a model choice → new run + tab + event; reconnect-refused → offer restart; Done card renders no launch control. REVIEWER NOTE: after a restart with the old tab still open, two herdr tabs can carry the same LABEL (labels aren't keys; the FNV-1a suffix keeps agent NAMES unique) — no action needed, just don't be surprised in e2e
 
 ## 7. Close-out
 
