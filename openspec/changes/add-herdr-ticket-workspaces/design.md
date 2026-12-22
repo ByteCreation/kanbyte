@@ -2,7 +2,7 @@
 
 ## D1 — the ticket reference is the workspace label
 
-The workspace label is the ticket reference verbatim (`KB-7`) — the grouping key the owner named. References are unique per ticket, so the label is unambiguous; a title suffix would be redundant (tab labels already carry `<REF> <short title>`). One workspace per ticket, created on the ticket's FIRST spawn (`accept_ticket` — the first step of the Go sequence) and reused by every later spawn (roster `spawn_roster`, stall-recovery respawns, any future spawn path). Tickets that never Go have no workspace — correct: no sessions to group.
+The workspace label is the ticket reference verbatim (`KB-7`) — the grouping key the owner named. References are unique per ticket, so the label is unambiguous; a title suffix would be redundant (tab labels already carry `<REF> <short title>`). One workspace per ticket, created on the ticket's FIRST tab-opening spawn (`accept_ticket` — the first step of the Go sequence) and reused by every later TAB-OPENING spawn of that ticket (roster sub-agents via `spawn_roster`, and any future path that opens tabs). The app's complete tab-opening surface is `accept_ticket` + `spawn_roster` (verified). Stall recovery is OpenCode-only today — `create_regenerated_run` does create_session + send_prompt + a run record, NO herdr tab (nothing to group); a ticket re-Go'd after recovery reuses the workspace by label. Tickets that never Go have no workspace — correct: no sessions to group.
 
 ## D2 — trait-first: `ensure_workspace` + workspace-aware tab open
 
@@ -40,4 +40,4 @@ herdr placement is INFRASTRUCTURE: no new endpoints, scopes, events, or parity r
 - **add-agent-registry**: assignment/avatars are kanbyte-side; the workspace is herdr-side. No interaction (an assigned agent's tabs still group by TICKET, not by agent).
 - **add-agent-lifecycle-archive**: archival closes tabs (existing); workspaces survive (D4).
 - **add-live-agent-spawn**: workspace creation rides inside the existing Go sequence (accept → roster); the spawn gate and fail-soft contract are unchanged — a workspace failure degrades per D3, never fails the Go request.
-- **Flow diagram**: carries no herdr/tab/workspace layer (verified) — no diagram delta; the pinned XML stays untouched.
+- **Flow diagram**: mentions herdr in KanByte-agent module PROSE only ("Add this review agent to herdr session", "close its tab in herdr"); there is NO structural workspace/tab layer, and the prose remains accurate under ticket grouping (tabs are still added to/closed in herdr — now inside the ticket workspace). No diagram delta; the pinned XML stays untouched.

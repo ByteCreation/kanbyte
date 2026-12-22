@@ -14,7 +14,7 @@
 ## 3. Wiring (`src/application/agent_integration.rs`)
 
 - [ ] 3.1 `accept_ticket`: ensure the ticket's workspace before the owning tab opens; `spawn_roster`: ensure (idempotent) before each sub-agent tab; the Go sequence, gates (`live_spawn`), idempotency, and fail-soft contract unchanged
-- [ ] 3.2 Feature/integration tests: owning + roster tabs carry the ticket's workspace handle; stall-recovery respawn reuses it; workspace failure never fails the Go request (fail-soft leg)
+- [ ] 3.2 Feature/integration tests: owning + roster tabs carry the ticket's workspace handle; a second roster spawn (or any later tab-opening path) reuses the same workspace (no second workspace per reference); workspace failure never fails the Go request (fail-soft leg). NOTE: stall recovery opens NO herdr tab today (OpenCode-only — `create_regenerated_run`), so it has no workspace behavior to test; do NOT add tab-opening to recovery as part of this change
 
 ## 4. Docs + gates
 

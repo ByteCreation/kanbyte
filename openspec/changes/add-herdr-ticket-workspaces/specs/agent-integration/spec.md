@@ -8,7 +8,7 @@ Places every herdr session a ticket spawns inside a workspace labeled with the t
 
 ### Requirement: Ticket workspaces group a ticket's sessions
 
-When KanByte spawns a herdr session for a ticket, the session's tab SHALL be created inside a herdr workspace labeled with the ticket's reference. The workspace SHALL be created on the ticket's first spawn and reused for every later spawn of that ticket, resolved by label so it survives KanByte restarts without KanByte-side state.
+When KanByte spawns a herdr session for a ticket, the session's tab SHALL be created inside a herdr workspace labeled with the ticket's reference. The workspace SHALL be created on the ticket's first tab-opening spawn and reused for every later tab-opening spawn of that ticket, resolved by label so it survives KanByte restarts without KanByte-side state.
 
 #### Scenario: First spawn creates the workspace
 
@@ -17,7 +17,7 @@ When KanByte spawns a herdr session for a ticket, the session's tab SHALL be cre
 
 #### Scenario: Later spawns reuse the workspace
 
-- **WHEN** the same ticket spawns roster sub-agents or a stall-recovery respawn
+- **WHEN** the same ticket spawns roster sub-agents (or any later tab-opening spawn path)
 - **THEN** their tabs are created inside the same ticket workspace, and no second workspace for that reference exists
 
 #### Scenario: Herdr unavailable degrades as before
