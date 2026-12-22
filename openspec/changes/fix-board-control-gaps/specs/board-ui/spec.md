@@ -8,7 +8,7 @@ Corrects the board's control surface after a full functional review: the Review 
 
 ### Requirement: Review control on the footer row
 
-The Review control SHALL render as a button on the card's footer control row — the same row as the stage controls and the red X — on every card that renders footer controls. Done cards SHALL render no Review control (the footer prohibition of the Done-card requirement applies; the review-prompt endpoint's 409 refusal on Done tickets remains the API's defense). This requirement supersedes the foundation card-anatomy text "Review link under the summary" and the every-card-including-Done reading of the review-link channel.
+The Review control SHALL render as a button on the card's footer control row — the same row as the stage controls and the red X — on every card that renders footer controls. Done cards SHALL render no Review control. This supersedes the foundation card-anatomy text "Review link under the summary" and the every-card-including-Done reading of the review-link channel; the endpoint's 409 refusal on Done remains the API's defense.
 
 #### Scenario: Review button on an actionable card
 
@@ -22,7 +22,7 @@ The Review control SHALL render as a button on the card's footer control row —
 
 ### Requirement: Todo description edit from the board
 
-The popup opened by an in-progress todo's edit control SHALL offer description editing: the user SHALL be able to type a replacement description and save it through the existing todo-description parity endpoint (`PATCH /api/todos/{todo_id}`), which SHALL log the existing `todo_description_updated` event. Record-only, future, and complete rows SHALL stay display-only; paused rows SHALL keep the pause-icon-as-resume behavior. The endpoint's parity-matrix row SHALL read dual (UI control + agent writes).
+The popup opened by an in-progress todo's edit control SHALL offer description editing, saving through the existing `PATCH /api/todos/{todo_id}` parity endpoint, which logs the existing `todo_description_updated` event. Record-only, future, and complete rows SHALL stay display-only; paused rows SHALL keep the pause-icon-as-resume behavior. The endpoint's parity-matrix row SHALL read dual.
 
 #### Scenario: Editing a todo description
 
