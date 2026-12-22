@@ -166,3 +166,50 @@ test('the New Brief dialog creates the opening Brief (row 13)', async ({ page, r
     expect(ticket?.stage).toBe('brief');
     expect(ticket?.status).toBe('pending');
 });
+
+test('the header renders the controls in the pinned order (reorder-board-header)', async ({ page }) => {
+    await page.goto('/');
+
+    // DOM order within the header (a narrow viewport WRAPS the controls while
+    // preserving the order, so the sequence is layout-independent): brand →
+    // Live → New Brief → tag filter → theme → gear (gear furthest right).
+    // Scoped to the app header: the six stage columns each carry their own
+    // <header>, and only the app header holds the brand <h1>.
+    const order = await page
+        .locator('header')
+        .filter({ has: page.locator('h1') })
+        .evaluate((header) => {
+            const classify = (el: Element): string | null => {
+                if (el.tagName === 'H1') {
+                    return 'brand';
+                }
+                if (el.tagName === 'SPAN' && el.hasAttribute('title')) {
+                    return 'live';
+                }
+                if (el.tagName === 'NAV' && el.getAttribute('aria-label') === 'Tag filter') {
+                    return 'tag-filter';
+                }
+                if (el.tagName === 'BUTTON') {
+                    if (el.getAttribute('data-testid') === 'open-settings') {
+                        return 'gear';
+                    }
+                    if (/theme/i.test(el.getAttribute('aria-label') ?? '')) {
+                        return 'theme';
+                    }
+                    if (el.textContent?.trim() === 'New Brief') {
+                        return 'new-brief';
+                    }
+                }
+                return null;
+            };
+            const seen: string[] = [];
+            for (const el of header.querySelectorAll('*')) {
+                const kind = classify(el);
+                if (kind !== null && !seen.includes(kind)) {
+                    seen.push(kind);
+                }
+            }
+            return seen;
+        });
+    expect(order).toEqual(['brand', 'live', 'new-brief', 'tag-filter', 'theme', 'gear']);
+});
