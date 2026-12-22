@@ -157,6 +157,8 @@ The settings surface is tested through **BOTH doors** (the parity invariant — 
 
 The leg proves "all config can be entered" (parts 1 + 2, every key through both doors) AND "connects / works as intended" (part 3, every behavior-driving key's effect observed). No setting is stored-but-inert.
 
+**Probe isolation (reviewer note — binding)**: the behavioral probes mutate registry state the flow walk depends on (especially the `opencode_api_url` dead-URL probe and the `live_spawn` off-probe). The runbook makes the ordering explicit: probes run **AFTER the chain walk completes**, or on a **dedicated fresh-DB section**, and **each probe DELETEs its key back to env/default before the next assertion** — so probe state can never leak into a flow phase or into the two-run proof. Task 7.1's DELETE-restore discipline extends to every 7.2 probe.
+
 ## D10 — the WebUI + parity leg (owner: "a webui that needs testing and anything in the webui ought to have an api accessible via agents to operate too")
 
 The WebUI is tested and the parity invariant — **every UI control has an agent-operable API path; the UI path and the API path are ONE state through two doors** — is verified end to end by REUSING the repo's existing parity machinery (no duplication):
