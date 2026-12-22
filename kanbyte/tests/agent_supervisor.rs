@@ -107,14 +107,16 @@ impl SessionDriver for FailingDriver {
 #[derive(Default)]
 struct RecordingHerdr {
     opened: Vec<String>,
+    opened_ids: Vec<String>,
     closed: Vec<HerdrTabId>,
     archived: Vec<String>,
     next_tab_id: u64,
 }
 
 impl Herdr for RecordingHerdr {
-    fn open_tab(&mut self, session_name: &str) -> HerdrTabId {
+    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
         self.opened.push(session_name.to_string());
+        self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);
         self.next_tab_id += 1;
         tab

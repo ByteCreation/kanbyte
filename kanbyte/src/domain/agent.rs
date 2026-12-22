@@ -340,7 +340,7 @@ mod tests {
     ];
 
     struct RecordingHerdr {
-        opened: Vec<String>,
+        opened: Vec<(String, String)>,
         closed: Vec<HerdrTabId>,
         archived: Vec<String>,
         next_tab_id: u64,
@@ -358,8 +358,8 @@ mod tests {
     }
 
     impl Herdr for RecordingHerdr {
-        fn open_tab(&mut self, session_name: &str) -> HerdrTabId {
-            self.opened.push(session_name.to_string());
+        fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
+            self.opened.push((session_name.to_string(), session_id.to_string()));
             let tab = HerdrTabId::new(self.next_tab_id);
             self.next_tab_id += 1;
             tab
@@ -582,7 +582,7 @@ mod tests {
     fn herdr_tab_lifecycle_spawns_iterates_then_archives_on_advance() {
         let mut herdr = RecordingHerdr::new();
         let mut owner = InMemoryAgentRun::owning(1, "KB-7", "auth refactor");
-        owner.attach_herdr_tab(herdr.open_tab(owner.session_name()));
+        owner.attach_herdr_tab(herdr.open_tab(owner.session_name(), "ses_7_owner"));
 
         // Spawn the ExecuteTasks roster just after the owning agent, each on
         // its own tab (agent-integration R2).
@@ -596,16 +596,17 @@ mod tests {
                 agent_name,
                 StandardRoster::thinking_for(*role, false),
             );
-            run.attach_herdr_tab(herdr.open_tab(run.session_name()));
+            run.attach_herdr_tab(herdr.open_tab(run.session_name(), &format!("ses_7_{agent_name}")));
             roster_runs.push(run);
         }
         assert_eq!(
             herdr.opened,
             [
-                "KB-7 auth refactor",
-                "KB-7 TASK-EXECUTOR ada",
-                "KB-7 TASK-EXECUTOR-REVIEWER bo"
-            ]
+                ("KB-7 auth refactor".to_string(), "ses_7_owner".to_string()),
+                ("KB-7 TASK-EXECUTOR ada".to_string(), "ses_7_ada".to_string()),
+                ("KB-7 TASK-EXECUTOR-REVIEWER bo".to_string(), "ses_7_bo".to_string()),
+            ],
+            "each tab binds its own session — the owner's and the roster's"
         );
 
         // The reviewer fell back (high unavailable) and iterations are logged

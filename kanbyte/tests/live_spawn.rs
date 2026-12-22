@@ -165,14 +165,16 @@ async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
 #[derive(Default)]
 struct RecordingHerdr {
     opened: Vec<String>,
+    opened_ids: Vec<String>,
     closed: Vec<HerdrTabId>,
     archived: Vec<String>,
     next_tab_id: u64,
 }
 
 impl Herdr for RecordingHerdr {
-    fn open_tab(&mut self, session_name: &str) -> HerdrTabId {
+    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
         self.opened.push(session_name.to_string());
+        self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);
         self.next_tab_id += 1;
         tab
@@ -277,6 +279,11 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     assert_eq!(*reviewer_thinking, ThinkingLevel::High, "reviewers run on high");
     assert_eq!(herdr.opened.len(), 3, "the owner's tab + one per roster sub-agent");
     assert_eq!(herdr.opened[0], "KB-1 refresh token auth");
+    assert_eq!(
+        herdr.opened_ids,
+        ["ses_1", "ses_2", "ses_3"],
+        "each tab binds its OWN OpenCode session — the owner's, then each sub-agent's"
+    );
 
     // R5 — the stage prompt, behind the connection header (L6).
     assert_eq!(driver.prompted.len(), 1);

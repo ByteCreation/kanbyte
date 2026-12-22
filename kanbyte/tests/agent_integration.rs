@@ -140,14 +140,16 @@ impl SessionDriver for FailingArchiveDriver {
 #[derive(Default)]
 struct RecordingHerdr {
     opened: Vec<String>,
+    opened_ids: Vec<String>,
     closed: Vec<HerdrTabId>,
     archived: Vec<String>,
     next_tab_id: u64,
 }
 
 impl Herdr for RecordingHerdr {
-    fn open_tab(&mut self, session_name: &str) -> HerdrTabId {
+    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
         self.opened.push(session_name.to_string());
+        self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);
         self.next_tab_id += 1;
         tab
@@ -194,6 +196,11 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
     assert_eq!(run.role, None, "the owning run is the pairing record");
     assert_eq!(run.session_name, "KB-9 auth refactor");
     assert_eq!(herdr.opened, ["KB-9 auth refactor"], "roster tabs follow the owner's");
+    assert_eq!(
+        herdr.opened_ids,
+        ["ses_owner"],
+        "the owning tab binds the owning session"
+    );
     assert!(run.herdr_tab.is_some(), "the owner's tab attaches to the run");
 
     let recorded = events.events_for("KB-9").await.unwrap();
@@ -292,6 +299,11 @@ async fn roster_spawn_names_each_role_on_its_own_tab(_app: Application) {
         herdr.opened,
         ["KB-9 SPEC-WRITER ada", "KB-9 SPEC-REVIEWER bo"],
         "tabs open in roster order"
+    );
+    assert_eq!(
+        herdr.opened_ids,
+        ["ses_1", "ses_2"],
+        "each roster tab binds its OWN sub-agent session, not the owning one"
     );
     assert!(runs.iter().all(|run| run.herdr_tab.is_some()));
 

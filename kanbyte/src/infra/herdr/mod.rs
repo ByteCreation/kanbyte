@@ -1,8 +1,21 @@
 //! herdr tab lifecycle adapter (gap G3 — real adapter; design L8): drives the
 //! herdr CLI (`HERDR_BIN`, default `herdr`) behind the domain
 //! [`Herdr`](crate::domain::herdr::Herdr) port — `tab create --label <name>
-//! --no-focus` / `tab close <tab_id>`; `archive_session` closes every tab
-//! whose label matches the session, STATELESSLY via `herdr tab list`.
+//! --no-focus` + the session-attached agent start / `tab close <tab_id>`;
+//! `archive_session` closes every tab whose label matches the session,
+//! STATELESSLY via `herdr tab list`.
+//!
+//! `open_tab` binds the tab to its OpenCode session (user-reported bug: a
+//! spawned tab sat as a bare shell, so clicking it and typing `opencode`
+//! opened a BLANK instance instead of the session): after `tab create`, the
+//! new pane is resolved (the create reply's `.result.root_pane.pane_id`,
+//! else a `pane list` lookup by tab id) and the session's agent is started
+//! in it — `agent start <sanitized-name> --kind opencode --pane <pane_id>
+//! -- --session <session_id>` (the opencode TUI attaches to the existing
+//! session). A name-collision failure retries once with a deterministic
+//! suffix; any other failure falls back to `pane run <pane_id> opencode
+//! --session <session_id>`; a further failure warns and leaves the
+//! label-only tab — Go never fails because of herdr.
 //!
 //! herdr tab ids are strings (`w7:t2`) while [`HerdrTabId`] is a `u64` — the
 //! registry maps this instance's handles to ids for `close_tab`; it lives
@@ -23,6 +36,10 @@ use serde_json::Value;
 use crate::config::services::Herdr as HerdrConfig;
 use crate::domain::herdr::{Herdr, HerdrTabId};
 
+/// herdr agent names must match `[a-z][a-z0-9_-]{0,31}` (the installed
+/// binary is the authority) — the cap [`sanitize_agent_name`] truncates to.
+const AGENT_NAME_MAX: usize = 32;
+
 /// The real [`Herdr`] adapter: herdr CLI calls + the `u64`↔tab-id registry.
 pub struct RealHerdr {
     /// The herdr binary (`HERDR_BIN`, default `herdr` on PATH).
@@ -32,6 +49,15 @@ pub struct RealHerdr {
     /// from an earlier request are registered nowhere here yet still close.
     registry: HashMap<u64, String>,
     next_id: u64,
+}
+
+/// The outcome of one herdr command. `open_tab` needs the failed command's
+/// stderr to pick its fallback ladder (name collision vs anything else),
+/// which [`RealHerdr::run`] drops.
+struct HerdrReply {
+    success: bool,
+    stdout: String,
+    stderr: String,
 }
 
 impl RealHerdr {
@@ -49,61 +75,262 @@ impl RealHerdr {
         }
     }
 
-    /// Runs the herdr binary, returning its stdout on a successful exit. Any
-    /// failure (missing binary, non-zero exit) warns and yields `None` — the
-    /// port is infallible, so callers degrade instead of propagating (L8).
-    fn run(&self, args: &[&str]) -> Option<String> {
+    /// Runs the herdr binary, returning its full reply. Any failure (missing
+    /// binary, non-zero exit) warns and yields `success: false` — the port is
+    /// infallible, so callers degrade instead of propagating (L8).
+    fn run_full(&self, args: &[&str]) -> HerdrReply {
         match Command::new(&self.bin).args(args).output() {
-            Ok(output) if output.status.success() => Some(String::from_utf8_lossy(&output.stdout).into_owned()),
             Ok(output) => {
-                tracing::warn!(
-                    bin = %self.bin,
-                    args = ?args,
-                    status = %output.status,
-                    stderr = %String::from_utf8_lossy(&output.stderr).trim(),
-                    "herdr command failed"
-                );
-                None
+                let reply = HerdrReply {
+                    success: output.status.success(),
+                    stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                };
+                if !reply.success {
+                    tracing::warn!(
+                        bin = %self.bin,
+                        args = ?args,
+                        status = %output.status,
+                        stderr = %reply.stderr.trim(),
+                        "herdr command failed"
+                    );
+                }
+                reply
             }
             Err(error) => {
                 tracing::warn!(bin = %self.bin, args = ?args, "herdr command could not run: {error}");
-                None
+                HerdrReply {
+                    success: false,
+                    stdout: String::new(),
+                    stderr: error.to_string(),
+                }
             }
         }
     }
+
+    /// [`Self::run_full`], stdout on a successful exit; `None` on any failure
+    /// (already warned).
+    fn run(&self, args: &[&str]) -> Option<String> {
+        let reply = self.run_full(args);
+        reply.success.then_some(reply.stdout)
+    }
+
+    /// The new tab's pane: the create reply's root pane (herdr: `tab create`
+    /// returns `.result.tab` and `.result.root_pane`), else a `pane list`
+    /// lookup by tab id. `None` (no pane anywhere) → the tab cannot be
+    /// attached; the caller leaves it label-only.
+    fn resolve_pane(&self, create_reply: &Value, tab_id: &str) -> Option<String> {
+        if let Some(pane_id) = create_reply
+            .pointer("/result/root_pane/pane_id")
+            .and_then(Value::as_str)
+        {
+            return Some(pane_id.to_string());
+        }
+        let stdout = self.run(&["pane", "list"])?;
+        let panes = serde_json::from_str::<Value>(&stdout)
+            .ok()?
+            .pointer("/result/panes")
+            .and_then(Value::as_array)?
+            .clone();
+        panes
+            .iter()
+            .find(|pane| pane.get("tab_id").and_then(Value::as_str) == Some(tab_id))
+            .and_then(|pane| pane.get("pane_id").and_then(Value::as_str))
+            .map(str::to_string)
+    }
+
+    /// Binds the tab's pane to the OpenCode session: prefers the recognized
+    /// agent (`agent start <name> --kind opencode --pane <pane> -- --session
+    /// <id>` — the opencode TUI attaches to the existing session), retries
+    /// once with a deterministic suffix on a name collision, then falls back
+    /// to typing the attach command into the pane (`pane run <pane> opencode
+    /// --session <id>`). Every failure warns; the last resort leaves the
+    /// label-only tab (fail-soft — Go never fails because of herdr).
+    fn attach_agent(&self, session_name: &str, session_id: &str, pane_id: &str) {
+        let name = sanitize_agent_name(session_name);
+
+        let reply = self.run_full(&agent_start_args(&name, pane_id, session_id));
+        if reply.success {
+            return;
+        }
+        if self.agent_started_but_blocked(&reply.stderr, pane_id, session_id) {
+            return;
+        }
+        if looks_like_name_conflict(&reply.stderr) {
+            let retry = self.run_full(&agent_start_args(&dedup_name(&name, session_id), pane_id, session_id));
+            if retry.success {
+                return;
+            }
+            if self.agent_started_but_blocked(&retry.stderr, pane_id, session_id) {
+                return;
+            }
+        }
+
+        // Last resort: run the attach command in the pane itself.
+        if self
+            .run(&["pane", "run", pane_id, "opencode", "--session", session_id])
+            .is_none()
+        {
+            tracing::warn!(
+                pane = pane_id,
+                session = session_id,
+                "herdr agent attach failed on every path — the tab stays a bare shell"
+            );
+        }
+    }
+
+    /// `agent_not_ready` (herdr: the agent started but is blocked at startup):
+    /// the pane is occupied by the agent process, so the `pane run` fallback
+    /// would type into a running opencode — stop instead, warned.
+    fn agent_started_but_blocked(&self, stderr: &str, pane_id: &str, session_id: &str) -> bool {
+        if !looks_like_not_ready(stderr) {
+            return false;
+        }
+        tracing::warn!(
+            pane = pane_id,
+            session = session_id,
+            "herdr agent start reported the agent not ready — the pane is occupied; no pane-run fallback"
+        );
+        true
+    }
+}
+
+/// The `agent start` command line: the recognized opencode agent for the
+/// pane, with the session id passed through to the agent process (`--` ends
+/// herdr's own options; `--session <id>` is opencode's attach-to-existing
+/// session flag).
+fn agent_start_args<'a>(agent_name: &'a str, pane_id: &'a str, session_id: &'a str) -> [&'a str; 10] {
+    [
+        "agent",
+        "start",
+        agent_name,
+        "--kind",
+        "opencode",
+        "--pane",
+        pane_id,
+        "--",
+        "--session",
+        session_id,
+    ]
+}
+
+/// herdr agent names must match `[a-z][a-z0-9_-]{0,31}` and be unique among
+/// live agents. The session name's mapping: lowercase; every character
+/// outside `[a-z0-9_-]` becomes `-`; runs of `-` collapse and a leading `-`
+/// is dropped; truncate to [`AGENT_NAME_MAX`]; trim a trailing `-`; a leading
+/// non-letter (e.g. a name starting with a digit) becomes `a`; an empty
+/// result is `"agent"`. `"KB-7 TASK-BUILDER demo run (seeded)"` →
+/// `"kb-7-task-builder-demo-run-seede"` (truncated at the cap).
+fn sanitize_agent_name(session_name: &str) -> String {
+    let mut name = String::new();
+    for ch in session_name.chars() {
+        // Lowercase FIRST, then test — an uppercase letter conforms once
+        // lowered; anything else (including non-ASCII) becomes '-'.
+        let lower = ch.to_ascii_lowercase();
+        let mapped = if lower.is_ascii_lowercase() || lower.is_ascii_digit() || lower == '_' || lower == '-' {
+            lower
+        } else {
+            '-'
+        };
+        if mapped == '-' && (name.is_empty() || name.ends_with('-')) {
+            continue;
+        }
+        name.push(mapped);
+    }
+    name.truncate(AGENT_NAME_MAX);
+    while name.ends_with('-') {
+        name.pop();
+    }
+    if name.is_empty() {
+        return "agent".to_string();
+    }
+    if !name.as_bytes()[0].is_ascii_lowercase() {
+        let mut chars = name.chars();
+        chars.next();
+        name = format!("a{}", chars.as_str());
+    }
+    name
+}
+
+/// The deterministic short suffix for a colliding agent name: an FNV-1a hash
+/// of the OpenCode session id → 4 hex digits. The same session always
+/// produces the same suffix (across retries and processes), so a retried
+/// spawn reuses the name herdr last accepted.
+fn dedup_suffix(session_id: &str) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in session_id.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("-{:04x}", hash & 0xffff)
+}
+
+/// The retry name when herdr rejects the sanitized name as a duplicate: the
+/// base truncated to leave room for the suffix (the total stays within
+/// [`AGENT_NAME_MAX`]).
+fn dedup_name(base: &str, session_id: &str) -> String {
+    let suffix = dedup_suffix(session_id);
+    let keep = AGENT_NAME_MAX.saturating_sub(suffix.len());
+    format!("{}{}", &base[..base.len().min(keep)], suffix)
+}
+
+/// Does an `agent start` failure look like a name collision? herdr server
+/// errors are JSON on stderr (exit status 1), but the collision code is not
+/// published, so the match is deliberately broad — the retry happens once
+/// and every path is fail-soft, so a false positive only costs one attempt.
+fn looks_like_name_conflict(stderr: &str) -> bool {
+    let lower = stderr.to_lowercase();
+    ["exist", "taken", "conflict", "duplicate", "unique", "in use"]
+        .iter()
+        .any(|word| lower.contains(word))
+}
+
+/// `agent_not_ready` — herdr started the agent but it is blocked at startup
+/// (the CLI reports it as a server error; the pane stays occupied).
+fn looks_like_not_ready(stderr: &str) -> bool {
+    let lower = stderr.to_lowercase();
+    lower.contains("not_ready") || lower.contains("not ready")
 }
 
 impl Herdr for RealHerdr {
     /// `herdr tab create --label <session_name> --no-focus`; the reply's
-    /// `result.tab.tab_id` registers under the next handle. A failed or
-    /// unparseable create warns and returns a synthetic (unregistered)
-    /// handle — a later close of it is the unknown-tab no-op below.
-    fn open_tab(&mut self, session_name: &str) -> HerdrTabId {
+    /// `result.tab.tab_id` registers under the next handle. The tab's pane is
+    /// then bound to the OpenCode session ([`RealHerdr::attach_agent`]) so it
+    /// never stays a bare shell. A failed or unparseable create warns and
+    /// returns a synthetic (unregistered) handle — a later close of it is the
+    /// unknown-tab no-op below.
+    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
         let handle = HerdrTabId::new(self.next_id);
         self.next_id += 1;
 
-        let Some(stdout) = self.run(&["tab", "create", "--label", session_name, "--no-focus"]) else {
-            return handle;
-        };
-        let tab_id = serde_json::from_str::<Value>(&stdout).ok().and_then(|reply| {
+        let created = self.run_full(&["tab", "create", "--label", session_name, "--no-focus"]);
+        if !created.success {
+            return handle; // run_full warned — the synthetic handle stands.
+        }
+        let reply = serde_json::from_str::<Value>(&created.stdout).ok();
+        let tab_id = reply.as_ref().and_then(|reply| {
             reply
                 .pointer("/result/tab/tab_id")
                 .and_then(Value::as_str)
                 .map(str::to_string)
         });
-        match tab_id {
-            Some(tab_id) => {
-                self.registry.insert(handle.as_u64(), tab_id);
-                handle
-            }
-            None => {
-                tracing::warn!(
-                    handle = handle.as_u64(),
-                    "herdr tab create reply carried no result.tab.tab_id — synthetic handle"
-                );
-                handle
-            }
+        let Some(tab_id) = tab_id else {
+            tracing::warn!(
+                handle = handle.as_u64(),
+                "herdr tab create reply carried no result.tab.tab_id — synthetic handle"
+            );
+            return handle;
+        };
+        self.registry.insert(handle.as_u64(), tab_id.clone());
+
+        match reply.as_ref().and_then(|reply| self.resolve_pane(reply, &tab_id)) {
+            Some(pane_id) => self.attach_agent(session_name, session_id, &pane_id),
+            None => tracing::warn!(
+                tab = %tab_id,
+                "herdr tab create carried no pane (root_pane or pane list) — the tab stays a bare shell"
+            ),
         }
+        handle
     }
 
     /// Registry lookup → `herdr tab close <tab_id>` → deregister. An unknown
@@ -163,11 +390,17 @@ mod tests {
 
     /// The fake herdr CLI: logs its arguments (space-joined) next to itself
     /// and tracks open tabs in a `tabs` file — `tab create` mints an
-    /// incrementing `w7:t<N>` id (recorded with its label), `tab list`
-    /// answers the real CLI's `result.tabs` shape from the file, `tab close`
-    /// drops the tab from it, anything else succeeds. `KANBYTE_SHIM_QUIET`
-    /// exits immediately without logging or touching state — the exec
-    /// warm-up in `shim_dir` runs quiet so it stays out of both.
+    /// incrementing `w7:t<N>` id + `w7:p<N>` pane (recorded with the label /
+    /// tab), `tab list` answers the real CLI's `result.tabs` shape from the
+    /// file, `pane list` the `result.panes` shape from the `panes` file,
+    /// `tab close` drops the tab from it. `agent start` and `pane run`
+    /// succeed unless a flag file asks otherwise (`agent_start_conflict` —
+    /// consumed by the first attempt, `agent_start_not_ready`,
+    /// `agent_start_fail`, `pane_run_fail`; server errors are JSON on stderr
+    /// with exit 1, like the real CLI) or the `no_root_pane` flag omits
+    /// `root_pane` from the create reply. `KANBYTE_SHIM_QUIET` exits
+    /// immediately without logging or touching state — the exec warm-up in
+    /// `shim_dir` runs quiet so it stays out of both.
     const SHIM: &str = r#"#!/bin/sh
 if [ -n "$KANBYTE_SHIM_QUIET" ]; then
     exit 0
@@ -179,7 +412,44 @@ if [ "$1" = "tab" ] && [ "$2" = "create" ]; then
     N=$((N + 1))
     echo "$N" > "$DIR/count"
     echo "w7:t$N|$4" >> "$DIR/tabs"
-    echo "{\"result\":{\"tab\":{\"tab_id\":\"w7:t$N\"}}}"
+    echo "w7:p$N|w7:t$N" >> "$DIR/panes"
+    if [ -f "$DIR/no_root_pane" ]; then
+        echo "{\"result\":{\"tab\":{\"tab_id\":\"w7:t$N\"}}}"
+    else
+        echo "{\"result\":{\"tab\":{\"tab_id\":\"w7:t$N\"},\"root_pane\":{\"pane_id\":\"w7:p$N\"}}}"
+    fi
+elif [ "$1" = "pane" ] && [ "$2" = "list" ]; then
+    printf '{"result":{"panes":['
+    if [ -f "$DIR/panes" ]; then
+        FIRST=1
+        while IFS='|' read -r PID TID; do
+            [ -n "$PID" ] || continue
+            if [ "$FIRST" = 1 ]; then FIRST=0; else printf ','; fi
+            printf '{"pane_id":"%s","tab_id":"%s"}' "$PID" "$TID"
+        done < "$DIR/panes"
+    fi
+    printf ']}}'
+elif [ "$1" = "agent" ] && [ "$2" = "start" ]; then
+    if [ -f "$DIR/agent_start_conflict" ]; then
+        rm "$DIR/agent_start_conflict"
+        echo '{"error":{"code":"agent_name_exists","message":"an agent with that name already exists"}}' >&2
+        exit 1
+    fi
+    if [ -f "$DIR/agent_start_not_ready" ]; then
+        echo '{"error":{"code":"agent_not_ready","message":"the agent is not ready"}}' >&2
+        exit 1
+    fi
+    if [ -f "$DIR/agent_start_fail" ]; then
+        echo '{"error":{"code":"pane_not_at_prompt","message":"the pane is not at an interactive shell prompt"}}' >&2
+        exit 1
+    fi
+    echo '{"result":{"started":true}}'
+elif [ "$1" = "pane" ] && [ "$2" = "run" ]; then
+    if [ -f "$DIR/pane_run_fail" ]; then
+        echo '{"error":{"code":"pane_gone","message":"the pane no longer exists"}}' >&2
+        exit 1
+    fi
+    echo '{"result":{"queued":true}}'
 elif [ "$1" = "tab" ] && [ "$2" = "list" ]; then
     printf '{"result":{"tabs":['
     if [ -f "$DIR/tabs" ]; then
@@ -248,8 +518,8 @@ fi
         let dir = shim_dir("open");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let first = herdr.open_tab("KB-1 KanByte agent");
-        let second = herdr.open_tab("KB-1 TASK-BUILDER ada");
+        let first = herdr.open_tab("KB-1 KanByte agent", "ses_own");
+        let second = herdr.open_tab("KB-1 TASK-BUILDER ada", "ses_sub");
 
         assert_eq!(first.as_u64(), 1, "handles start at 1 and increment");
         assert_eq!(second.as_u64(), 2);
@@ -257,8 +527,121 @@ fi
             calls(&dir),
             [
                 "tab create --label KB-1 KanByte agent --no-focus",
+                "agent start kb-1-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_own",
                 "tab create --label KB-1 TASK-BUILDER ada --no-focus",
+                "agent start kb-1-task-builder-ada --kind opencode --pane w7:p2 -- --session ses_sub",
             ]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn open_tab_resolves_the_pane_via_pane_list_when_create_omits_it() {
+        // The create reply's `root_pane` is the fast path; when a herdr
+        // version omits it, the `pane list` tab→pane lookup resolves the
+        // same pane.
+        let dir = shim_dir("pane-list-fallback");
+        std::fs::write(dir.join("no_root_pane"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let tab = herdr.open_tab("KB-7 TASK-BUILDER demo run (seeded)", "ses_7b");
+
+        assert_eq!(tab.as_u64(), 1);
+        assert_eq!(
+            calls(&dir),
+            [
+                "tab create --label KB-7 TASK-BUILDER demo run (seeded) --no-focus",
+                "pane list",
+                "agent start kb-7-task-builder-demo-run-seede --kind opencode --pane w7:p1 -- --session ses_7b",
+            ]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn agent_start_failure_falls_back_to_pane_run() {
+        let dir = shim_dir("pane-run-fallback");
+        std::fs::write(dir.join("agent_start_fail"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let tab = herdr.open_tab("KB-7 KanByte agent", "ses_7");
+
+        assert_eq!(
+            calls(&dir),
+            [
+                "tab create --label KB-7 KanByte agent --no-focus",
+                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_7",
+                "pane run w7:p1 opencode --session ses_7",
+            ],
+            "the typed attach command is the fallback"
+        );
+        // Fail-soft: the tab itself stands — it is registered and closable.
+        herdr.close_tab(tab);
+        assert!(
+            calls(&dir).contains(&"tab close w7:t1".to_string()),
+            "the failed attach does not unregister the tab"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn both_agent_paths_failing_still_returns_the_tab() {
+        // Fail-soft doctrine: Go never fails because of herdr — when every
+        // attach path fails, the label-only tab is still returned.
+        let dir = shim_dir("both-fail");
+        std::fs::write(dir.join("agent_start_fail"), "").unwrap();
+        std::fs::write(dir.join("pane_run_fail"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let tab = herdr.open_tab("KB-7 KanByte agent", "ses_7");
+
+        assert_eq!(tab.as_u64(), 1, "the tab handle stands");
+        assert_eq!(calls(&dir).len(), 3, "create + agent start + pane run, nothing more");
+        herdr.close_tab(tab);
+        assert!(calls(&dir).contains(&"tab close w7:t1".to_string()));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn duplicate_agent_name_retries_once_with_a_deterministic_suffix() {
+        let dir = shim_dir("dup-name");
+        std::fs::write(dir.join("agent_start_conflict"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        herdr.open_tab("KB-7 KanByte agent", "ses_7");
+
+        let suffix = dedup_suffix("ses_7");
+        assert_eq!(
+            calls(&dir),
+            vec![
+                "tab create --label KB-7 KanByte agent --no-focus".to_string(),
+                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_7".to_string(),
+                format!("agent start kb-7-kanbyte-agent{suffix} --kind opencode --pane w7:p1 -- --session ses_7"),
+            ],
+            "the collision retries once with the suffixed name; the retry's success ends the ladder"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn agent_not_ready_stops_without_the_pane_run_fallback() {
+        // `agent_not_ready`: herdr started the agent but it is blocked at
+        // startup — the pane is occupied, so typing into it would
+        // double-start opencode. The ladder stops (warned) instead.
+        let dir = shim_dir("not-ready");
+        std::fs::write(dir.join("agent_start_not_ready"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        let tab = herdr.open_tab("KB-7 KanByte agent", "ses_7");
+
+        assert_eq!(tab.as_u64(), 1);
+        assert_eq!(
+            calls(&dir),
+            [
+                "tab create --label KB-7 KanByte agent --no-focus",
+                "agent start kb-7-kanbyte-agent --kind opencode --pane w7:p1 -- --session ses_7",
+            ],
+            "no pane run — the pane already runs the agent"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -267,8 +650,8 @@ fi
     fn close_closes_the_tab_and_deregisters_it() {
         let dir = shim_dir("close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let first = herdr.open_tab("KB-1 KanByte agent");
-        let second = herdr.open_tab("KB-1 SPEC-WRITER ada");
+        let first = herdr.open_tab("KB-1 KanByte agent", "ses_own");
+        let second = herdr.open_tab("KB-1 SPEC-WRITER ada", "ses_spec");
         assert_eq!(second.as_u64(), 2);
 
         herdr.close_tab(first);
@@ -279,7 +662,7 @@ fi
             Some("tab close w7:t1"),
             "the registry's herdr id drives the close"
         );
-        assert_eq!(logged.len(), 3);
+        assert_eq!(logged.len(), 5, "two opens (create + agent start each) and the close");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -287,7 +670,7 @@ fi
     fn double_close_is_a_no_op() {
         let dir = shim_dir("double-close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let tab = herdr.open_tab("KB-1 TASK-BUILDER ada");
+        let tab = herdr.open_tab("KB-1 TASK-BUILDER ada", "ses_builder");
 
         herdr.close_tab(tab);
         herdr.close_tab(tab); // archive_previous_stage closes the same tab twice
@@ -305,8 +688,8 @@ fi
     fn archive_session_closes_matching_labels_only() {
         let dir = shim_dir("archive");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        herdr.open_tab("KB-1 TASK-BUILDER ada");
-        herdr.open_tab("KB-1 TASK-REVIEWER bo");
+        herdr.open_tab("KB-1 TASK-BUILDER ada", "ses_builder");
+        herdr.open_tab("KB-1 TASK-REVIEWER bo", "ses_reviewer");
 
         herdr.archive_session("KB-1 TASK-REVIEWER bo");
 
@@ -320,7 +703,9 @@ fi
             logged,
             [
                 "tab create --label KB-1 TASK-BUILDER ada --no-focus",
+                "agent start kb-1-task-builder-ada --kind opencode --pane w7:p1 -- --session ses_builder",
                 "tab create --label KB-1 TASK-REVIEWER bo --no-focus",
+                "agent start kb-1-task-reviewer-bo --kind opencode --pane w7:p2 -- --session ses_reviewer",
                 "tab list",
                 "tab close w7:t2",
             ],
@@ -339,8 +724,8 @@ fi
         let shim = dir.join("herdr-shim").to_string_lossy().into_owned();
 
         let mut instance_a = RealHerdr::new(shim.clone());
-        instance_a.open_tab("KB-1 KanByte agent");
-        instance_a.open_tab("KB-1 TASK-BUILDER ada");
+        instance_a.open_tab("KB-1 KanByte agent", "ses_own");
+        instance_a.open_tab("KB-1 TASK-BUILDER ada", "ses_builder");
 
         // A fresh instance (instance B's registry is empty) archives one of
         // the sessions A opened.
@@ -369,9 +754,108 @@ fi
         // A missing binary: every call degrades — no panic, no error path.
         let mut herdr = RealHerdr::new("/nonexistent/herdr-shim-kanbyte-test");
 
-        let tab = herdr.open_tab("KB-1 KanByte agent");
+        let tab = herdr.open_tab("KB-1 KanByte agent", "ses_own");
         assert_eq!(tab.as_u64(), 1, "a synthetic handle keeps the contract");
         herdr.close_tab(tab);
         herdr.archive_session("KB-1 KanByte agent");
+    }
+
+    #[test]
+    fn sanitize_maps_session_names_onto_the_herdr_name_shape() {
+        // Uppercase → lowercase.
+        assert_eq!(sanitize_agent_name("KB-1 KanByte agent"), "kb-1-kanbyte-agent");
+        // Spaces and punctuation → '-', runs collapsed.
+        assert_eq!(
+            sanitize_agent_name("KB-7 TASK-BUILDER demo run (seeded)"),
+            "kb-7-task-builder-demo-run-seede",
+            "the 32-char cap cuts the mapped name"
+        );
+        // Leading/trailing separators dropped.
+        assert_eq!(sanitize_agent_name("  spaced   title  "), "spaced-title");
+        // A leading non-letter becomes a letter (herdr's first-char rule);
+        // leading separators are dropped before that rule applies.
+        assert_eq!(sanitize_agent_name("7-foo"), "a-foo");
+        assert_eq!(sanitize_agent_name("-foo"), "foo");
+        // Underscores and digits survive; runs of them do not collapse.
+        assert_eq!(sanitize_agent_name("a_b__c123"), "a_b__c123");
+        // The cap: exactly 32, never more.
+        let long = sanitize_agent_name("KB-9 SUPERLONG-ROLE-NAME antidisestablishmentarianism");
+        assert_eq!(long.len(), AGENT_NAME_MAX);
+        // Degenerate inputs still yield a conforming name.
+        assert_eq!(sanitize_agent_name(""), "agent");
+        assert_eq!(sanitize_agent_name("!!!"), "agent");
+        assert_eq!(sanitize_agent_name("---"), "agent");
+
+        // Every output conforms to `[a-z][a-z0-9_-]{0,31}`.
+        for name in [
+            "KB-1 KanByte agent",
+            "KB-7 TASK-BUILDER demo run (seeded)",
+            "7-foo",
+            "",
+            "!!!",
+            "KB-9 SUPERLONG-ROLE-NAME antidisestablishmentarianism",
+        ] {
+            let sanitized = sanitize_agent_name(name);
+            assert!(
+                !sanitized.is_empty() && sanitized.len() <= AGENT_NAME_MAX,
+                "{sanitized:?} (from {name:?}) respects the length bounds"
+            );
+            let mut chars = sanitized.chars();
+            assert!(
+                chars.next().is_some_and(|c| c.is_ascii_lowercase()),
+                "{sanitized:?} (from {name:?}) starts with a lowercase letter"
+            );
+            assert!(
+                sanitized
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-'),
+                "{sanitized:?} (from {name:?}) carries only conforming characters"
+            );
+        }
+    }
+
+    #[test]
+    fn dedup_suffix_is_deterministic_and_keeps_the_name_within_the_cap() {
+        assert_eq!(
+            dedup_suffix("ses_7"),
+            dedup_suffix("ses_7"),
+            "the same session, the same suffix"
+        );
+        assert_ne!(dedup_suffix("ses_7"), dedup_suffix("ses_8"));
+
+        let base = sanitize_agent_name("KB-7 TASK-BUILDER demo run (seeded)");
+        let deduped = dedup_name(&base, "ses_7");
+        assert_eq!(deduped.len(), AGENT_NAME_MAX, "the suffixed name fills the cap exactly");
+        assert!(deduped.ends_with(&dedup_suffix("ses_7")));
+        assert!(
+            deduped.starts_with("kb-7-task-builder"),
+            "the base's identity survives the truncation: {deduped}"
+        );
+
+        // A short base keeps its full length + suffix.
+        let short = dedup_name("kb-1", "ses_1");
+        assert_eq!(short, format!("kb-1{}", dedup_suffix("ses_1")));
+        assert!(short.len() <= AGENT_NAME_MAX);
+    }
+
+    #[test]
+    fn conflict_detection_reads_herdr_server_errors() {
+        // Server errors are JSON on stderr; the match is deliberately broad.
+        assert!(looks_like_name_conflict(
+            r#"{"error":{"code":"agent_name_exists","message":"an agent with that name already exists"}}"#
+        ));
+        assert!(looks_like_name_conflict("name taken"));
+        assert!(looks_like_name_conflict("duplicate agent"));
+        assert!(!looks_like_name_conflict(
+            r#"{"error":{"code":"pane_not_at_prompt","message":"the pane is not at a shell prompt"}}"#
+        ));
+
+        assert!(looks_like_not_ready(
+            r#"{"error":{"code":"agent_not_ready","message":"the agent is not ready"}}"#
+        ));
+        assert!(looks_like_not_ready("agent not ready yet"));
+        assert!(!looks_like_not_ready(
+            r#"{"error":{"code":"pane_not_at_prompt","message":"the pane is not at a shell prompt"}}"#
+        ));
     }
 }

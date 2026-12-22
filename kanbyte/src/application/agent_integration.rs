@@ -120,7 +120,7 @@ impl AgentIntegrationService {
             .await?;
         let run = self
             .runs
-            .attach_herdr_tab(run.db_id, herdr.open_tab(&session_name))
+            .attach_herdr_tab(run.db_id, herdr.open_tab(&session_name, session.as_str()))
             .await?;
 
         self.events
@@ -213,8 +213,9 @@ impl AgentIntegrationService {
                 .await?;
 
             // Just after the owning agent's tab: roster order preserves the
-            // builder-then-reviewer sequence (agent-integration R2).
-            let tab = herdr.open_tab(&session_name);
+            // builder-then-reviewer sequence (agent-integration R2). The tab
+            // binds THIS sub-agent's session — not the owning one.
+            let tab = herdr.open_tab(&session_name, sub_session.as_str());
             run = self.runs.attach_herdr_tab(run.db_id, tab).await?;
 
             self.events
