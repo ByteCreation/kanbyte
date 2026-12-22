@@ -14,8 +14,8 @@ use app::application::live_spawn::LiveSpawnService;
 use app::application::settings::SettingsService;
 use app::application::stage_prompts::StagePromptStore;
 use app::domain::{
-    Actor, AgentRegistryEntry, AgentRepository, EdgeKind, Herdr, HerdrTabId, RunStatus, SessionDriver,
-    SessionDriverError, SessionId, SettingKey, Stage, ThinkingLevel,
+    Actor, AgentRegistryEntry, AgentRepository, EdgeKind, Herdr, HerdrTabId, HerdrWorkspaceId, RunStatus,
+    SessionDriver, SessionDriverError, SessionId, SettingKey, Stage, ThinkingLevel,
 };
 use app::infra::sqlite::agent_registry::SqliteAgentRepository;
 use app::infra::sqlite::chain::ChainRepository;
@@ -169,13 +169,36 @@ async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
 struct RecordingHerdr {
     opened: Vec<String>,
     opened_ids: Vec<String>,
+    opened_in: Vec<HerdrWorkspaceId>,
+    ensured: Vec<String>,
+    workspaces: Vec<(String, HerdrWorkspaceId)>,
     closed: Vec<HerdrTabId>,
     archived: Vec<String>,
     next_tab_id: u64,
+    next_workspace_id: u64,
 }
 
 impl Herdr for RecordingHerdr {
-    fn open_tab(&mut self, session_name: &str, session_id: &str) -> HerdrTabId {
+    fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId {
+        self.ensured.push(ticket_ref.to_string());
+        // One workspace per reference: a repeat ensure reuses the handle
+        // (idempotency, add-herdr-ticket-workspaces D1).
+        if let Some((_, workspace)) = self.workspaces.iter().find(|(seen, _)| seen == ticket_ref) {
+            return *workspace;
+        }
+        let workspace = HerdrWorkspaceId::new(self.next_workspace_id);
+        self.next_workspace_id += 1;
+        self.workspaces.push((ticket_ref.to_string(), workspace));
+        workspace
+    }
+
+    fn open_tab_in_workspace(
+        &mut self,
+        workspace: HerdrWorkspaceId,
+        session_name: &str,
+        session_id: &str,
+    ) -> HerdrTabId {
+        self.opened_in.push(workspace);
         self.opened.push(session_name.to_string());
         self.opened_ids.push(session_id.to_string());
         let tab = HerdrTabId::new(self.next_tab_id);
@@ -286,6 +309,25 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         herdr.opened_ids,
         ["ses_1", "ses_2", "ses_3"],
         "each tab binds its OWN OpenCode session — the owner's, then each sub-agent's"
+    );
+
+    // add-herdr-ticket-workspaces: the ticket's workspace is ensured and
+    // EVERY tab — the owner's and the roster's — lands inside it (one
+    // workspace per reference; the Go sequence/gates are unchanged).
+    assert!(
+        herdr.ensured.iter().all(|ensured_ref| ensured_ref == &reference),
+        "every ensure targets the ticket reference: {:?}",
+        herdr.ensured
+    );
+    assert_eq!(
+        herdr.workspaces.len(),
+        1,
+        "ONE workspace for the reference — never a second"
+    );
+    assert!(
+        herdr.opened_in.iter().all(|workspace| *workspace == herdr.opened_in[0]),
+        "the owning + roster tabs all carry the ticket's workspace handle: {:?}",
+        herdr.opened_in
     );
 
     // R5 — the stage prompt, behind the connection header (L6).

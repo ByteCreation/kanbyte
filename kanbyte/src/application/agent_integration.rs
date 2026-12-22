@@ -76,7 +76,9 @@ impl AgentIntegrationService {
     /// R1 — owning-agent acceptance: the owning KanByte agent renames its
     /// OpenCode session to `<REF> <very short title>` (the domain naming
     /// helper), the owning [`AgentRun`] (role `None`) is minted as the pairing
-    /// record, the agent's herdr tab is opened and attached (roster tabs follow
+    /// record, the ticket's herdr workspace is ensured (created on this FIRST
+    /// tab-opening spawn, reused by every later one — add-herdr-ticket-
+    /// workspaces) and the agent's tab opens inside it (roster tabs follow
     /// "just after" it — R2), and the rename is logged as
     /// [`EventKind::SubAgentRenamed`] (the log's only rename kind; the detail
     /// marks it as the owning session) with the caller's actor channel.
@@ -118,9 +120,17 @@ impl AgentIntegrationService {
                 opencode_session_id: Some(session.as_str().to_string()),
             })
             .await?;
+        // The ticket's herdr workspace is ensured BEFORE the owning tab
+        // opens (add-herdr-ticket-workspaces D1): the ticket's FIRST
+        // tab-opening spawn creates the workspace labeled with the
+        // reference; every later tab-opening spawn reuses it by label.
+        let workspace = herdr.ensure_workspace(ticket_reference);
         let run = self
             .runs
-            .attach_herdr_tab(run.db_id, herdr.open_tab(&session_name, session.as_str()))
+            .attach_herdr_tab(
+                run.db_id,
+                herdr.open_tab_in_workspace(workspace, &session_name, session.as_str()),
+            )
             .await?;
 
         self.events
@@ -214,8 +224,12 @@ impl AgentIntegrationService {
 
             // Just after the owning agent's tab: roster order preserves the
             // builder-then-reviewer sequence (agent-integration R2). The tab
-            // binds THIS sub-agent's session — not the owning one.
-            let tab = herdr.open_tab(&session_name, sub_session.as_str());
+            // binds THIS sub-agent's session — not the owning one — and lands
+            // inside the ticket's workspace (ensure is idempotent per ticket:
+            // the owning acceptance already created it, add-herdr-ticket-
+            // workspaces D1).
+            let workspace = herdr.ensure_workspace(ticket_reference);
+            let tab = herdr.open_tab_in_workspace(workspace, &session_name, sub_session.as_str());
             run = self.runs.attach_herdr_tab(run.db_id, tab).await?;
 
             self.events
