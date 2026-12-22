@@ -27,7 +27,7 @@ KanByte SHALL provide a full-flow e2e suite walking Brief → Spec → Tasks →
 
 ### Requirement: Generated-code isolation
 
-Code generated during a run SHALL land only in the per-run isolated workspace. The kanbyte repository, the developer's real OpenCode server, and real herdr SHALL NOT be touched: isolation is structural (a shim or a dedicated server rooted at the workspace, a throwaway database, hermetic herdr), and the suite SHALL assert the repository git-clean before and after every run.
+Code generated during a run SHALL land only in the per-run isolated workspace, structurally disjoint from the kanbyte project directory regardless of the generated code's language or framework. The kanbyte repository, the developer's real OpenCode server, and real herdr SHALL NOT be touched — isolation is structural (workspace-rooted server, throwaway database, hermetic herdr) — and the suite SHALL assert the repo git-clean and the workspace tree before and after every run.
 
 #### Scenario: The repo stays clean
 
@@ -38,6 +38,11 @@ Code generated during a run SHALL land only in the per-run isolated workspace. T
 
 - **WHEN** the suite runs in hermetic mode
 - **THEN** the app talks only to the run's shim, no real OpenCode session is created, and no real herdr workspace or tab exists
+
+#### Scenario: Any language, any framework
+
+- **WHEN** the generated code is a project of any language or framework
+- **THEN** it lands entirely inside the workspace's work directory — the project directory is never written — and teardown removes it with the workspace
 
 ### Requirement: Generated-code verification
 

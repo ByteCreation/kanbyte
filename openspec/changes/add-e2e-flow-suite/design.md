@@ -1,6 +1,27 @@
 # Design
 
-## D1 — the isolation contract (owner guarantees a + b)
+## D1 — the isolation contract: project directory management (owner guarantees a + b)
+
+The app's output is **generated code**. It SHALL be excluded from the kanbyte project itself — structurally, by directory management, never by convention or hope. The strategy in one rule: **the project directory and the output directory are always disjoint; generated code — in any language, any framework — is written only inside the output directory.**
+
+### The directory layout (the output directory)
+
+Every run gets a per-run root `<WS>` (env `KANBYTE_E2E_WORKSPACE`, default a fresh `mktemp -d`), OUTSIDE the repo tree:
+
+```
+<WS>/
+├── work/          # the agents' world — EVERY generated file lands here, nothing else
+├── evidence/      # assertion log, shim recording, artifact snapshot
+└── db.sqlite      # the throwaway app database (DATABASE_URL env → here)
+```
+
+The kanbyte repo is the PROJECT directory: read-only to the test, never the cwd of anything the suite spawns, never written by any spawned process.
+
+### Why this holds for ANY framework / language
+
+The containment is the **filesystem + process cwd**, not a framework hook. Whatever the generated code is — a Rust crate, a Python package, a JS/React app, a shell script — the process that writes it has its cwd at `<WS>/work` (live mode: the dedicated OpenCode instance's process cwd; hermetic mode: the shim, which records the target). There is no `.gitignore`, no build-tool config, no language sandbox to misconfigure — **the directory boundary IS the sandbox**. A generated `node_modules/`, a Rust `target/`, a Python `.venv/` all land inside `<WS>/work/` and are removed with it at teardown.
+
+### The three structural levers
 
 Generated code is contained **structurally**, by three levers — never by hope:
 
@@ -8,7 +29,13 @@ Generated code is contained **structurally**, by three levers — never by hope:
 2. **The OpenCode endpoint**: the app's `OPENCODE_API_URL` points at (hermetic mode) the full-flow shim, or (live mode) a **dedicated real OpenCode instance launched with its process cwd = `<WS>/work`**. The adapter sends no working directory (the hinge found in the proposal), so the server's root IS the containment — generated code physically cannot leave `<WS>/work` in either mode. The developer's real server (`.env`'s `OPENCODE_API_URL`) is never touched; the suite's process env wins over `.env` (the established `webserver.sh` pattern).
 3. **herdr**: hermetic mode points `HERDR_BIN` at a dead path (the established pattern — synthetic tab handles, DB records still attach, no real workspace/tab). Live mode MAY use the real herdr; workspaces are labeled by ticket reference and the run's refs are cleaned in teardown (D6).
 
-**Repo integrity is asserted, not assumed**: the harness records `git -C <repo> status --porcelain` before the run and after teardown; ANY diff fails the run (guarantee a, enforced). The throwaway DB (`E2E_DB_FILE`-style, deleted on boot — the existing pattern) keeps the app's state out of the repo too. Secrets: the run's seed token is a random value generated into the env per run — never committed, never in an example (N2).
+### Enforcement — asserted, not assumed
+
+- **Repo integrity**: `git -C <repo> status --porcelain` recorded before the run AND after teardown; ANY diff fails the run (guarantee a, enforced).
+- **Workspace tree**: a post-run snapshot asserts every generated file is under `<WS>/work/`; anything outside fails the run (guarantee b).
+- **Lifecycle**: create (fresh `<WS>` per run) → generate → verify (the D5 artifact contract) → teardown (trap removes the whole `<WS>`; `--keep-evidence` preserves `evidence/`). Rerun = fresh `<WS>`, zero carried state (guarantee d).
+
+Secrets: the run's seed token is a random value generated into the env per run — never committed, never in an example (N2).
 
 ## D2 — suite architecture: one entry point, three legs
 
