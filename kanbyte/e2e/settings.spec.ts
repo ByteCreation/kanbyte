@@ -15,7 +15,7 @@
 // so this leg asserts the resulting STATE via the UI + GET snapshot instead.
 import { expect, test } from '@playwright/test';
 
-import { apiDelete, apiGet } from './helpers/api';
+import { apiDelete, apiGet, apiPost } from './helpers/api';
 
 interface SettingResource {
     key: string;
@@ -305,4 +305,135 @@ test('the settings controls are keyboard-operable (row: settings)', async ({ pag
     const herdrAfter = after.settings.find((item) => item.key === 'herdr_bin');
     expect(herdrAfter?.source).not.toBe('db');
     expect(herdrAfter?.value).toEqual(herdrBefore?.value);
+});
+
+test('every enterable key saves through its pane and resolves (row: settings)', async ({ page, request }) => {
+    // add-e2e-flow-suite task 7.3 — the UI door's COVERAGE counterpart to the
+    // harness's Leg B API door: all ten enterable registry keys, each driven
+    // draft-then-save through its pane (Appearance: theme; Agent runtime: the
+    // eight; Agents: default_assigned), asserting ONE PUT per changed field,
+    // the source badge flipping to db, and the value resolving. The secret
+    // (opencode_password) stays listed-valueless-and-locked (D5).
+    //
+    // The ten enterable keys + a distinctive target value each. The targets are
+    // chosen clear of every env/default baseline the Playwright boot resolves
+    // (live_spawn=false env, high_thinking=true default, herdr_bin=/nonexistent/…,
+    // opencode_api_url=the shim, kanbyte_api_base=:8000/api, …), so every draft
+    // is a genuine CHANGE (a draft equal to the resolved value would not PUT).
+    const TARGETS: Record<string, string> = {
+        theme: 'dark',
+        live_spawn: 'true',
+        opencode_model: 'llama-local/ui-probe-model',
+        opencode_api_url: 'http://127.0.0.1:9991',
+        herdr_bin: 'kbd-ui-probe',
+        heartbeat_timeout_seconds: '111',
+        stall_timeout_seconds: '222',
+        high_thinking: 'false',
+        kanbyte_api_base: 'http://127.0.0.1:9992/api',
+        'agent.default_assigned': 'e2e-ui-probe',
+    };
+    const ENTERABLE = Object.keys(TARGETS);
+    const PROBE_AGENT = 'e2e-ui-probe';
+
+    // Idempotent clean slates: clear every override this test drives, and
+    // re-register the probe agent (the default_assigned choice validates
+    // against the ENABLED pool — the agent must exist before the page loads so
+    // the select carries it as an option).
+    for (const key of ENTERABLE) {
+        await apiDelete(request, `/api/settings/${key}`).catch(() => undefined);
+    }
+    await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
+    await apiPost(request, '/api/agents', { name: PROBE_AGENT, role: 'executor', model: 'llama-local/ui-probe' });
+
+    // The PUT counter: ONE per changed field (the pane footer's contract).
+    // Registered once; reset before each pane's Save (only Save fires PUTs —
+    // the post-save reload is a GET, so the count stays scoped to the Save).
+    let putCount = 0;
+    page.on('request', (req) => {
+        if (req.method() === 'PUT' && req.url().includes('/api/settings/')) {
+            putCount += 1;
+        }
+    });
+
+    await page.goto('/settings');
+
+    const badge = (key: string) => page.getByTestId(`settings-row-${key}`).locator('span[title*="tier"]');
+
+    // -- Appearance pane: theme (a choice select). ---------------------------
+    await page.getByTestId('settings-nav-appearance').click();
+    await expect(page.getByTestId('settings-row-theme')).toBeVisible();
+    putCount = 0;
+    await page.getByLabel('Theme value').selectOption('dark');
+    await page.getByTestId('settings-save').click();
+    await expect(badge('theme')).toHaveText('db');
+    expect(putCount).toBe(1);
+
+    // -- Agent runtime pane: the eight enterable keys (the secret excluded). --
+    await page.getByTestId('settings-nav-agent-runtime').click();
+    await expect(page.getByTestId('settings-row-live_spawn')).toBeVisible();
+
+    // The two booleans edit through a true/false select; the rest are text
+    // inputs. Each draft moves off its resolved baseline (a genuine change).
+    await page.getByLabel('Live spawn value').selectOption('true');
+    await page.getByLabel('High thinking value').selectOption('false');
+    await page.getByLabel('OpenCode model value').fill(TARGETS.opencode_model);
+    await page.getByLabel('OpenCode API URL value').fill(TARGETS.opencode_api_url);
+    await page.getByLabel('herdr binary value').fill(TARGETS.herdr_bin);
+    await page.getByLabel('Heartbeat timeout (seconds) value').fill(TARGETS.heartbeat_timeout_seconds);
+    await page.getByLabel('Stall timeout (seconds) value').fill(TARGETS.stall_timeout_seconds);
+    await page.getByLabel('KanByte API base value').fill(TARGETS.kanbyte_api_base);
+
+    putCount = 0;
+    await page.getByTestId('settings-save').click();
+    // All eight badges flip to db (auto-waiting across the post-save reload).
+    for (const key of [
+        'live_spawn',
+        'opencode_model',
+        'opencode_api_url',
+        'herdr_bin',
+        'heartbeat_timeout_seconds',
+        'stall_timeout_seconds',
+        'high_thinking',
+        'kanbyte_api_base',
+    ]) {
+        await expect(badge(key)).toHaveText('db');
+    }
+    // ONE PUT per changed field — eight fields, eight PUTs.
+    expect(putCount).toBe(8);
+
+    // The secret (D5): listed, valueless, and NOT editable here (no draft
+    // control at all) — the coverage counterpart's locked-row assertion.
+    const secretRow = page.getByTestId('settings-row-opencode_password');
+    await expect(secretRow.getByText('Set via environment')).toBeVisible();
+    await expect(secretRow.locator('input, select, button')).toHaveCount(0);
+
+    // -- Agents pane: default_assigned (the choice lists the enabled pool). --
+    await page.getByTestId('settings-nav-agents').click();
+    await expect(page.getByTestId('settings-row-agent.default_assigned')).toBeVisible();
+    putCount = 0;
+    await page.getByLabel('Default assigned agent value').selectOption(PROBE_AGENT);
+    await page.getByTestId('settings-save').click();
+    await expect(badge('agent.default_assigned')).toHaveText('db');
+    expect(putCount).toBe(1);
+
+    // -- The resolved state: every enterable key now reads source=db with the
+    // target value (one GET snapshot — the server stays the source of truth). --
+    const body = await apiGet<SettingsBody>(request, '/api/settings');
+    for (const key of ENTERABLE) {
+        const setting = body.settings.find((item) => item.key === key);
+        expect(setting?.source, `${key} source`).toBe('db');
+        // Booleans resolve to a boolean; the rest to the target string.
+        if (key === 'live_spawn' || key === 'high_thinking') {
+            expect(setting?.value, `${key} value`).toBe(TARGETS[key] === 'true');
+        } else {
+            expect(String(setting?.value), `${key} value`).toBe(TARGETS[key]);
+        }
+    }
+
+    // -- Cleanup: clear every override + remove the probe agent (the registry
+    // back to its baseline; the shared DB stays clean for the next run). -----
+    for (const key of ENTERABLE) {
+        await apiDelete(request, `/api/settings/${key}`).catch(() => undefined);
+    }
+    await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
 });
