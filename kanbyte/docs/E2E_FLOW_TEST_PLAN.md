@@ -292,6 +292,11 @@ bash e2e/full-flow/run.sh --live            # after the gating legs
   two-run live proof.
 - Manual stray fallback after a failed live run: `herdr workspace list` + close the
   run's workspaces by label (the refs are known: `KB-1`, `KB-2`, …).
+- **Owner acceptance (2026-12-22)**: the 8/9 live-leg evidence is ACCEPTED as-is —
+  the one miss is the timebox artifact (partial supervisor walk vs. 8-min box), the
+  D5 contract verified 4/4 against real agents' output; no investigation. The
+  remaining live path (dev-server instance + the real OpenCode server + real herdr +
+  gate ON) is the owner-triggered smoke — see `docs/LIVE_SMOKE_RUNBOOK.md`.
 
 ## 8. Leg B — settings coverage (D9)
 
