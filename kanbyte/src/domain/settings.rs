@@ -153,9 +153,11 @@ pub enum SettingKey {
 
 impl SettingKey {
     /// Every key in registry order (the page lists them in this order, grouped).
+    /// `LiveSpawn` sits LAST (add-developer-section-deep-links D1): the page
+    /// groups in prop order, so the Developer group renders as the LAST nav
+    /// section — after `AgentDefaultAssigned`, the Agents group's only item.
     pub const ALL: [SettingKey; 11] = [
         SettingKey::Theme,
-        SettingKey::LiveSpawn,
         SettingKey::OpencodeModel,
         SettingKey::OpencodeApiUrl,
         SettingKey::HerdrBin,
@@ -165,6 +167,7 @@ impl SettingKey {
         SettingKey::KanbyteApiBase,
         SettingKey::OpencodePassword,
         SettingKey::AgentDefaultAssigned,
+        SettingKey::LiveSpawn,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -192,10 +195,13 @@ impl SettingKey {
     }
 
     /// The page group (data-driven from the registry — new groups are additive;
-    /// the Agents group opened with add-agent-registry, gap G4).
+    /// the Agents group opened with add-agent-registry, gap G4; the Developer
+    /// group — the home for developer-facing settings — with
+    /// add-developer-section-deep-links).
     pub fn group(self) -> &'static str {
         match self {
             Self::Theme => "Appearance",
+            Self::LiveSpawn => "Developer",
             Self::AgentDefaultAssigned => "Agents",
             _ => "Agent runtime",
         }
@@ -212,10 +218,13 @@ impl SettingKey {
                 "How kanbyte looks to you — the theme applies on the next render; unset follows your OS preference.",
             ),
             "Agent runtime" => Some(
-                "How kanbyte reaches the agent runtime — spawn gates, model pins, endpoints, and the stall sweep's timing. Every value takes effect live.",
+                "How kanbyte reaches the agent runtime — model pins, endpoints, and the stall sweep's timing. Every value takes effect live.",
             ),
             "Agents" => Some(
                 "The agent registry kanbyte may assign work to, and the default assigned agent new tickets fall back to.",
+            ),
+            "Developer" => Some(
+                "Developer-facing settings — kanbyte's own development and supervision switches, starting with the Go-trigger live-spawn cost gate. Every value takes effect live.",
             ),
             _ => None,
         }
@@ -563,6 +572,32 @@ mod tests {
         // group added to `group()` without a description entry) carries None —
         // the pane renders without the helper line.
         assert_eq!(SettingKey::group_description("Not a registry group"), None);
+    }
+
+    #[test]
+    fn the_developer_group_homes_live_spawn_and_renders_last() {
+        // add-developer-section-deep-links D1: the Developer group homes the
+        // developer-facing settings — today `live_spawn` and only it; every
+        // other key's group is unchanged.
+        let expected: [(SettingKey, &str); 11] = [
+            (SettingKey::Theme, "Appearance"),
+            (SettingKey::OpencodeModel, "Agent runtime"),
+            (SettingKey::OpencodeApiUrl, "Agent runtime"),
+            (SettingKey::HerdrBin, "Agent runtime"),
+            (SettingKey::HeartbeatTimeoutSeconds, "Agent runtime"),
+            (SettingKey::StallTimeoutSeconds, "Agent runtime"),
+            (SettingKey::HighThinking, "Agent runtime"),
+            (SettingKey::KanbyteApiBase, "Agent runtime"),
+            (SettingKey::OpencodePassword, "Agent runtime"),
+            (SettingKey::AgentDefaultAssigned, "Agents"),
+            (SettingKey::LiveSpawn, "Developer"),
+        ];
+        for (key, group) in expected {
+            assert_eq!(key.group(), group, "{} groups as pinned", key.as_str());
+        }
+        // The nav position rides the group's FIRST item's position in ALL:
+        // LiveSpawn at the END renders Developer as the LAST nav section.
+        assert_eq!(SettingKey::ALL.last(), Some(&SettingKey::LiveSpawn));
     }
 
     #[test]

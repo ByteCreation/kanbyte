@@ -27,6 +27,17 @@ import type { SettingResource } from '../types/settings';
 // matching items (label / key / effective value, case-insensitive); sections
 // without a match leave the nav while filtering is active.
 //
+// Sections are deep-linkable (add-developer-section-deep-links D3): the URL's
+// `?section=<slug>` param addresses a section (the slug is the group's
+// existing testid slug — exact, case-sensitive match). A matching slug
+// activates that section on landing; missing/unknown falls back to the
+// default first group, no error. A nav click syncs the URL via history
+// REPLACE (other query params preserved; no history entry, no server
+// round-trip); the page NEVER rewrites the URL on mount — a clean /settings
+// visit stays clean. The server ignores the param: the selection (and its
+// URL reflection) stays client state; saves preserve it (router.reload keeps
+// the URL + the client-state preservation keeps the pane open).
+//
 // Kept from the single-list page (add-settings-page): effective value +
 // source badge (db/env/default) + validation + take-effect per item; secrets
 // (D5) listed valueless with the "edit via environment" note; the "← Board"
@@ -509,7 +520,16 @@ export default function Settings({ settings, agents }: Props) {
     const poolNames = agents.filter((entry) => entry.enabled).map((entry) => entry.name);
 
     // --- shell state (client-side; the ITEMS stay the server-resolved prop) ---
-    const [active, setActive] = useState<string>(() => groups[0]?.name ?? '');
+    // The active section initializes from the URL's `section` param (deep
+    // links, add-developer-section-deep-links D3): an exact case-sensitive
+    // slug match activates that group; missing/unknown falls back to the
+    // default first group, no error. NO URL write on mount — the URL gains
+    // `section` only on the first nav click.
+    const [active, setActive] = useState<string>(() => {
+        const requested = new URLSearchParams(window.location.search).get('section');
+        const match = groups.find((group) => slug(group.name) === requested);
+        return match?.name ?? groups[0]?.name ?? '';
+    });
     const [filter, setFilter] = useState('');
     // The drafts: CHANGED values only, keyed by setting key. A field absent
     // from the map reads its resolved effective value — Cancel drops the
@@ -520,6 +540,17 @@ export default function Settings({ settings, agents }: Props) {
     const [saving, setSaving] = useState(false);
 
     const activeGroup = groups.find((group) => group.name === active) ?? groups[0];
+
+    // Nav click: select the section AND sync the URL (deep links, D3) —
+    // history REPLACE (section selection is ephemeral client state, not
+    // navigation history): no history entry, no server round-trip, other
+    // query params preserved. The URL always reflects the current selection.
+    const selectSection = (name: string): void => {
+        setActive(name);
+        const url = new URL(window.location.href);
+        url.searchParams.set('section', slug(name));
+        window.history.replaceState(null, '', url);
+    };
 
     // --- the settings-local filter (D4): the nav + the pane contents narrow
     // to the matching items (label / key / effective value,
@@ -625,7 +656,7 @@ export default function Settings({ settings, agents }: Props) {
                                             type="button"
                                             data-testid={`settings-nav-${slug(group.name)}`}
                                             aria-current={isActive ? 'true' : undefined}
-                                            onClick={() => setActive(group.name)}
+                                            onClick={() => selectSection(group.name)}
                                             className={`rounded px-3 py-1.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 ${
                                                 isActive
                                                     ? 'bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900'

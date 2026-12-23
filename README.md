@@ -73,7 +73,7 @@ Throughout: a **supervisor sweep** heartbeats every run, detects stalls, and *re
 
 ## How to use it
 
-- **As a human:** open the board in a browser, watch cards advance, press the controls above, use History to see everything that happened, manage the agent registry (names, roles, model pins, icons; plus the default assigned agent) and the appearance/runtime settings from **Settings** — a sectioned page (Appearance / Agent runtime / Agents panes) with draft-then-save edits — and query the database by id when you need the raw truth.
+- **As a human:** open the board in a browser, watch cards advance, press the controls above, use History to see everything that happened, manage the agent registry (names, roles, model pins, icons; plus the default assigned agent) and the appearance/runtime settings from **Settings** — a sectioned page (Appearance / Agent runtime / Agents / Developer panes) with draft-then-save edits — and query the database by id when you need the raw truth.
 - **As an agent / Overseer:** authenticate with a scoped token and drive the same API (`POST /api/tickets`, stage triggers, todo creation + status updates, heartbeats…). The agent-facing docs ([`kanbyte/docs/AGENT_API.md`](kanbyte/docs/AGENT_API.md), built with the API) teach the conventions; the [parity matrix](kanbyte/docs/parity-matrix.md) maps every control to its endpoint.
 
 ### Running it

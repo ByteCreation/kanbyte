@@ -42,7 +42,14 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(page.getByTestId('settings-nav-appearance')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agent-runtime')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agents')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-developer')).toBeVisible();
     await expect(page.getByTestId('settings-nav-appearance')).toHaveAttribute('aria-current', 'true');
+    // Developer is the LAST nav section (add-developer-section-deep-links D1:
+    // live_spawn sits at the END of the registry, so the group renders last);
+    // Appearance stays the default-on-arrival section.
+    const navButtons = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
+    await expect(navButtons).toHaveCount(4);
+    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-developer');
 
     // The active pane: heading = the group label, helper line = the group's
     // description, and the Appearance items render.
@@ -59,9 +66,9 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(page.getByTestId('settings-nav-appearance')).not.toHaveAttribute('aria-current', 'true');
 
     // All eleven registry items render across the panes (D8 +
-    // add-agent-registry) — the runtime pane carries nine, the secret last.
+    // add-agent-registry + add-developer-section-deep-links) — the runtime
+    // pane carries eight, the secret last there.
     for (const key of [
-        'live_spawn',
         'opencode_model',
         'opencode_api_url',
         'herdr_bin',
@@ -75,6 +82,15 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     }
     await page.getByTestId('settings-nav-agents').click();
     await expect(page.getByTestId('settings-row-agent.default_assigned')).toBeVisible();
+
+    // The Developer pane (add-developer-section-deep-links): live_spawn moved
+    // out of Agent runtime into its own section — the row renders there, with
+    // the group's helper text under the heading.
+    await page.getByTestId('settings-nav-developer').click();
+    const developerPane = page.getByTestId('settings-pane-developer');
+    await expect(developerPane.getByRole('heading', { name: 'Developer', level: 2 })).toBeVisible();
+    await expect(developerPane.getByTestId('settings-pane-description')).not.toBeEmpty();
+    await expect(developerPane.getByTestId('settings-row-live_spawn')).toBeVisible();
 
     // The secret item (D5): listed, valueless, NOT editable here — no draft
     // control at all (the read-then-Edit toggle is gone; secrets stay locked).
@@ -166,7 +182,7 @@ test('the live_spawn draft writes and clears a db override (row: settings)', asy
     const override = baseline ? 'false' : 'true';
 
     await page.goto('/settings');
-    await page.getByTestId('settings-nav-agent-runtime').click();
+    await page.getByTestId('settings-nav-developer').click();
     // The row shows env as the source until an override exists.
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('env');
 
@@ -205,6 +221,7 @@ test('the settings filter narrows the nav and the pane contents (row: settings)'
     await expect(page.getByTestId('settings-nav-agent-runtime')).toBeVisible();
     await expect(page.getByTestId('settings-nav-appearance')).toHaveCount(0);
     await expect(page.getByTestId('settings-nav-agents')).toHaveCount(0);
+    await expect(page.getByTestId('settings-nav-developer')).toHaveCount(0);
     const heartbeatRow = page.getByTestId('settings-row-heartbeat_timeout_seconds');
     await expect(heartbeatRow).toBeVisible();
     await expect(heartbeatRow).toHaveAttribute('data-match', 'true');
@@ -232,6 +249,44 @@ test('the settings filter narrows the nav and the pane contents (row: settings)'
     await filter.fill('');
     await expect(page.getByTestId('settings-nav-appearance')).toBeVisible();
     await expect(page.getByTestId('settings-row-theme')).toBeVisible();
+});
+
+test('the section deep link activates the section and the nav click syncs the URL (row: settings)', async ({
+    page,
+}) => {
+    // add-developer-section-deep-links D3: ?section=<slug> addresses a section
+    // (the slug is the group's existing testid slug — exact, case-sensitive
+    // match). The server ignores the param; the selection is client state read
+    // on mount.
+    await page.goto('/settings?section=developer&keep=me');
+    const developerPane = page.getByTestId('settings-pane-developer');
+    await expect(developerPane.getByRole('heading', { name: 'Developer', level: 2 })).toBeVisible();
+    await expect(developerPane.getByTestId('settings-row-live_spawn')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-developer')).toHaveAttribute('aria-current', 'true');
+
+    // A nav click updates the URL's section param — history REPLACE: no page
+    // reload (the marker set below survives — a reload would wipe it), no
+    // server round-trip, and the OTHER query params preserved.
+    await page.evaluate(() => {
+        (window as unknown as { deepLinkMarker?: boolean }).deepLinkMarker = true;
+    });
+    await page.getByTestId('settings-nav-agents').click();
+    await expect(page).toHaveURL(/\/settings\?section=agents&keep=me$/);
+    expect(await page.evaluate(() => (window as unknown as { deepLinkMarker?: boolean }).deepLinkMarker)).toBe(true);
+    await expect(page.getByTestId('settings-pane-agents')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-appearance')).not.toHaveAttribute('aria-current', 'true');
+});
+
+test('an unknown section slug falls back to the default section without error (row: settings)', async ({ page }) => {
+    // add-developer-section-deep-links D3: an unknown `section` value falls
+    // back to the default first section (Appearance) — no error surfaced.
+    await page.goto('/settings?section=nope');
+    await expect(page.getByTestId('settings-pane-appearance')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-appearance')).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('settings-row-theme')).toBeVisible();
+    // No error surfaced: the toast stack renders nothing (it returns null
+    // while empty).
+    await expect(page.getByTestId('action-toasts')).toHaveCount(0);
 });
 
 test('a partial section save stands the successful field and keeps the failed draft (row: settings)', async ({
@@ -311,9 +366,11 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     // add-e2e-flow-suite task 7.3 — the UI door's COVERAGE counterpart to the
     // harness's Leg B API door: all ten enterable registry keys, each driven
     // draft-then-save through its pane (Appearance: theme; Agent runtime: the
-    // eight; Agents: default_assigned), asserting ONE PUT per changed field,
-    // the source badge flipping to db, and the value resolving. The secret
-    // (opencode_password) stays listed-valueless-and-locked (D5).
+    // seven; Developer: live_spawn — add-developer-section-deep-links moved
+    // it out of the runtime pane; Agents: default_assigned), asserting ONE PUT
+    // per changed field, the source badge flipping to db, and the value
+    // resolving. The secret (opencode_password) stays listed-valueless-and-
+    // locked (D5).
     //
     // The ten enterable keys + a distinctive target value each. The targets are
     // chosen clear of every env/default baseline the Playwright boot resolves
@@ -368,13 +425,11 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await expect(badge('theme')).toHaveText('db');
     expect(putCount).toBe(1);
 
-    // -- Agent runtime pane: the eight enterable keys (the secret excluded). --
+    // -- Agent runtime pane: the seven enterable keys (the secret excluded). --
     await page.getByTestId('settings-nav-agent-runtime').click();
-    await expect(page.getByTestId('settings-row-live_spawn')).toBeVisible();
 
-    // The two booleans edit through a true/false select; the rest are text
+    // The boolean edits through a true/false select; the rest are text
     // inputs. Each draft moves off its resolved baseline (a genuine change).
-    await page.getByLabel('Live spawn value').selectOption('true');
     await page.getByLabel('High thinking value').selectOption('false');
     await page.getByLabel('OpenCode model value').fill(TARGETS.opencode_model);
     await page.getByLabel('OpenCode API URL value').fill(TARGETS.opencode_api_url);
@@ -385,9 +440,8 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
 
     putCount = 0;
     await page.getByTestId('settings-save').click();
-    // All eight badges flip to db (auto-waiting across the post-save reload).
+    // All seven badges flip to db (auto-waiting across the post-save reload).
     for (const key of [
-        'live_spawn',
         'opencode_model',
         'opencode_api_url',
         'herdr_bin',
@@ -398,8 +452,8 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     ]) {
         await expect(badge(key)).toHaveText('db');
     }
-    // ONE PUT per changed field — eight fields, eight PUTs.
-    expect(putCount).toBe(8);
+    // ONE PUT per changed field — seven fields, seven PUTs.
+    expect(putCount).toBe(7);
 
     // The secret (D5): listed, valueless, and NOT editable here (no draft
     // control at all) — the coverage counterpart's locked-row assertion.
@@ -414,6 +468,17 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await page.getByLabel('Default assigned agent value').selectOption(PROBE_AGENT);
     await page.getByTestId('settings-save').click();
     await expect(badge('agent.default_assigned')).toHaveText('db');
+    expect(putCount).toBe(1);
+
+    // -- Developer pane: live_spawn (add-developer-section-deep-links — the
+    // Developer group renders LAST; the leg drives the row through ITS pane:
+    // nav click → row visible → the true/false select → Save → badge db). ---
+    await page.getByTestId('settings-nav-developer').click();
+    await expect(page.getByTestId('settings-row-live_spawn')).toBeVisible();
+    putCount = 0;
+    await page.getByLabel('Live spawn value').selectOption('true');
+    await page.getByTestId('settings-save').click();
+    await expect(badge('live_spawn')).toHaveText('db');
     expect(putCount).toBe(1);
 
     // -- The resolved state: every enterable key now reads source=db with the
