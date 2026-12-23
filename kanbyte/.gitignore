@@ -19,4 +19,6 @@
 /target
 /test-results
 /playwright-report
+# kanbyte-package.sh staging output (add-in-project-mode)
+/dist
 Thumbs.db

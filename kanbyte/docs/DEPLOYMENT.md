@@ -104,3 +104,119 @@ docker buildx build --platform linux/arm64 -t kanbyte:arm64 --load .
 ```
 
 Run it on any arm64 (or emulated) host exactly as above.
+
+## In-project (.kanbyte/) deployment
+
+The second supported deployment shape (add-in-project-mode): a consuming
+project carries kanbyte in a hidden `.kanbyte/` vendored subtree — part of the
+project and separate from it at the same time, the host-native equivalent of
+the Docker one-container-per-project model. Same codebase, zero app-code
+divergence: the layout maps 1:1 onto the container model (`app/` ≈ image
+contents, `config/` ≈ environment, `state/` ≈ the named volume's database +
+logs); Docker deployment stays supported and unchanged. The platform-and-testing
+"Stack pinning and packaging" + "Host portability" requirements are not
+superseded — the wrapper computes every runtime path at RUNTIME from its own
+location (no absolute path is baked anywhere), so moving a project directory
+never breaks an instance.
+
+```
+<project>/
++-- .gitignore            (.kanbyte/ ignored)
++-- .kanbyte/
+    +-- VERSION           pinned release (kanbyte's "composer.lock")
+    +-- kanbyte           the wrapper — run THIS (.kanbyte/kanbyte serve)
+    +-- app/              vendored tool (immutable per version): binary + public/ + resources/views/
+    +-- app/storage       anchor symlink → ../state (re-created on every install/update)
+    +-- config/           per-project .env (gitignored; holds secrets; the APP_KEY lives here)
+    +-- state/            evolving data (gitignored): kanbyte.sqlite + logs/
+    +-- workspaces/       isolated agent output (gitignored), per ticket ref: <REF>/work/
+```
+
+### Install
+
+From a kanbyte checkout (or a copy of the packaged payload):
+
+```sh
+scripts/kanbyte-install.sh <project-dir> [payload]
+```
+
+The payload is a packaged dir or tarball (from `scripts/kanbyte-package.sh`),
+or the kanbyte source repo itself (local-build path — `cargo build` +
+`npm run build` first; omitted payload defaults to the script's own repo).
+Install scaffolds `.kanbyte/`: the `app/` payload, `VERSION`, `config/.env`
+from the template with a GENERATED `APP_KEY` (`key:generate --show` prints
+without changing `.env`), `state/` + `logs/` + `workspaces/`, the
+`app/storage → ../state` anchor, the generated `kanbyte` wrapper, a
+`.kanbyte/` gitignore entry, and `.kanbyte/README.md` (the layout + the
+agent-output workspace convention for that project).
+
+### Run
+
+```sh
+<project>/.kanbyte/kanbyte serve    # applies compiled migrations, then serves
+curl -i http://127.0.0.1:8000/up    # expect 200
+```
+
+The wrapper sources `config/.env` into the process env, computes
+`APP_BASE_PATH` at runtime, and `cd`s into `.kanbyte/` before exec'ing the
+binary — neutralizing the framework's CWD `.env` discovery so a host `.env`
+in the project root can never leak framework keys the template doesn't set.
+No nginx needed: the binary serves `public/` itself.
+
+### Update
+
+Re-run the installer against the same project with the new payload —
+idempotent by design: `app/` + `VERSION` are replaced, `config/` + `state/`
+survive untouched (settings overrides, tickets, history stand; the APP_KEY is
+never regenerated), the anchor is re-created, and the next start migrates the
+new schema (the Docker entrypoint's proven sequence).
+
+### Uninstall
+
+```sh
+rm -rf <project>/.kanbyte/
+```
+
+DESTRUCTIVE — `state/` is the project's kanbyte data (database, logs, and the
+APP_KEY that decrypts its cookies). No undo; there is deliberately no
+one-command uninstall script.
+
+### Config template
+
+`kanbyte/config/.kanbyte.env.example` — placeholders only, no secrets,
+mirroring `.env.example` discipline, with the EXACT env names of the Docker
+env set (`APP_ENV`, `APP_DEBUG`, `DB_CONNECTION`, `APP_URL`, `DATABASE_URL`
+(relative — resolves through the anchor onto `state/kanbyte.sqlite`),
+`SERVER_HOST`, `SERVER_PORT`, `LOG_CHANNEL=daily`, `APP_KEY` (install fills),
+`KANBYTE_LIVE_SPAWN`, `KANBYTE_API_BASE`, the timeout pair,
+`KANBYTE_HIGH_THINKING`, the OpenCode block, `HERDR_BIN`). EVERY value is
+DOUBLE-QUOTED on purpose: the wrapper shell-sources the file, and an unquoted
+`&` would truncate `DATABASE_URL` at the first `&` (losing
+`journal_mode=wal`/`synchronous=normal`) — double quotes are compatible with
+both the shell and dotenvy.
+
+### Port override (a dev instance on the same machine)
+
+Edit `SERVER_PORT` in `.kanbyte/config/.env` and keep `APP_URL` +
+`KANBYTE_API_BASE` tracking it (both templates reference `<SERVER_PORT>`,
+resolved at install). The framework's TrustHosts middleware ignores the port
+in its host check, but `APP_URL` DRIVES GENERATED URLs — Docker pairs the two
+(`KANBYTE_APP_URL` + `KANBYTE_PORT`); the in-project layout does the same in
+one file.
+
+### VERSION pin commit (optional, documented — not the install default)
+
+The install default gitignores the whole subtree (`.kanbyte/`). Git cannot
+re-include files inside an ignored directory, so committing the VERSION pin
+requires the CONTENTS-ignore variant instead:
+
+```
+.kanbyte/*
+!.kanbyte/VERSION
+```
+
+Then `.kanbyte/VERSION` is tracked (the pin survives `git clean` of the
+subtree) while `app/`, `config/`, `state/`, and `workspaces/` stay ignored.
+The repo has 0 tags today: `git describe --tags --always` stamps a bare
+commit hash until the first tag — fine as an immutable pin; tag releases when
+convenient.

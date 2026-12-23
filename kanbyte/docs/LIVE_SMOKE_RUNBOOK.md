@@ -28,6 +28,13 @@ itself.
 - **Abort criteria**: stray agents after cleanup · session count > estimate +50% ·
   app 500s · agent misbehavior · the owner calls it. Stop, clean up, report.
 
+**In-project deployments**: this runbook targets the dev-server instance. If kanbyte
+instead runs from a consuming project's `.kanbyte/` vendored subtree
+(add-in-project-mode), the D1 workspace base generalizes to
+`<project>/.kanbyte/workspaces/<REF>/work/` (gitignored, disjoint from project
+code; PRODUCTION agent work → the project repo) — steering unchanged, and the
+dev-board walk below is unaffected.
+
 ## Preconditions
 
 1. Dev server runs the current binary (`/up` → 200; record the pid).
