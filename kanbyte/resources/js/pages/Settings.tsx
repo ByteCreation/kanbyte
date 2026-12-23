@@ -2,7 +2,9 @@ import { Head, router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
+import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
 import { performAction } from '../lib/boardActions';
+import { useTheme } from '../lib/theme';
 import type { AgentRegistryEntry } from '../types/board';
 import type { SettingResource } from '../types/settings';
 
@@ -548,6 +550,11 @@ export default function Settings({ settings, agents }: Props) {
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
 
+    // The header's theme quick access (add-settings-header-controls D4): the
+    // board's contract reused EXACTLY — optimistic flip → PUT
+    // /api/settings/theme → revert + surfaced error on failure (lib/theme).
+    const { theme, toggle } = useTheme();
+
     const activeGroup = groups.find((group) => group.name === active) ?? groups[0];
 
     // Nav click: select the section AND sync the URL (deep links, D3) —
@@ -642,6 +649,42 @@ export default function Settings({ settings, agents }: Props) {
                     <span className="text-xs text-zinc-500 dark:text-zinc-400">
                         Section panes · effective value + source · drafts save through the parity API
                     </span>
+                    {/* Right-aligned control group (add-settings-header-controls
+                        D2): the theme toggle, then the close-x FURTHEST right —
+                        mirroring the board header's theme-then-gear order. Both
+                        buttons reuse the board's icon-button classes verbatim. */}
+                    <div className="ml-auto flex items-center gap-3">
+                        {/* Theme toggle (D4 — the board's contract verbatim): the
+                            icon shows the TARGET (sun → light, moon → dark);
+                            aria-pressed IS the dark state; the toggle writes
+                            optimistically through PUT /api/settings/theme
+                            (revert + toast on failure — lib/theme). */}
+                        <button
+                            type="button"
+                            onClick={toggle}
+                            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            aria-pressed={theme === 'dark'}
+                            data-testid="settings-theme-toggle"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                        >
+                            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+                        </button>
+                        {/* Close-x (D3): the project's XIcon (not a raw "×"),
+                            labelled "Close settings" (unique — the ← Board
+                            button keeps "Back to the board"), navigating to the
+                            board exactly like it. */}
+                        <button
+                            type="button"
+                            onClick={() => router.visit('/')}
+                            aria-label="Close settings"
+                            title="Close settings"
+                            data-testid="settings-close"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                        >
+                            <XIcon />
+                        </button>
+                    </div>
                 </header>
 
                 <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">

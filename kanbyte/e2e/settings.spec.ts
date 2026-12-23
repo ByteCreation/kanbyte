@@ -510,3 +510,83 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     }
     await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
 });
+
+// -- add-settings-header-controls (design D7): the header's top-right control
+// group — the theme toggle + the close-x (furthest right), mirroring the
+// board header's theme-then-gear order. Additive; the left side (← Board,
+// heading, helper span) stays untouched. --------------------------------------
+
+test('the header right group renders with the close-x furthest right (row: settings)', async ({ page }) => {
+    await page.goto('/settings');
+    const header = page.locator('header');
+
+    // Both controls render in the header's right-aligned group (D2).
+    const toggle = page.getByTestId('settings-theme-toggle');
+    const close = page.getByTestId('settings-close');
+    await expect(header.getByTestId('settings-theme-toggle')).toBeVisible();
+    await expect(header.getByTestId('settings-close')).toBeVisible();
+
+    // PINNED order (D2 — the board's theme-then-gear): the group holds exactly
+    // the two buttons, theme toggle first, close-x FURTHEST right (DOM order
+    // + bounding box).
+    const group = header.locator('div.ml-auto');
+    await expect(group.locator('button')).toHaveCount(2);
+    await expect(group.locator('button').nth(0)).toHaveAttribute('data-testid', 'settings-theme-toggle');
+    await expect(group.locator('button').nth(1)).toHaveAttribute('data-testid', 'settings-close');
+    const toggleBox = await toggle.boundingBox();
+    const closeBox = await close.boundingBox();
+    expect(toggleBox).not.toBeNull();
+    expect(closeBox).not.toBeNull();
+    expect(closeBox!.x).toBeGreaterThan(toggleBox!.x);
+
+    // The left side is UNCHANGED: ← Board (its own label), heading, helper span.
+    await expect(page.getByRole('button', { name: 'Back to the board' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    await expect(
+        page.getByText('Section panes · effective value + source · drafts save through the parity API'),
+    ).toBeVisible();
+});
+
+test('the close-x control returns to the board by click and keyboard (row: settings)', async ({ page }) => {
+    await page.goto('/settings');
+
+    // Click: the identical router.visit('/') behaviour as the ← Board button.
+    await page.getByTestId('settings-close').click();
+    await page.waitForURL('**/');
+    await expect(page.getByTestId('open-settings')).toBeVisible();
+
+    // Keyboard activation (a real <button>, D3): focus + Enter does the same.
+    await page.goto('/settings');
+    await page.getByTestId('settings-close').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/');
+    await expect(page.getByTestId('open-settings')).toBeVisible();
+});
+
+test('the header theme toggle flips the theme through the existing PUT (row: settings)', async ({ page, request }) => {
+    // Idempotent clean slate (reviewer correction — the toggle writes a db
+    // override): restore the baseline before AND after the test.
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+
+    await page.goto('/settings');
+    // Baseline: no override → follow-OS (the Playwright boot renders light).
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
+    const toggle = page.getByTestId('settings-theme-toggle');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    // The board's contract reused (D4): optimistic flip + PUT
+    // /api/settings/theme (the settings e2e pattern) — aria-pressed IS the
+    // dark state, and the .dark class flips with it (applyTheme).
+    const putResponse = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/theme'),
+    );
+    await toggle.click();
+    const put = await putResponse;
+    expect(put.ok()).toBeTruthy();
+    // The optimistic write carries the TARGET value (reviewer observation).
+    expect(put.request().postDataJSON()).toEqual({ value: 'dark' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+});
