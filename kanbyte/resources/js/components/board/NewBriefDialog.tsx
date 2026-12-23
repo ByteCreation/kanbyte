@@ -75,7 +75,7 @@ export function NewBriefDialog({ onCreated }: Props) {
             {open && (
                 <form
                     onSubmit={submit}
-                    className="absolute right-0 z-20 mt-1 w-80 space-y-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+                    className="absolute left-0 z-20 mt-1 w-80 space-y-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
                 >
                     <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Open a new Brief</p>
                     <input
