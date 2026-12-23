@@ -17,6 +17,14 @@ itself.
 - **Cleanup is part of the run** (step A8): label-resolved herdr closes, soft-archive
   of every created session, gate off, stray probe 0/0. Runs are NEVER hard-deleted
   (they stay as soft history on the dev DB — the orphaned-runs decision owns those).
+- **Generated code stays out of the repo (D1).** Smoke-agent output belongs in
+  `~/work/kanbyte-workspaces/<ref>/work/` (convention: that README) — the kanbyte
+  tree is read-only during the smoke: assert `git status --porcelain` is UNCHANGED
+  before AND after. The app does NOT yet inject a workspace at spawn (the OpenCode
+  API ignores directory scoping; agents land in the service server's default project
+  and the spawn prompt carries no workspace line) — until that fix lands, either put
+  the workspace path in the brief ticket or verify where agents write, and move/flag
+  any stray output.
 - **Abort criteria**: stray agents after cleanup · session count > estimate +50% ·
   app 500s · agent misbehavior · the owner calls it. Stop, clean up, report.
 
@@ -71,6 +79,8 @@ the owner's preference (leave as demo data, or soft-delete).
 - [ ] Restart re-pairs, REUSES the session name (D8), old run stays
 - [ ] Gate flipped via the settings API (db tier) and cleared back after
 - [ ] Strays 0/0 after cleanup; no herdr `KB-*` workspaces; no alive `KB-*` sessions
+- [ ] kanbyte git tree clean before AND after (porcelain unchanged); any generated
+      output confined to `~/work/kanbyte-workspaces/`, never committed
 - [ ] Dev board left per the owner's preference; the report delivered
 
 ## Cost + time estimates

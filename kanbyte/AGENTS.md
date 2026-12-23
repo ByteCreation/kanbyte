@@ -34,6 +34,14 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+## Testing output & workspaces (D1 isolation)
+
+When operating KanByte for end-to-end testing (human E2E, live smoke), the code its spawned agents produce is test output, not project code:
+
+- It goes ONLY in the workspace root `~/work/kanbyte-workspaces/<ticket-ref>/work/` — per-ticket, git-init'd, structurally disjoint from this repo. This repo is read-only to testing: never write generated code here. (Building KanByte's own codebase — the normal development flow above — still happens in the repo, as usual.) Full convention: `~/work/kanbyte-workspaces/README.md`.
+- OpenCode session creation ignores directory scoping, so KanByte-spawned agents land in the OpenCode service server's default project (its cwd), and the spawn prompt carries no workspace instruction — where an agent works is steered by ticket content / the connection header, not the API. herdr workspaces are tab groups (labeled by ticket ref), not directories.
+- The automated e2e suite already enforces this disjointness structurally (`docs/E2E_FLOW_TEST_PLAN.md` §3): a per-run workspace base disjoint from the repo + a git-clean backstop.
+
 ## Skills
 
 Load the relevant skill under `.agents/skills/` when working on these areas:
