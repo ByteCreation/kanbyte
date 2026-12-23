@@ -114,7 +114,8 @@ impl SettingValueType {
 }
 
 /// Every configurable setting key (add-settings-page D8). The registry:
-/// key → group/label/value-type/validation/secret/take-effect metadata.
+/// key → group/label/description/value-type/validation/secret/take-effect
+/// metadata.
 /// Deployment-level values (bind address, published ports, app URL, app key,
 /// database/volume paths — D4) are deliberately ABSENT: they stay env-owned
 /// per DEPLOYMENT.md. The `agent.*` namespace opened with add-agent-registry
@@ -243,6 +244,44 @@ impl SettingKey {
             Self::KanbyteApiBase => "KanByte API base",
             Self::OpencodePassword => "OpenCode password",
             Self::AgentDefaultAssigned => "Default assigned agent",
+        }
+    }
+
+    /// The item's "what this does" line (restructure-settings-rows D1): the
+    /// concise description the settings row renders beneath its name/control
+    /// (design D6 — a visible line, not a hover tooltip) and the wire carries
+    /// as `description`. Every key carries one — the unit test pins it.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Theme => {
+                "The app's color scheme — light or dark. Unset follows your OS preference; the choice applies on the next render."
+            }
+            Self::LiveSpawn => "Gates whether Go may spawn real agents — the live-run cost control. Off by default.",
+            Self::OpencodeModel => {
+                "The model freshly spawned sessions run on — providerID/modelID. Unset falls back to the OpenCode server's own default."
+            }
+            Self::OpencodeApiUrl => {
+                "The OpenCode server's base URL — the endpoint kanbyte drives agent sessions through."
+            }
+            Self::HerdrBin => "The herdr binary kanbyte uses for agent tabs and ticket workspaces.",
+            Self::HeartbeatTimeoutSeconds => {
+                "How long a run may stay silent before the supervisor sweep marks it stalled."
+            }
+            Self::StallTimeoutSeconds => {
+                "The grace period after a stall before the supervisor recovers the run (nudge, then retry/regenerate)."
+            }
+            Self::HighThinking => {
+                "Whether reviewer sub-agents may run on high thinking — falling back to the best available level, recorded, when unavailable."
+            }
+            Self::KanbyteApiBase => {
+                "The API base embedded in the connection header that spawned agents call kanbyte back through."
+            }
+            Self::OpencodePassword => {
+                "The OpenCode server password — an env-only secret; never configurable or served through settings."
+            }
+            Self::AgentDefaultAssigned => {
+                "The default assigned agent new tickets fall back to — the pin tier between the ticket's assigned agent and the global opencode_model."
+            }
         }
     }
 
@@ -572,6 +611,16 @@ mod tests {
         // group added to `group()` without a description entry) carries None —
         // the pane renders without the helper line.
         assert_eq!(SettingKey::group_description("Not a registry group"), None);
+    }
+
+    #[test]
+    fn every_key_carries_a_description() {
+        // restructure-settings-rows D1: the per-item "what this does" line —
+        // every key in ALL carries one (the wire type's non-null `description`
+        // rests on this; the exact strings are pinned by design D1).
+        for key in SettingKey::ALL {
+            assert!(!key.description().is_empty(), "{} carries a description", key.as_str());
+        }
     }
 
     #[test]

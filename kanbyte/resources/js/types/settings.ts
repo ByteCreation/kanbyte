@@ -20,6 +20,9 @@ export interface SettingResource {
      *  the group carries none — the pane renders without the helper line. */
     group_description: string | null;
     label: string;
+    /** The item's "what this does" line (restructure-settings-rows D1) —
+     *  every key carries one (non-null; the registry's unit test pins it). */
+    description: string;
     type: SettingType;
     validation: string;
     value: string | number | boolean | null;

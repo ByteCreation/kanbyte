@@ -92,6 +92,14 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(developerPane.getByTestId('settings-pane-description')).not.toBeEmpty();
     await expect(developerPane.getByTestId('settings-row-live_spawn')).toBeVisible();
 
+    // The row's description line (restructure-settings-rows D1/D6): the
+    // pinned registry copy rides the wire to the render — the EXACT string
+    // ties registry → wire → render end-to-end (a future copy change breaks
+    // this deliberately).
+    await expect(
+        developerPane.getByText('Gates whether Go may spawn real agents — the live-run cost control. Off by default.'),
+    ).toBeVisible();
+
     // The secret item (D5): listed, valueless, NOT editable here — no draft
     // control at all (the read-then-Edit toggle is gone; secrets stay locked).
     const secretRow = runtimePane.getByTestId('settings-row-opencode_password');

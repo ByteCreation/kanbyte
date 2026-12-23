@@ -107,7 +107,11 @@ function selectOptionsFor(setting: SettingResource, poolNames: string[]): string
     return null;
 }
 
-/** One settings row: the item's metadata + its editable draft. `poolNames`
+/** One settings row (restructure-settings-rows D2): the item's NAME on the
+ *  LEFT (label + key chip + source/secret badges as secondary metadata) with
+ *  its editable control on the RIGHT (secret rows: NO control — line 3
+ *  carries the env note), the visible description line beneath (D6), and the
+ *  metadata line (validation · built-in default · take-effect). `poolNames`
  *  is the enabled agent registry names — the choice options of the
  *  `agent.default_assigned` key (add-agent-registry). The draft starts at
  *  (and reverts to) the resolved effective value; `filtering` marks the row
@@ -159,6 +163,9 @@ function SettingDraft({
                 filtering ? 'bg-amber-50 dark:bg-amber-950/30' : ''
             }`}
         >
+            {/* Line 1 (restructure-settings-rows D2): the NAME left (label +
+                key chip + badges) with the editable control RIGHT; secret
+                rows carry NO control (line 3 carries the env note). */}
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{setting.label}</span>
                 <code className="text-xs text-zinc-500 dark:text-zinc-400">{setting.key}</code>
@@ -173,55 +180,56 @@ function SettingDraft({
                         secret
                     </span>
                 )}
-                <span className="ml-auto text-xs text-zinc-500 dark:text-zinc-400" title="How the item takes effect">
-                    {setting.takes_effect}
-                </span>
+                {!setting.secret && (
+                    <span className="ml-auto flex flex-wrap items-center gap-2">
+                        {optionValues !== null ? (
+                            <select
+                                value={draft}
+                                onChange={(event) => onDraftChange(setting.key, event.target.value)}
+                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                aria-label={`${setting.label} value`}
+                            >
+                                {optionValues.map((option) => (
+                                    <option key={option} value={option} disabled={option === ''}>
+                                        {option === '' ? 'unset' : option}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : (
+                            <input
+                                type="text"
+                                value={draft}
+                                onChange={(event) => onDraftChange(setting.key, event.target.value)}
+                                className="w-64 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                aria-label={`${setting.label} value`}
+                            />
+                        )}
+                        {setting.source === 'db' && (
+                            <button
+                                type="button"
+                                onClick={clear}
+                                data-testid={`settings-clear-${setting.key}`}
+                                className="rounded px-3 py-1 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
+                                title="Clear the db override — the value falls back to env/default"
+                            >
+                                Clear override
+                            </button>
+                        )}
+                    </span>
+                )}
             </div>
 
-            {setting.secret ? (
-                // D5: secrets are env-only — listed, valueless, not editable.
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                    Set via environment; not editable here. {setting.validation}
-                </p>
-            ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                    {optionValues !== null ? (
-                        <select
-                            value={draft}
-                            onChange={(event) => onDraftChange(setting.key, event.target.value)}
-                            className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                            aria-label={`${setting.label} value`}
-                        >
-                            {optionValues.map((option) => (
-                                <option key={option} value={option} disabled={option === ''}>
-                                    {option === '' ? 'unset' : option}
-                                </option>
-                            ))}
-                        </select>
-                    ) : (
-                        <input
-                            type="text"
-                            value={draft}
-                            onChange={(event) => onDraftChange(setting.key, event.target.value)}
-                            className="w-64 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                            aria-label={`${setting.label} value`}
-                        />
-                    )}
-                    {setting.source === 'db' && (
-                        <button
-                            type="button"
-                            onClick={clear}
-                            data-testid={`settings-clear-${setting.key}`}
-                            className="rounded px-3 py-1 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
-                            title="Clear the db override — the value falls back to env/default"
-                        >
-                            Clear override
-                        </button>
-                    )}
-                </div>
-            )}
+            {/* Line 2 (D2/D6): the visible description — what the setting
+                does, left-aligned beneath the name/control row. */}
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">{setting.description}</p>
 
+            {/* Line 3 (D2): the metadata line — validation · built-in default
+                (when present) · take-effect (moved here from line 1). Secret
+                rows lead with the env note; their validation rides this line
+                ONCE (the old layout rendered it twice — the note paragraph
+                AND the metadata paragraph). */}
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {setting.secret && 'Set via environment; not editable here · '}
                 {setting.validation}
                 {setting.env_default !== null && (
                     <span className="text-zinc-400 dark:text-zinc-500">
@@ -229,6 +237,7 @@ function SettingDraft({
                         · built-in default: {String(setting.env_default)}
                     </span>
                 )}
+                <span title="How the item takes effect"> · {setting.takes_effect}</span>
             </p>
         </li>
     );

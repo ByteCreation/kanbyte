@@ -42,6 +42,7 @@ pub(crate) fn setting_json(resolved: &ResolvedSetting) -> Value {
         "group": key.group(),
         "group_description": SettingKey::group_description(key.group()),
         "label": key.label(),
+        "description": key.description(),
         "type": key.value_type().as_str(),
         "validation": key.validation(),
         "value": setting_value_json(key, resolved.value.as_deref()),

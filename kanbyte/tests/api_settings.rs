@@ -62,6 +62,16 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
         "every item carries its group's pane description"
     );
 
+    // The per-item description (restructure-settings-rows D1): every item
+    // carries its "what this does" line (the row renders it; the exact
+    // strings are the domain's pinned registry copy).
+    assert!(
+        settings
+            .iter()
+            .all(|item| item["description"].as_str().is_some_and(|text| !text.is_empty())),
+        "every item carries its description"
+    );
+
     // The secret item (D5): listed, valueless, never served.
     let secret = settings
         .iter()

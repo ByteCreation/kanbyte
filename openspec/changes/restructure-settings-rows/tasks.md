@@ -1,0 +1,29 @@
+# Tasks
+
+## 1. Registry — per-item `description` metadata (the bounded API delta)
+
+- [x] 1.1 `src/domain/settings.rs`: add `SettingKey::description() -> &'static str` with the EXACT 11 strings pinned in design D1 (theme, live_spawn, opencode_model, opencode_api_url, herdr_bin, heartbeat_timeout_seconds, stall_timeout_seconds, high_thinking, kanbyte_api_base, opencode_password, agent.default_assigned). NEW unit test mirroring `every_registry_group_carries_a_pane_description`: every key in `ALL` carries a non-empty description.
+- [x] 1.2 `src/http/handlers/settings.rs`: `setting_json` gains `"description": key.description()` (additive field on `GET /api/settings` + the PUT/DELETE replies). The shape-ENUMERATION rustdoc lives in `src/http/handlers/settings_page.rs` — the `show()` doc (~line 26) enumerates the D2 wire shape `{key, group, group_description, label, type, validation, value, source, env_default, takes_effect, secret}`; add `description` there (reviewer correction 3: the settings.rs `setting_json` doc describes the shape in prose WITHOUT enumerating). `resources/js/types/settings.ts`: `SettingResource` gains `description: string` (non-null — the unit test guarantees it).
+- [x] 1.3 `tests/api_settings.rs`: per-field lookups stay green (additive field); ADD the description-presence leg (every item's `description` non-empty — mirror the `group_description` assertion). `tests/settings_page.rs`: field lookups + `has_count(11)` unaffected (verified: the test file carries NO shape comment — the wire-shape enumeration lives in the settings_page.rs handler rustdoc, covered by task 1.2).
+
+## 2. Frontend — the row layout (design D2)
+
+- [x] 2.1 `resources/js/pages/Settings.tsx` — `SettingDraft` ONLY (`AgentRow` untouched): LINE 1 = label + key code chip + source badge + secret badge … `ml-auto` … control (select/text input per type — booleans stay selects) + Clear override (source=db, `settings-clear-{key}` testid unchanged); LINE 2 = the visible left-aligned description line (`setting.description`); LINE 3 = the metadata line — validation · built-in default (when present) · take-effect (moved from today's line 1). SECRET rows: no control on line 1; line 3 leads with the exact "Set via environment; not editable here" text + validation + take-effect; ZERO controls in the secret row (the e2e assertion). Keep: the `settings-row-{key}` testid, the control aria-labels (`{label} value`), the badge `title` attributes (the `span[title*="tier"]` anchor), the filter/data-match highlight, the draft-then-save model, the pane footer, the reload-after-save pattern.
+- [x] 2.2 `npm run types:check` + `npm run check` clean on owned files.
+
+## 3. Tests
+
+- [x] 3.1 `e2e/settings.spec.ts`: the secret row's "Set via environment" assertions (lines 99, 461) + the secret no-controls checks MUST keep passing (design D2 preserves both); grep the suite for any OTHER row-internal assertion the layout touches (e.g. a take-effect text/title assertion) and update it. The stable anchors (testids/labels/badges) need no change.
+- [x] 3.2 REQUIRED (promoted from optional — reviewer recommendation): the ONLY e2e coverage of the owner-visible new element. Assert the live_spawn row renders its PINNED description text (design D1's `live_spawn` string) visible in the Developer pane — pinning the exact string ties registry → wire → render end-to-end. No new testid surface needed: the strings are pinned metadata, and a future copy change should break this assertion deliberately.
+- [x] 3.3 Dual-path contract legs UNCHANGED (same endpoints/scopes/events) — confirm `contract::the_settings_pilot_...` + `parity_matrix_coverage` stay green.
+
+## 4. Docs
+
+- [x] 4.1 `docs/AGENT_API.md`: the settings response-shape enumeration gains `description` AND the pre-existing staleness fix (`group_description` — missing since redesign-settings-page; doc-only, flagged in the proposal).
+- [x] 4.2 `docs/parity-matrix.md`: VERIFY no change needed (no response-shape enumeration there; the endpoint/scopes/events mapping is unchanged — the redesign precedent reworded only stale prose). Root `README.md` + `docs/click-through-checklist.md` row 29: verify (neither enumerates row internals) — reword only if stale.
+- [x] 4.3 `GLOSSARY.md` ADD-ONLY: two new entries — **Settings row layout** (the name-left/control-right/description-beneath pattern + the metadata placement: badges beside the name, validation/default/take-effect on the metadata line, Clear override beside the control) + **Setting description** (the per-item registry metadata + its additive wire field, every key carrying one). Existing entries untouched.
+- [x] 4.4 `openspec validate --all --strict` GREEN ACROSS ALL CHANGES — the gate is validate-green for the whole tree; completion of the `add-settings-header-controls` artifacts (its own review lane, queued next) is a PREREQUISITE. If the builder runs validate while that change's artifacts are still incomplete, its stub fails with "Change must have at least one delta" — that failure is NOT restructure-settings-rows' (reviewer correction 1: the 18/18 count in the review request was stale — the header-controls stub was already in the tree). Target: 19/19 once both new changes' artifacts are complete.
+
+## 5. Close-out
+
+- [x] 5.1 Full gates: `cargo fmt --check` · `cargo clippy --all-targets -D warnings` · `cargo test --all` · `npm run types:check` + `npm run check` · `npm run build` before Playwright (the e2e serves from `public/build`) · the Playwright suite green (spawn-off guard UNTOUCHED) · stray counts 0/0 before AND after. Changes left UNCOMMITTED for the parent to review + commit (additive); after landing, the parent rebuilds + redeploys dev :8000 (the HANDOFF restart pattern).
