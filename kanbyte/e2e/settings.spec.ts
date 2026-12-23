@@ -514,7 +514,7 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
 // -- add-settings-header-controls (design D7): the header's top-right control
 // group — the theme toggle + the close-x (furthest right), mirroring the
 // board header's theme-then-gear order. Additive; the left side (← Board,
-// heading, helper span) stays untouched. --------------------------------------
+// heading) stays untouched. --------------------------------------
 
 test('the header right group renders with the close-x furthest right (row: settings)', async ({ page }) => {
     await page.goto('/settings');
@@ -539,12 +539,9 @@ test('the header right group renders with the close-x furthest right (row: setti
     expect(closeBox).not.toBeNull();
     expect(closeBox!.x).toBeGreaterThan(toggleBox!.x);
 
-    // The left side is UNCHANGED: ← Board (its own label), heading, helper span.
+    // The left side is UNCHANGED: ← Board (its own label), heading.
     await expect(page.getByRole('button', { name: 'Back to the board' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-    await expect(
-        page.getByText('Section panes · effective value + source · drafts save through the parity API'),
-    ).toBeVisible();
 });
 
 test('the close-x control returns to the board by click and keyboard (row: settings)', async ({ page }) => {

@@ -646,9 +646,6 @@ export default function Settings({ settings, agents }: Props) {
                         ← Board
                     </button>
                     <h1 className="text-lg font-semibold">Settings</h1>
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Section panes · effective value + source · drafts save through the parity API
-                    </span>
                     {/* Right-aligned control group (add-settings-header-controls
                         D2): the theme toggle, then the close-x FURTHEST right —
                         mirroring the board header's theme-then-gear order. Both
