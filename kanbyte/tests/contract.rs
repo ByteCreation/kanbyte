@@ -372,7 +372,8 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
     )
     .await;
 
-    // The baseline snapshot: every item resolved from the env/default tiers.
+    // The baseline snapshot: every item resolved from the default tier (a
+    // fresh scratch kanbyte.env — no file entries).
     let baseline = app.get("/api/settings").await.assert_ok().json();
 
     // Side A — the UI path (no bearer token ⇒ HumanUi, gap G5): the same
@@ -381,7 +382,7 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
         .json(json!({ "value": "dark" }))
         .await
         .assert_ok()
-        .assert_json(json!({ "setting": { "key": "theme", "value": "dark", "source": "db" } }));
+        .assert_json(json!({ "setting": { "key": "theme", "value": "dark", "source": "file" } }));
     app.delete("/api/settings/theme").await.assert_ok();
 
     let after_ui = app.get("/api/settings").await.assert_ok().json();
@@ -394,7 +395,7 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
         .json(json!({ "value": "dark" }))
         .await
         .assert_ok()
-        .assert_json(json!({ "setting": { "key": "theme", "value": "dark", "source": "db" } }));
+        .assert_json(json!({ "setting": { "key": "theme", "value": "dark", "source": "file" } }));
     app.delete("/api/settings/theme").token(AGENT_TOKEN).await.assert_ok();
 
     let after_agent = app.get("/api/settings").await.assert_ok().json();
@@ -422,8 +423,8 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
     assert_eq!(changes.len(), 4, "two audited changes per path, none missing");
     parity::assert_dual_path_parity(&ui_events, "human-UI", &agent_events, "Overseer-Agent");
 
-    // The pinned D9 frame shape: set (default → db) then clear (db → env
-    // tier's absence → default — theme has no env tier, D3).
+    // The pinned D9 frame shape: set (default → file) then clear (file →
+    // default — theme has no default value, D3).
     let ui_frames = parity::frames(&ui_events);
     let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
     assert_eq!(
@@ -439,7 +440,7 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
             "old_value": null,
             "new_value": "dark",
             "old_source": "default",
-            "new_source": "db",
+            "new_source": "file",
         }),
         "the set's audit detail drifted from the D9 wire shape"
     );
@@ -450,7 +451,7 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
             "key": "theme",
             "old_value": "dark",
             "new_value": null,
-            "old_source": "db",
+            "old_source": "file",
             "new_source": "default",
         }),
         "the clear's audit detail drifted from the D9 wire shape"

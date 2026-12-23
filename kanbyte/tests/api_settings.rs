@@ -1,7 +1,9 @@
 //! add-settings-page task 4.2 — the settings parity endpoints (D2): the
 //! feature tests for every branch — the resolved listing (secrets valueless,
-//! D5), the override write/clear cycle with its `config_changed` audit (D9),
-//! the 404/422 refusals, and the scoped-token auth contract (401/403).
+//! D5), the file write/clear cycle with its `config_changed` audit (D9;
+//! add-file-driven-config D4 — the kanbyte.env file tier replaces the db
+//! override), the 404/422 refusals, and the scoped-token auth contract
+//! (401/403).
 //!
 //! No-bearer requests resolve to the HumanUi channel with every scope (G5):
 //! the settings page writes through the SAME endpoints agents do — there is
@@ -34,10 +36,10 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
     let body = app.get("/api/settings").await.assert_ok().json();
 
     let settings = body["settings"].as_array().expect("the settings array");
-    assert_eq!(settings.len(), 11, "every registry item is listed");
+    assert_eq!(settings.len(), 12, "every registry item is listed");
 
-    // A fresh store: no overrides — every item resolves from env/default.
-    assert!(settings.iter().all(|item| item["source"] != "db"));
+    // A fresh store: no file entries — every item resolves from default.
+    assert!(settings.iter().all(|item| item["source"] != "file"));
     // The wire shape (D2): the full metadata + resolved value per item.
     let theme = settings
         .iter()
@@ -106,10 +108,21 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
         default_assigned["value"].is_null(),
         "unset ⇒ the pin chain falls through"
     );
+
+    // The project directory (add-file-driven-config D7): listed, text-typed,
+    // unset by default (the connection header ships without the docroot line).
+    let project_dir = settings
+        .iter()
+        .find(|item| item["key"] == "project_dir")
+        .expect("project_dir is listed");
+    assert_eq!(project_dir["group"], "Agent runtime");
+    assert_eq!(project_dir["type"], "text");
+    assert_eq!(project_dir["source"], "default");
+    assert!(project_dir["value"].is_null(), "unset ⇒ no docroot line");
 }
 
 #[laravel::test]
-async fn a_put_stores_the_override_and_audits_it(app: Application) {
+async fn a_put_writes_the_file_entry_and_audits_it(app: Application) {
     // HumanUi channel (no bearer — G5): the page's own door.
     let body = app
         .put("/api/settings/theme")
@@ -119,7 +132,7 @@ async fn a_put_stores_the_override_and_audits_it(app: Application) {
         .json();
     assert_eq!(body["setting"]["key"], "theme");
     assert_eq!(body["setting"]["value"], "dark");
-    assert_eq!(body["setting"]["source"], "db");
+    assert_eq!(body["setting"]["source"], "file");
 
     // A subsequent GET reflects the new effective value (D2 scenario).
     let listed = app.get("/api/settings").await.assert_ok().json();
@@ -130,7 +143,7 @@ async fn a_put_stores_the_override_and_audits_it(app: Application) {
         .find(|item| item["key"] == "theme")
         .expect("theme is listed");
     assert_eq!(theme["value"], "dark");
-    assert_eq!(theme["source"], "db");
+    assert_eq!(theme["source"], "file");
 
     // The audit (D9): one ticketless config_changed with the old/new states.
     let changes = config_changes().await;
@@ -142,28 +155,28 @@ async fn a_put_stores_the_override_and_audits_it(app: Application) {
     assert!(detail["old_value"].is_null());
     assert_eq!(detail["new_value"], "dark");
     assert_eq!(detail["old_source"], "default");
-    assert_eq!(detail["new_source"], "db");
+    assert_eq!(detail["new_source"], "file");
 }
 
 #[laravel::test]
-async fn a_delete_clears_the_override_and_restores_the_env_tier(app: Application) {
+async fn a_delete_clears_the_file_entry_and_restores_the_default_tier(app: Application) {
     app.put("/api/settings/live_spawn")
         .json(json!({ "value": "true" }))
         .await
         .assert_ok();
 
     let body = app.delete("/api/settings/live_spawn").await.assert_ok().json();
-    assert_eq!(body["setting"]["source"], "env", "clear falls back to the env tier");
     assert_eq!(
-        body["setting"]["value"], false,
-        "the env tier's value (testing forces false)"
+        body["setting"]["source"], "default",
+        "clear falls back to the default tier"
     );
+    assert_eq!(body["setting"]["value"], false, "the registry default (the cost gate)");
 
     let changes = config_changes().await;
     assert_eq!(changes.len(), 2, "set + clear each audit");
     let clear_detail: Value = serde_json::from_str(&changes[1].detail).unwrap();
-    assert_eq!(clear_detail["old_source"], "db");
-    assert_eq!(clear_detail["new_source"], "env");
+    assert_eq!(clear_detail["old_source"], "file");
+    assert_eq!(clear_detail["new_source"], "default");
 }
 
 #[laravel::test]
@@ -186,7 +199,7 @@ async fn invalid_values_refuse_with_422(app: Application) {
             .as_array()
             .unwrap()
             .iter()
-            .all(|item| item["source"] != "db")
+            .all(|item| item["source"] != "file")
     );
 }
 
@@ -273,5 +286,47 @@ async fn the_settings_endpoints_follow_the_auth_contract(app: Application) {
     assert_eq!(
         changes[0].actor, "Overseer-Agent",
         "the token's channel audits the write"
+    );
+}
+
+/// add-file-driven-config D3/D8 — the flush-cache endpoint: a hand edit of the
+/// scratch kanbyte.env reaches the running app ONLY through the flush (the
+/// cache is read-once; there is no file watcher), and the new value resolves
+/// from the reloaded cache (source `file`).
+#[laravel::test]
+async fn the_flush_cache_endpoint_rereads_a_hand_edited_kanbyte_env(app: Application) {
+    // The scratch kanbyte.env this app reads (KANBYTE_CONF) — hand-edit it.
+    let conf_path = app::infra::conf::path();
+    std::fs::write(&conf_path, "theme = dark\n").expect("the scratch kanbyte.env is writable");
+
+    // The flush re-reads it into the cache and reports the state.
+    let body = app.post("/api/settings/flush-cache").await.assert_ok().json();
+    assert_eq!(body["reloaded"], true, "the file was present and re-read");
+    assert_eq!(body["warnings"].as_array().expect("the warnings array").len(), 0);
+
+    // The new value resolves (source `file` — the cache reloaded).
+    let listed = app.get("/api/settings").await.assert_ok().json();
+    let theme = listed["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["key"] == "theme")
+        .expect("theme is listed");
+    assert_eq!(theme["value"], "dark");
+    assert_eq!(theme["source"], "file");
+}
+
+/// The flush's graceful ladder: a MISSING kanbyte.env reports
+/// `{reloaded: false, warnings: [...]}` — never a hard failure.
+#[laravel::test]
+async fn the_flush_cache_endpoint_reports_a_missing_file_gracefully(app: Application) {
+    let conf_path = app::infra::conf::path();
+    std::fs::remove_file(&conf_path).expect("the scratch kanbyte.env is removable");
+
+    let body = app.post("/api/settings/flush-cache").await.assert_ok().json();
+    assert_eq!(body["reloaded"], false, "a missing file is not reloaded");
+    assert!(
+        !body["warnings"].as_array().expect("the warnings array").is_empty(),
+        "the missing file is reported as a warning"
     );
 }

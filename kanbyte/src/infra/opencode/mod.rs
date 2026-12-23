@@ -86,25 +86,15 @@ impl OpenCodeAdapter {
         }
     }
 
-    /// Production construction: api_url + timeout + model from the `OpenCode`
-    /// config section (OPENCODE_API_URL / OPENCODE_TIMEOUT_SECONDS /
-    /// OPENCODE_MODEL), password from the env vars above.
-    pub fn from_config() -> Self {
-        let config = laravel::config();
-        let section = config.section::<OpenCode>();
-        Self::new(
-            section.api_url.clone(),
-            *section.timeout,
-            password_from_env(),
-            section.model.clone(),
-        )
-    }
-
-    /// Resolved construction (add-settings-page task 3.3): the caller supplies
-    /// the endpoint + model it resolved through the settings service (db
-    /// override → env → default, read per use); the timeout stays config-tier
-    /// (not a settings item) and the password stays env-only (D5 — never
-    /// configurable, never resolved here).
+    /// Resolved construction (add-settings-page task 3.3; add-file-driven-
+    /// config D4): the caller supplies the endpoint + model it resolved
+    /// through the settings service (kanbyte.env → default, read per use);
+    /// the timeout stays config-tier (OPENCODE_TIMEOUT_SECONDS — NOT a
+    /// settings item) and the password stays env-only (D5 — never
+    /// configurable, never resolved here). The old `from_config` (the
+    /// endpoint/model straight from the config section) retired with the
+    /// settings env tier — it had no callers: every construction goes through
+    /// `from_resolved`.
     pub fn from_resolved(api_url: String, model: Option<String>) -> Self {
         let config = laravel::config();
         Self::new(
@@ -180,6 +170,69 @@ impl OpenCodeAdapter {
             .and_then(Value::as_str)
             .map(SessionId::new)
             .ok_or_else(|| SessionDriverError::Rejected(format!("{action} returned no session id in data.id")))
+    }
+
+    /// Model discovery (add-file-driven-config D8): `GET /api/model` (optionally
+    /// scoped to a directory via `location[directory]`) + `GET /api/model/
+    /// default` — both answer the `{location, data}` envelope, and the proxy
+    /// reads `data`, never the top level. The GRACEFUL LADDER, never an error:
+    /// an unreachable server or an empty listing yields an empty list + the
+    /// default if readable + a warning (the UI offers manual entry). No
+    /// caching — a live query per request. The password stays env-only (it
+    /// rides `self.password`, read via `password_from_env` at construction).
+    pub async fn discover_models(&self, directory: Option<&str>) -> ModelDiscovery {
+        // The listing: scoped to the entered directory when one is set (a
+        // typo'd/stale dir answers EMPTY — the warning below is the safety
+        // net); unset → the server default location.
+        let list_path = match directory {
+            Some(dir) => format!("model?location%5Bdirectory%5D={}", encode_query_component(dir)),
+            None => "model".to_string(),
+        };
+        let mut models = Vec::new();
+        let mut location = None;
+        let mut warning = None;
+
+        match self.request(reqwest::Method::GET, &list_path, None).await {
+            Ok(response) => {
+                location = response.get("location").filter(|value| !value.is_null()).cloned();
+                if let Some(list) = response.get("data").and_then(Value::as_array) {
+                    models = list.iter().filter_map(map_model_info).collect();
+                }
+                if models.is_empty() {
+                    warning = Some(match directory {
+                        Some(_) => "the OpenCode server returned no models for the entered project directory — \
+                            check the path (a typo'd or stale directory answers empty); you can still enter a model manually"
+                            .to_string(),
+                        None => "the OpenCode server returned no models — you can still enter a model manually"
+                            .to_string(),
+                    });
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "model discovery could not reach the OpenCode server — degrading to an empty listing");
+                warning = Some(format!(
+                    "the OpenCode server is unreachable for model discovery — you can still enter a model manually: {error}"
+                ));
+            }
+        }
+
+        // The server default: best-effort (its own failure is not fatal to the
+        // listing — "default if readable"). The Model.Info is nested under
+        // `data` (the same envelope as the listing).
+        let default = match self.request(reqwest::Method::GET, "model/default", None).await {
+            Ok(response) => response.get("data").filter(|value| !value.is_null()).cloned(),
+            Err(error) => {
+                tracing::warn!(%error, "the OpenCode server default model could not be read — discovery ships without it");
+                None
+            }
+        };
+
+        ModelDiscovery {
+            models,
+            default,
+            location,
+            warning,
+        }
     }
 }
 
@@ -317,6 +370,69 @@ fn parse_model_override(model: Option<&str>) -> Option<Value> {
         return None;
     }
     Some(json!({ "providerID": provider_id, "id": id }))
+}
+
+/// One discovered model (add-file-driven-config D8): the Model.Info fields the
+/// wizard + the Settings picker present, serialized in the wire shape
+/// (`providerID`/`modelID`/`name`). The mapping is flexible (the server may
+/// carry `modelID` or `id`); see [`map_model_info`].
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DiscoveredModel {
+    #[serde(rename = "providerID")]
+    pub provider_id: String,
+    #[serde(rename = "modelID")]
+    pub model_id: String,
+    pub name: Option<String>,
+}
+
+/// The discovery outcome (add-file-driven-config D8): the model listing, the
+/// server's default model, the location the listing is scoped to, and a
+/// warning when the listing degraded (unreachable server / empty-for-entered-
+/// dir). Serializes to the pinned response shape `{models, default, location,
+/// warning}` — `default`/`location`/`warning` are null when absent.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct ModelDiscovery {
+    pub models: Vec<DiscoveredModel>,
+    pub default: Option<Value>,
+    pub location: Option<Value>,
+    pub warning: Option<String>,
+}
+
+/// The flexible Model.Info → [`DiscoveredModel`] mapping (reviewer note): the
+/// provider id from `providerID` (or `provider`), the model id from `modelID`
+/// (or `id`), the name from `name`. An entry missing BOTH id shapes is
+/// skipped (it cannot be presented or selected); `None` otherwise.
+fn map_model_info(value: &Value) -> Option<DiscoveredModel> {
+    let provider_id = value
+        .get("providerID")
+        .or_else(|| value.get("provider"))
+        .and_then(Value::as_str)?;
+    let model_id = value
+        .get("modelID")
+        .or_else(|| value.get("id"))
+        .and_then(Value::as_str)?;
+    let name = value.get("name").and_then(Value::as_str).map(str::to_string);
+    Some(DiscoveredModel {
+        provider_id: provider_id.to_string(),
+        model_id: model_id.to_string(),
+        name,
+    })
+}
+
+/// Minimal percent-encoding for the discovery query value (the directory path):
+/// everything except the unreserved set + `/` is escaped, so the bracketed
+/// `location[directory]` key and any path character survive the query without
+/// breaking the URL. Hand-rolled — the repo keeps its minimal-lock discipline
+/// (no new crate for discovery).
+fn encode_query_component(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => encoded.push(byte as char),
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
 }
 
 #[cfg(test)]
@@ -493,6 +609,162 @@ mod tests {
         assert!(
             request.starts_with("GET /api/session/ses_42 "),
             "the availability check's request line drifted: {request}"
+        );
+    }
+
+    /// A routing shim for the discovery tests (add-file-driven-config D8): it
+    /// loops over connections, answering `/api/model/default` with
+    /// `default_response` and everything else with `model_response` (the
+    /// envelope is pinned: `{location, data}`).
+    fn model_shim(model_response: String, default_response: String) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("the shim binds an ephemeral port");
+        let addr = listener.local_addr().expect("the shim's local address");
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut chunk = [0u8; 512];
+                loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            head.extend_from_slice(&chunk[..read]);
+                            if head.windows(4).any(|window| window == b"\r\n\r\n") || head.len() > 65_536 {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let path = head
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split(' ').nth(1))
+                    .unwrap_or_default()
+                    .to_string();
+                let response = if path.starts_with("/api/model/default") {
+                    default_response.clone()
+                } else {
+                    model_response.clone()
+                };
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn the_model_info_mapping_is_flexible() {
+        // providerID + modelID + name.
+        let mapped = map_model_info(&json!({"providerID": "p", "modelID": "m", "name": "N"})).unwrap();
+        assert_eq!(mapped.provider_id, "p");
+        assert_eq!(mapped.model_id, "m");
+        assert_eq!(mapped.name.as_deref(), Some("N"));
+        // provider + id (the alternate shapes), no name.
+        let mapped = map_model_info(&json!({"provider": "p2", "id": "m2"})).unwrap();
+        assert_eq!(mapped.provider_id, "p2");
+        assert_eq!(mapped.model_id, "m2");
+        assert_eq!(mapped.name, None);
+        // No id shape at all → skipped (it cannot be presented or selected).
+        assert!(map_model_info(&json!({"providerID": "p"})).is_none());
+    }
+
+    #[test]
+    fn the_query_encoder_escapes_the_risky_characters() {
+        assert_eq!(encode_query_component("/srv/kan byte"), "/srv/kan%20byte");
+        assert_eq!(encode_query_component("a&b=c"), "a%26b%3Dc");
+        assert_eq!(
+            encode_query_component("/home/adam/work/kanbyte"),
+            "/home/adam/work/kanbyte",
+            "path slashes stay readable"
+        );
+    }
+
+    #[tokio::test]
+    async fn discovery_reads_the_pinned_envelope() {
+        ensure_crypto_provider();
+        let url = model_shim(
+            http_response(
+                "200 OK",
+                r#"{"location":{"directory":"/srv"},"data":[{"providerID":"llama-local","modelID":"qwen4","name":"Qwen4"}]}"#,
+            ),
+            http_response(
+                "200 OK",
+                r#"{"location":{},"data":{"providerID":"llama-local","modelID":"default"}}"#,
+            ),
+        );
+        let adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        let discovery = adapter.discover_models(None).await;
+        assert_eq!(discovery.models.len(), 1);
+        assert_eq!(discovery.models[0].provider_id, "llama-local");
+        assert_eq!(discovery.models[0].model_id, "qwen4");
+        assert_eq!(discovery.models[0].name.as_deref(), Some("Qwen4"));
+        assert_eq!(
+            discovery
+                .default
+                .as_ref()
+                .and_then(|d| d.get("modelID"))
+                .and_then(Value::as_str),
+            Some("default"),
+            "the default is read from `data`, never the top level"
+        );
+        assert_eq!(
+            discovery
+                .location
+                .as_ref()
+                .and_then(|l| l.get("directory"))
+                .and_then(Value::as_str),
+            Some("/srv")
+        );
+        assert!(discovery.warning.is_none(), "a healthy listing carries no warning");
+    }
+
+    #[tokio::test]
+    async fn discovery_degrades_gracefully_when_unreachable() {
+        ensure_crypto_provider();
+        // Port 1: nothing listens — both requests fail, never an error.
+        let adapter = OpenCodeAdapter::new("http://127.0.0.1:1", Duration::from_secs(2), None, None);
+
+        let discovery = adapter.discover_models(Some("/srv/kanbyte")).await;
+        assert!(discovery.models.is_empty());
+        assert!(discovery.default.is_none(), "the default is readable-only");
+        assert!(discovery.warning.is_some(), "the unreachable server is reported");
+    }
+
+    #[tokio::test]
+    async fn discovery_warns_on_an_empty_listing_for_the_entered_dir() {
+        ensure_crypto_provider();
+        let url = model_shim(
+            http_response("200 OK", r#"{"location":{},"data":[]}"#),
+            http_response("200 OK", r#"{"location":{},"data":null}"#),
+        );
+        let adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        let discovery = adapter.discover_models(Some("/no/such/dir")).await;
+        assert!(discovery.models.is_empty());
+        let warning = discovery.warning.expect("the empty-for-entered-dir warning");
+        assert!(
+            warning.contains("project directory"),
+            "the warning names the entered dir (the typo'd/stale-dir safety net): {warning}"
+        );
+    }
+
+    #[tokio::test]
+    async fn discovery_scopes_the_listing_to_the_entered_dir() {
+        ensure_crypto_provider();
+        // The one-shot shim captures the FIRST request (the listing); the
+        // default request then fails to connect (degrades to None — fine).
+        let (url, requests) = shim_server(http_response("200 OK", r#"{"location":{},"data":[]}"#));
+        let adapter = OpenCodeAdapter::new(url, Duration::from_secs(2), None, None);
+
+        adapter.discover_models(Some("/srv/kanbyte")).await;
+        let request = requests.recv().expect("the shim received the listing request");
+        assert!(
+            request.starts_with("GET /api/model?location%5Bdirectory%5D=/srv/kanbyte "),
+            "the listing is scoped to the entered dir: {request}"
         );
     }
 }

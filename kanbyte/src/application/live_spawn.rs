@@ -509,11 +509,26 @@ impl LiveSpawnService {
         }
         let prompt =
             prompt.ok_or_else(|| laravel::abort_with(404, format!("the {stage:?} stage prompt is not seeded")))?;
-        // The API base resolves per use (task 3.3 — a db override reaches the
-        // next trigger's header without a restart).
+        // The API base + project docroot resolve per use (task 3.3 — a kanbyte.env
+        // file entry reaches the next trigger's header without a restart;
+        // add-file-driven-config D7); the seed token stays a config-tier read
+        // (env-only per N2, not a settings item).
         let settings = SettingsService::new();
         let api_base = settings.kanbyte_api_base().await?;
-        let header = connection_header(ticket_ref, owning_run_id, roster_run_ids, &api_base);
+        let project_dir = settings.project_dir().await?;
+        let seed_token = laravel::config()
+            .section::<KanbyteAuth>()
+            .seed_token
+            .clone()
+            .filter(|token| !token.trim().is_empty());
+        let header = connection_header(
+            ticket_ref,
+            owning_run_id,
+            roster_run_ids,
+            &api_base,
+            seed_token,
+            project_dir.as_deref(),
+        );
         driver
             .send_prompt(session, &format!("{header}{}", prompt.content))
             .await
@@ -836,24 +851,40 @@ impl LiveSpawnService {
 
 /// The L6 connection header: the API base the agent works through (resolved
 /// per use — task 3.3), the seed token when one is set (env-only per N2, not
-/// a settings item), and the heartbeat guidance for the runs the spawn minted
-/// (review finding round 2 — agent-integration R6: runs heartbeat while
-/// active, and the supervisor sweep marks silent runs stalled, so without the
-/// ids + endpoint every spawned run would earn a false stall badge) — then a
-/// blank line, and the stage prompt follows. Without a token the agent cannot
-/// authenticate: warned, and the header ships without the auth line.
-fn connection_header(ticket_ref: &str, owning_run_id: i64, roster_run_ids: &[i64], api_base: &str) -> String {
+/// a settings item), the project docroot when one is configured (add-file-
+/// driven-config D7 — the production steering the header carries), and the
+/// heartbeat guidance for the runs the spawn minted (review finding round 2 —
+/// agent-integration R6: runs heartbeat while active, and the supervisor sweep
+/// marks silent runs stalled, so without the ids + endpoint every spawned run
+/// would earn a false stall badge) — then a blank line, and the stage prompt
+/// follows. Without a token the agent cannot authenticate: warned, and the
+/// header ships without the auth line. Without a project_dir the docroot line
+/// is omitted + warned (the fail-soft spawn contract — onboarding owns
+/// readiness). The seed token + project_dir are injected (resolved per use at
+/// the call site) so the header stays a pure, unit-testable assembly.
+fn connection_header(
+    ticket_ref: &str,
+    owning_run_id: i64,
+    roster_run_ids: &[i64],
+    api_base: &str,
+    seed_token: Option<String>,
+    project_dir: Option<&str>,
+) -> String {
     let mut header = format!("You are the owning KanByte agent for ticket {ticket_ref}. KanByte API: {api_base}\n");
-    let seed_token = laravel::config()
-        .section::<KanbyteAuth>()
-        .seed_token
-        .clone()
-        .filter(|token| !token.trim().is_empty());
     match seed_token {
         Some(token) => header.push_str(&format!("Authenticate with: Authorization: Bearer {token}.\n")),
         None => tracing::warn!(
             ticket = ticket_ref,
             "KANBYTE_SEED_TOKEN is unset — the spawned agent cannot authenticate with the KanByte API"
+        ),
+    }
+    match project_dir {
+        Some(dir) => header.push_str(&format!(
+            "Your project root is {dir} — all your production work outputs there.\n"
+        )),
+        None => tracing::warn!(
+            ticket = ticket_ref,
+            "project_dir is unset — the connection header ships without the docroot line"
         ),
     }
     header.push_str(&format!(
@@ -953,5 +984,24 @@ mod tests {
         assert_eq!(replaced_roster_on_ticket(RosterKey::ExecuteReview), None);
         assert_eq!(replaced_roster_on_ticket(RosterKey::ExecuteTest), None);
         assert_eq!(replaced_roster_on_ticket(RosterKey::Tasks), None);
+    }
+
+    /// add-file-driven-config D7 — the docroot line: set project_dir ⇒ the
+    /// header steers the agent at the production docroot; unset ⇒ the line is
+    /// omitted (the unset warning is the fail-soft side effect, the observable
+    /// contract is the line's absence).
+    #[test]
+    fn the_header_carries_the_docroot_line_only_when_project_dir_is_set() {
+        let header = connection_header("KB-1", 5, &[], "http://127.0.0.1:8000/api", None, Some("/srv/kanbyte"));
+        assert!(
+            header.contains("Your project root is /srv/kanbyte — all your production work outputs there."),
+            "the docroot line steers the agent: {header}"
+        );
+
+        let header = connection_header("KB-1", 5, &[], "http://127.0.0.1:8000/api", None, None);
+        assert!(
+            !header.contains("Your project root is"),
+            "the header ships without the docroot line when unset: {header}"
+        );
     }
 }

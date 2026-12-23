@@ -82,7 +82,10 @@ Every run gets a per-run root `<WS>` outside the repo tree:
 ├── work/          # the agents' world — EVERY generated file lands here, nothing else
 ├── evidence/      # plan.log, opencode-recording.jsonl, assertions.json, server.log,
 │                  #   shim.pid, artifact-snapshot/
-└── db.sqlite      # the throwaway app database (DATABASE_URL env → here)
+├── db.sqlite      # the throwaway app database (DATABASE_URL env → here)
+└── kanbyte.env    # the scratch settings file (KANBYTE_CONF env → here; the
+                   #   first-load migration seeds it from the boot's env keys —
+                   #   add-file-driven-config D2/D4)
 ```
 
 - The throwaway database lives at `<WS>/db.sqlite` via `DATABASE_URL` (the
@@ -90,14 +93,19 @@ Every run gets a per-run root `<WS>` outside the repo tree:
   every boot — **why the repo stays clean**: no database file ever touches the repo,
   and the trap teardown removes it with everything else. The git-clean assertion
   (`git status --porcelain` vs the phase-0 baseline, before AND after the walk) is
-  the enforcement backstop, not the primary mechanism.
+  the enforcement backstop, not the primary mechanism. The settings file rides the
+  same pattern (`KANBYTE_CONF` → `<WS>/kanbyte.env`, deleted on every boot): the
+  first web request's ensure_first_start seeds it from the process-env settings
+  keys the boot exports — the hermetic overrides + the live-spawn opt-in never
+  touch the repo either.
 - The kanbyte repo is read-only to the test: never the cwd of anything the suite
   spawns, never written by any spawned process. The suite's own files are uncommitted
   while the change is in review, so the baseline porcelain is NON-EMPTY by design —
   the assertion is that the walk writes NOTHING beyond it.
 - Enforcement is structural, not conventional: the workspace-tree snapshot asserts
-  nothing was created outside `<WS>/work` (or the evidence/db files); the harness is
-  language/framework-agnostic (it never inspects WHAT was generated, only WHERE).
+  nothing was created outside `<WS>/work` (or the evidence/db/settings files); the
+  harness is language/framework-agnostic (it never inspects WHAT was generated, only
+  WHERE).
 
 ## 4. Leg A — the Flow.drawio walk (D4)
 

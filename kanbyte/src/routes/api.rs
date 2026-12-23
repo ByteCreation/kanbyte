@@ -31,7 +31,8 @@ use serde_json::json;
 
 use crate::application::tokens::Scope;
 use crate::http::handlers::{
-    agent_runs, agents, artifacts, board, events, history, pipeline, prompts, settings, tickets, todos, tokens,
+    agent_runs, agents, artifacts, board, events, history, models, pipeline, prompts, settings, settings_flush,
+    tickets, todos, tokens,
 };
 use crate::http::middleware::{authenticate_scoped_token, require_scope};
 
@@ -157,12 +158,28 @@ pub fn routes(route: &mut Router) {
         route
             .get("/settings", settings::index)
             .middleware(require_scope(Scope::SettingsRead));
+        // Flush-cache (add-file-driven-config D3/D8): a focused sub-resource
+        // (not a `{key}` CRUD verb) — re-reads kanbyte.env into the cache for
+        // hand-edited files. Registered before the `{key}` routes; the methods
+        // differ (POST vs PUT/DELETE), so there is no ambiguity.
+        route
+            .post("/settings/flush-cache", settings_flush::flush_cache)
+            .middleware(require_scope(Scope::SettingsWrite));
         route
             .put("/settings/{key}", settings::store)
             .middleware(require_scope(Scope::SettingsWrite));
         route
             .delete("/settings/{key}", settings::destroy)
             .middleware(require_scope(Scope::SettingsWrite));
+
+        // --- Model discovery (add-file-driven-config D8) -------------------
+        // Proxies the OpenCode server's model listing + default through
+        // kanbyte — the password stays env-only server-side, the browser never
+        // calls OpenCode directly. settings:read: the first-start wizard and
+        // the Settings page picker read the SAME door (api-parity R4).
+        route
+            .get("/models", models::index)
+            .middleware(require_scope(Scope::SettingsRead));
 
         // --- Agent registry (add-agent-registry D1; api-parity R4) ---------
         // One state, two doors: the settings Agents group and agents read and

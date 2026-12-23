@@ -17,7 +17,7 @@ path (api-parity R4).
 
 - **Parity matrix** (control → endpoint → pre-state → delta → events →
   actor → contract-test): [`parity-matrix.md`](parity-matrix.md)
-- **Route surface**: `src/routes/api.rs` (44 routes: 43 scoped + the
+- **Route surface**: `src/routes/api.rs` (48 routes: 47 scoped + the
   framework demo `GET /api/version`)
 - **Base URL**: `http://<host>:<port>/api` (dev: `:8000`; container
   deployments: the `KANBYTE_PORT` published port — see
@@ -120,8 +120,8 @@ Resource scopes (the `require_scope` vocabulary,
 | `tokens:admin` | token issuance, listing, revocation |
 | `prompts:read` | stage-prompt reads (current version + version log) |
 | `runs:write` | the agent heartbeat endpoint |
-| `settings:read` | the settings listing (`GET /api/settings` — every registry item resolved; secrets valueless) |
-| `settings:write` | settings override writes (`PUT`/`DELETE /api/settings/{key}`; secret keys stay env-only) |
+| `settings:read` | the settings listing (`GET /api/settings` — every registry item resolved; secrets valueless) + the model discovery proxy (`GET /api/models` — the OpenCode server's model listing + default, add-file-driven-config D8) |
+| `settings:write` | settings entry writes (`PUT`/`DELETE /api/settings/{key}` — the kanbyte.env file tier; secret keys stay env-only) + the config-cache flush (`POST /api/settings/flush-cache` — re-reads a hand-edited kanbyte.env) |
 | `agents:read` | the agent registry listing (`GET /api/agents` — every entry, disabled included) |
 | `agents:write` | agent registry writes (`POST /api/agents`, `PATCH`/`DELETE /api/agents/{name}`) |
 
@@ -335,29 +335,38 @@ the artifact version).
 
 ### 3.7 Settings
 
-The settings surface (add-settings-page): one state, two doors — the settings
-page and agents read/write through these SAME endpoints (no human-only path).
-Every item resolves **db override → env value → built-in default**, read per
-use, so an override takes effect on the next use without a restart.
+The settings surface (add-settings-page; file tier from
+add-file-driven-config D4): one state, two doors — the settings page and
+agents read/write through these SAME endpoints (no human-only path). Every
+item resolves **kanbyte.env file entry → built-in default** (the db-override
+layer and the settings env tier retired), read per use from the process-wide
+config cache (D3 — read once, write-through on every save), so a saved value
+takes effect on the next use without a restart; a HAND-EDITED file reaches the
+running app only through the flush-cache endpoint below (no file watcher).
 
 | | |
 | --- | --- |
-| `GET /api/settings` | **settings:read** — every registry item resolved. → `{settings: [{key, group, group_description, label, description, type, validation, value, source, env_default, takes_effect, secret}, …]}` — `value` is the effective value (typed: booleans as booleans, seconds as numbers, the rest strings; `null` when unset), `source` is `db` / `env` / `default`, `env_default` is the built-in default, `description` is the item's concise "what this does" line (every key carries one — restructure-settings-rows), `group_description` the group's pane helper text (`null` when the group carries none — redesign-settings-page). Secret items carry `secret: true` and NO value (D5). |
-| `PUT /api/settings/{key}` | **settings:write** — upserts the db override. Body `{value}` (a string; the registry's per-key rules are the value contract: `theme` light\|dark, booleans true\|false, seconds positive integers, URLs http(s), the model a non-empty `providerID/modelID`). Logs `config_changed` (§4). 404 unknown/secret key; 422 invalid value (the reason names the key's rules). → `{setting: {…same shape as the listing…}}`. |
-| `DELETE /api/settings/{key}` | **settings:write** — clears the override; the resolution falls back to env/default. Logs `config_changed`. 404 unknown/secret key. → `{setting: {…}}`. |
+| `GET /api/settings` | **settings:read** — every registry item resolved. → `{settings: [{key, group, group_description, label, description, type, validation, value, source, env_default, takes_effect, secret}, …]}` — `value` is the effective value (typed: booleans as booleans, seconds as numbers, the rest strings; `null` when unset), `source` is `file` / `env` / `default` (`env` survives for the secret alone — D5: env-only, valueless; no settings key resolves there any more), `env_default` is the built-in default, `description` is the item's concise "what this does" line (every key carries one — restructure-settings-rows), `group_description` the group's pane helper text (`null` when the group carries none — redesign-settings-page). Secret items carry `secret: true` and NO value (D5). |
+| `PUT /api/settings/{key}` | **settings:write** — writes the kanbyte.env entry (atomic tmp+rename + cache refresh — write-through). Body `{value}` (a string; the registry's per-key rules are the value contract: `theme` light\|dark, booleans true\|false, seconds positive integers, URLs http(s), the model a non-empty `providerID/modelID`, `project_dir` a non-empty ABSOLUTE path). Logs `config_changed` (§4). 404 unknown/secret key; 422 invalid value (the reason names the key's rules). → `{setting: {…same shape as the listing…}}`. |
+| `DELETE /api/settings/{key}` | **settings:write** — removes the kanbyte.env entry; the resolution falls back to the built-in default (or unset). Logs `config_changed`. 404 unknown/secret key. → `{setting: {…}}`. |
+| `POST /api/settings/flush-cache` | **settings:write** — re-reads kanbyte.env into the process cache (add-file-driven-config D3/D8): the manual refresh for hand-edited files (the cache is read-once; there is no file watcher). → `{reloaded: bool, warnings: [string]}` — NEVER a hard failure (a missing file reports `reloaded: false` + a warning; corrupt lines warn and skip). No audit (a cache refresh is not a settings change). |
+| `GET /api/models` | **settings:read** — the model discovery proxy (add-file-driven-config D8): the OpenCode server's model listing + default, queried server-side (the password stays env-only; the browser never calls OpenCode directly). Optional `?directory=…&api_url=…` (the first-start wizard passes the ENTERED values — not yet saved; the Settings picker omits them and reads the resolved settings). → `{models: [{providerID, modelID, name}, …], default: {…}\|null, location: {…}\|null, warning: string\|null}` — the graceful ladder: unreachable/empty ⇒ empty list + default-if-readable + a warning, never an error; an EMPTY listing for the entered dir warns (a typo'd/stale directory — nonexistent dirs answer empty). No caching (a live query per request). |
 
-The registry (`src/domain/settings.rs`): `theme`, `live_spawn`,
+The registry (`src/domain/settings.rs`, 12 keys): `theme`, `live_spawn`,
 `opencode_model`, `opencode_api_url`, `herdr_bin`,
 `heartbeat_timeout_seconds`, `stall_timeout_seconds`, `high_thinking`,
-`kanbyte_api_base`, `agent.default_assigned`, plus the env-only secret
-`opencode_password` (listed valueless; PUT/DELETE ⇒ 404 — secrets are never
-configurable through settings, D5). Deployment-level values (bind address,
-ports, app URL/key, database paths) are excluded and stay env-owned
-(DEPLOYMENT.md). `agent.default_assigned` (the Agents group,
-add-agent-registry) is a CHOICE key: a registry agent name or unset — validated
-against the ENABLED pool on save (a non-pool name ⇒ 422); it is the second
-tier of the Go-time model-pin chain (§3.2). The rest of the `agent.*`
-namespace stays reserved.
+`kanbyte_api_base`, `agent.default_assigned`, `project_dir`, plus the env-only
+secret `opencode_password` (listed valueless; PUT/DELETE ⇒ 404 — secrets are
+never configurable through settings, D5). `project_dir`
+(add-file-driven-config D7) is the project docroot — a non-empty ABSOLUTE
+path; the connection header injected into spawned agents names it as the
+production docroot ("Your project root is {project_dir}…"; unset ⇒ the line
+ships without + a warning). Deployment-level values (bind address, ports, app
+URL/key, database paths) are excluded and stay env-owned (DEPLOYMENT.md).
+`agent.default_assigned` (the Agents group, add-agent-registry) is a CHOICE
+key: a registry agent name or unset — validated against the ENABLED pool on
+save (a non-pool name ⇒ 422); it is the second tier of the Go-time model-pin
+chain (§3.2). The rest of the `agent.*` namespace stays reserved.
 
 ### 3.8 Agent registry + assignment (add-agent-registry)
 
@@ -427,7 +436,7 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `thinking_fallback_recorded` | the reviewer's high-thinking fallback (agent-integration R2) |
 | `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
 | `agent_spawn_failed` | a failed Go-triggered live agent spawn (add-live-agent-spawn L7) — an audit of an ATTEMPT; the ticket transition stands |
-| `config_changed` | a settings override set/cleared (add-settings-page D9) — ticketless (system-scoped, like `stage_prompt_version_appended`); the detail carries `{key, old_value, new_value, old_source, new_source}` and the request's actor channel |
+| `config_changed` | a settings entry set/cleared (add-settings-page D9; file tier from add-file-driven-config D4) — ticketless (system-scoped, like `stage_prompt_version_appended`); the detail carries `{key, old_value, new_value, old_source, new_source}` (sources `file`/`default`; `env` for the secret alone) and the request's actor channel |
 | `agent_registry_changed` | an agent registry create/update/remove (add-agent-registry D2) — ticketless (the registry is configuration, like `config_changed`); the detail carries `{action, name, fields}` (the changed fields only on update; the full set on create/remove) and the request's actor channel |
 | `agent_assigned` | a ticket's assigned agent set/cleared (add-agent-registry D3; logged on the ticket's History) — the detail carries `{agent, previous}` (nulls when unset/unassigned); idempotent (an unchanged assignment logs no second event) |
 | `session_recovered` | a session recovery action (add-session-recovery; logged on the ticket's History) — the detail carries `{action, run_id, session_id?, model?}` (`action`: `reconnected` — the run's still-available session re-bound (its herdr tab restored) — or `restarted` — a fresh session re-paired as a new run record; `session_id` when the run's session is known; `model` when chosen/resolved on restart); one per recovery action (reconnect idempotent — no duplicate) |

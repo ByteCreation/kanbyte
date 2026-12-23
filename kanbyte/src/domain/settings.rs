@@ -1,12 +1,14 @@
-//! Settings domain (add-settings-page; D1/D7): the settings override store
-//! port + the validation registry, written trait-first BEFORE any business
-//! logic (decision 13).
+//! Settings domain (add-settings-page; D1/D7; reworked file-driven by
+//! add-file-driven-config D4): the settings registry + validation, and the
+//! (now retired-but-untouched) override store port the one-shot first-load
+//! migration reads.
 //!
-//! The store holds **overrides only** — the db tier of the resolution order
-//! every consumer resolves as db override → env value → built-in default (D1).
 //! The registry maps every configurable key to its metadata (group, label,
 //! value type, validation rules, secret flag, take-effect semantics) and
-//! validates candidate values; secrets (D5) are refused here structurally —
+//! validates candidate values. Settings STORAGE is the kanbyte.env file (the
+//! settings service resolves file → default); the db override store retired
+//! (the port + adapter stay for the migration's one-shot read — the table is
+//! forward-only, untouched). Secrets (D5) are refused here structurally —
 //! a secret key is never read, stored, or served, and [`SettingKey::validate`]
 //! rejects it outright.
 //!
@@ -150,14 +152,23 @@ pub enum SettingKey {
     /// tier between the ticket's assigned agent and the global
     /// `opencode_model`. No env tier; unset ⇒ the chain falls through.
     AgentDefaultAssigned,
+    /// The project directory (add-file-driven-config D7): the docroot all
+    /// agent work defaults output to — the production steering the connection
+    /// header carries. APPENDS LAST in [`ALL`](Self::ALL) so the positional
+    /// pins stay stable; unset ⇒ the header ships without the docroot line.
+    ProjectDir,
 }
 
 impl SettingKey {
     /// Every key in registry order (the page lists them in this order, grouped).
-    /// `LiveSpawn` sits LAST (add-developer-section-deep-links D1): the page
-    /// groups in prop order, so the Developer group renders as the LAST nav
-    /// section — after `AgentDefaultAssigned`, the Agents group's only item.
-    pub const ALL: [SettingKey; 11] = [
+    /// `ProjectDir` APPENDS LAST (add-file-driven-config D7): the positional
+    /// pins (tests/settings_page.rs) stay stable. The nav invariant is the
+    /// GROUP's first-appearance position, not the last item: `LiveSpawn`
+    /// (add-developer-section-deep-links D1) is the Developer group's only
+    /// item and first appears at index 10 — before `ProjectDir` joins the
+    /// Agent runtime group — so the Developer group STILL renders as the LAST
+    /// nav section.
+    pub const ALL: [SettingKey; 12] = [
         SettingKey::Theme,
         SettingKey::OpencodeModel,
         SettingKey::OpencodeApiUrl,
@@ -169,6 +180,7 @@ impl SettingKey {
         SettingKey::OpencodePassword,
         SettingKey::AgentDefaultAssigned,
         SettingKey::LiveSpawn,
+        SettingKey::ProjectDir,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -184,6 +196,7 @@ impl SettingKey {
             Self::KanbyteApiBase => "kanbyte_api_base",
             Self::OpencodePassword => "opencode_password",
             Self::AgentDefaultAssigned => "agent.default_assigned",
+            Self::ProjectDir => "project_dir",
         }
     }
 
@@ -244,6 +257,7 @@ impl SettingKey {
             Self::KanbyteApiBase => "KanByte API base",
             Self::OpencodePassword => "OpenCode password",
             Self::AgentDefaultAssigned => "Default assigned agent",
+            Self::ProjectDir => "Project directory",
         }
     }
 
@@ -282,6 +296,9 @@ impl SettingKey {
             Self::AgentDefaultAssigned => {
                 "The default assigned agent new tickets fall back to — the pin tier between the ticket's assigned agent and the global opencode_model."
             }
+            Self::ProjectDir => {
+                "The project directory all agent work defaults output to — the production docroot the connection header tells spawned agents to work in."
+            }
         }
     }
 
@@ -291,7 +308,7 @@ impl SettingKey {
             Self::LiveSpawn | Self::HighThinking => SettingValueType::Boolean,
             Self::HeartbeatTimeoutSeconds | Self::StallTimeoutSeconds => SettingValueType::Integer,
             Self::OpencodeApiUrl | Self::KanbyteApiBase => SettingValueType::Url,
-            Self::OpencodeModel | Self::HerdrBin => SettingValueType::Text,
+            Self::OpencodeModel | Self::HerdrBin | Self::ProjectDir => SettingValueType::Text,
             Self::OpencodePassword => SettingValueType::Secret,
         }
     }
@@ -315,6 +332,7 @@ impl SettingKey {
             Self::HerdrBin => "non-empty string",
             Self::OpencodePassword => "env-only secret — not configurable here",
             Self::AgentDefaultAssigned => "an enabled agent's name (the Agents pool), or unset",
+            Self::ProjectDir => "non-empty absolute path",
         }
     }
 
@@ -333,18 +351,24 @@ impl SettingKey {
             Self::KanbyteApiBase => "live (read at spawn, connection header)",
             Self::OpencodePassword => "live (read per call, env-only)",
             Self::AgentDefaultAssigned => "live (read at spawn)",
+            Self::ProjectDir => "live (read at spawn, connection header + discovery)",
         }
     }
 
     /// The built-in default — the final tier of the resolution order (D1).
     /// `None` = no default: theme (unset = follow the OS, D3), the optional
     /// model pin (unset ⇒ the OpenCode server's default), the default assigned
-    /// agent (unset ⇒ the pin chain falls through), and the secret (never
-    /// read — D5). Mirrors the config-section defaults in
-    /// `src/config/services.rs`.
+    /// agent (unset ⇒ the pin chain falls through), the project directory
+    /// (unset ⇒ the connection header ships without the docroot line, D7),
+    /// and the secret (never read — D5). Mirrors the config-section defaults
+    /// in `src/config/services.rs`.
     pub fn default_value(self) -> Option<&'static str> {
         match self {
-            Self::Theme | Self::OpencodeModel | Self::OpencodePassword | Self::AgentDefaultAssigned => None,
+            Self::Theme
+            | Self::OpencodeModel
+            | Self::OpencodePassword
+            | Self::AgentDefaultAssigned
+            | Self::ProjectDir => None,
             Self::LiveSpawn => Some("false"),
             Self::OpencodeApiUrl => Some("http://127.0.0.1:4096"),
             Self::HerdrBin => Some("herdr"),
@@ -407,27 +431,41 @@ impl SettingKey {
                     Ok(())
                 }
             }
+            Self::ProjectDir => {
+                // add-file-driven-config D7: a non-empty ABSOLUTE path — a
+                // relative docroot would steer agents into an unknown CWD.
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    Err("expected a non-empty absolute path".to_string())
+                } else if std::path::Path::new(trimmed).is_absolute() {
+                    Ok(())
+                } else {
+                    Err("expected a non-empty absolute path".to_string())
+                }
+            }
         }
     }
 }
 
-/// Where an effective value came from — the resolution order's tiers (D1):
-/// the db override wins, then the env value, then the built-in default.
+/// Where an effective value came from — the resolution order's tiers
+/// (add-file-driven-config D4): the kanbyte.env file wins, then the built-in
+/// default. (`Env` survives for the secret alone — D5: env-only, valueless.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingSource {
-    /// A db override exists for the key.
-    Db,
-    /// No override; the env tier supplied the value (the key has an env tier).
+    /// The kanbyte.env file carries the key's entry.
+    File,
+    /// The env tier supplied the value — secrets only (D5: env-only, never
+    /// read into the file). No settings key resolves here any more.
     Env,
-    /// No override and no env value; the built-in default applies (or the
-    /// value is unset — theme follows the OS, D3).
+    /// No file entry; the built-in default applies (or the value is unset —
+    /// theme follows the OS, D3).
     Default,
 }
 
 impl SettingSource {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Db => "db",
+            Self::File => "file",
             Self::Env => "env",
             Self::Default => "default",
         }
@@ -597,7 +635,7 @@ mod tests {
                 "every item takes effect live (D4)"
             );
         }
-        assert_eq!(SettingKey::ALL.len(), 11);
+        assert_eq!(SettingKey::ALL.len(), 12);
     }
 
     #[test]
@@ -627,8 +665,9 @@ mod tests {
     fn the_developer_group_homes_live_spawn_and_renders_last() {
         // add-developer-section-deep-links D1: the Developer group homes the
         // developer-facing settings — today `live_spawn` and only it; every
-        // other key's group is unchanged.
-        let expected: [(SettingKey, &str); 11] = [
+        // other key's group is unchanged (add-file-driven-config D7 appends
+        // `project_dir` to the EXISTING Agent runtime group — no new group).
+        let expected: [(SettingKey, &str); 12] = [
             (SettingKey::Theme, "Appearance"),
             (SettingKey::OpencodeModel, "Agent runtime"),
             (SettingKey::OpencodeApiUrl, "Agent runtime"),
@@ -640,13 +679,22 @@ mod tests {
             (SettingKey::OpencodePassword, "Agent runtime"),
             (SettingKey::AgentDefaultAssigned, "Agents"),
             (SettingKey::LiveSpawn, "Developer"),
+            (SettingKey::ProjectDir, "Agent runtime"),
         ];
         for (key, group) in expected {
             assert_eq!(key.group(), group, "{} groups as pinned", key.as_str());
         }
-        // The nav position rides the group's FIRST item's position in ALL:
-        // LiveSpawn at the END renders Developer as the LAST nav section.
-        assert_eq!(SettingKey::ALL.last(), Some(&SettingKey::LiveSpawn));
+        // The nav invariant (add-file-driven-config D7): the nav renders one
+        // item per GROUP in FIRST-APPEARANCE order — `project_dir` APPENDS
+        // LAST (positional-pin stability), but the Agent runtime group first
+        // appears at index 1, so the group order (and the Developer-last
+        // render) is UNCHANGED.
+        assert_eq!(SettingKey::ALL.last(), Some(&SettingKey::ProjectDir));
+        assert_eq!(
+            SettingKey::ALL.iter().position(|key| key.group() == "Developer"),
+            Some(10),
+            "the Developer group's first item still precedes project_dir"
+        );
     }
 
     #[test]

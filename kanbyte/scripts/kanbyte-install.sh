@@ -30,7 +30,7 @@
 #   6. generates the wrapper .kanbyte/kanbyte (design D1) + chmod +x;
 #   7. appends .kanbyte/ to the project's .gitignore if absent;
 #   8. writes .kanbyte/README.md from the template;
-#   9. prints next steps (port, URL, seed-token reminder).
+#   9. prints next steps (port, URL, the settings/wizard note).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -236,6 +236,7 @@ echo "KanByte installed at $KB"
 echo "  version:  $VERSION"
 echo "  run:      $KB/kanbyte serve"
 echo "  url:      http://127.0.0.1:${SERVER_PORT_VAL}"
-echo "  config:   $KB/config/.env  (APP_URL/KANBYTE_API_BASE track SERVER_PORT — edit both when overriding the port)"
+echo "  config:   $KB/config/.env  (framework infra + env-only secrets; APP_URL tracks SERVER_PORT — edit when overriding the port)"
+echo "  settings: the first-start wizard owns them — serve, then the browser lands on /setup and collects the min set into $KB/kanbyte.env (the Settings page edits them after)"
 echo "  agents:   TEST output → $KB/workspaces/<REF>/work/ ; PRODUCTION work → the project repo"
-echo "  note:     live spawn is OFF (KANBYTE_LIVE_SPAWN=\"false\"); for agent API auth set KANBYTE_SEED_TOKEN in config/.env"
+echo "  note:     live spawn is OFF (the wizard never flips it — opt in later via Settings → Developer); for agent API auth set KANBYTE_SEED_TOKEN in config/.env (env-only)"

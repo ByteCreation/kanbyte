@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware, share_theme};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware, first_start_redirect, share_theme};
 use crate::models::User;
 use crate::routes;
 
@@ -31,7 +31,11 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests))
+                // The first-start soft gate (add-file-driven-config D6) runs
+                // FIRST: while kanbyte.env is missing, web requests redirect
+                // to /setup (skippable — the board is never hard-gated).
+                web.prepend(first_start_redirect)
+                    .append(inertia::middleware(HandleInertiaRequests))
                     .append(share_theme)
                     .append(example_middleware);
             });

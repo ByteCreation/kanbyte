@@ -1,11 +1,13 @@
 //! add-settings-page task 3.2 — the [`SettingsService`] against the real test
-//! DB: resolution order (db → env → default, incl. clear-falls-back-to-env),
-//! per-key validation dispatch, secret refusal (D5), and the `config_changed`
-//! event detail shape (D9).
+//! DB, reworked for the file tier (add-file-driven-config D4): resolution
+//! (kanbyte.env → default, incl. clear-falls-back-to-default), per-key
+//! validation dispatch, secret refusal (D5), and the `config_changed` event
+//! detail shape (D9).
 //!
-//! The env tier in tests is the framework's config layer (`src/testing.rs`
-//! forces `KANBYTE_LIVE_SPAWN=false`; the repo `.env` supplies the rest) —
-//! the same layer production reads, so these pins hold there too.
+//! The settings env tier is retired: the test app's kanbyte.env is a unique
+//! scratch file (`src/testing.rs`, pre-created empty — first start
+//! acknowledged), so a fresh store resolves to the registry DEFAULTS and the
+//! retired env tier can't leak in.
 
 use laravel::Application;
 use serde_json::{Value, json};
@@ -19,22 +21,22 @@ fn err_status(error: &laravel::Error) -> u16 {
 }
 
 #[laravel::test]
-async fn fresh_store_resolves_every_key_to_its_env_or_default_tier(_app: Application) {
+async fn fresh_store_resolves_every_key_to_its_default_tier(_app: Application) {
     let service = SettingsService::new();
 
-    // No overrides in a fresh store: theme has no env tier and no default
-    // value — unset = follow the OS (D3), source `default`.
+    // No file entries: theme has no default value — unset = follow the OS
+    // (D3), source `default`.
     let theme = service.resolve(SettingKey::Theme).await.unwrap();
     assert_eq!(theme.value, None);
     assert_eq!(theme.source, SettingSource::Default);
 
-    // The gate: env tier (the testing app forces it false).
+    // The gate: the registry default (false — the cost gate).
     let live_spawn = service.resolve(SettingKey::LiveSpawn).await.unwrap();
     assert_eq!(live_spawn.value.as_deref(), Some("false"));
-    assert_eq!(live_spawn.source, SettingSource::Env);
+    assert_eq!(live_spawn.source, SettingSource::Default);
 
     // The secret: never read (D5) — valueless from the env tier, where it
-    // lives.
+    // lives (the one key that keeps the env source).
     let secret = service.resolve(SettingKey::OpencodePassword).await.unwrap();
     assert_eq!(secret.value, None);
     assert_eq!(secret.source, SettingSource::Env);
@@ -44,25 +46,25 @@ async fn fresh_store_resolves_every_key_to_its_env_or_default_tier(_app: Applica
 }
 
 #[laravel::test]
-async fn the_override_wins_and_clearing_restores_the_env_tier(_app: Application) {
+async fn the_file_entry_wins_and_clearing_restores_the_default_tier(_app: Application) {
     let service = SettingsService::new();
-    assert!(!service.live_spawn().await.unwrap(), "the env tier");
+    assert!(!service.live_spawn().await.unwrap(), "the registry default");
 
     service
         .set(SettingKey::LiveSpawn, "true", Actor::HumanUi)
         .await
         .unwrap();
-    assert!(service.live_spawn().await.unwrap(), "the db override wins (D1)");
+    assert!(service.live_spawn().await.unwrap(), "the file entry wins (D4)");
     assert_eq!(
         service.resolve(SettingKey::LiveSpawn).await.unwrap().source,
-        SettingSource::Db
+        SettingSource::File
     );
 
     service.clear(SettingKey::LiveSpawn, Actor::HumanUi).await.unwrap();
-    assert!(!service.live_spawn().await.unwrap(), "clear falls back to env");
+    assert!(!service.live_spawn().await.unwrap(), "clear falls back to default");
     assert_eq!(
         service.resolve(SettingKey::LiveSpawn).await.unwrap().source,
-        SettingSource::Env
+        SettingSource::Default
     );
 }
 
@@ -70,7 +72,7 @@ async fn the_override_wins_and_clearing_restores_the_env_tier(_app: Application)
 async fn per_key_validation_refuses_invalid_values_with_422(_app: Application) {
     let service = SettingsService::new();
 
-    let cases: [(SettingKey, &str); 8] = [
+    let cases: [(SettingKey, &str); 9] = [
         (SettingKey::Theme, "nope"),
         (SettingKey::LiveSpawn, "yes"),
         (SettingKey::HighThinking, "1"),
@@ -79,6 +81,8 @@ async fn per_key_validation_refuses_invalid_values_with_422(_app: Application) {
         (SettingKey::OpencodeModel, "no-slash"),
         (SettingKey::OpencodeApiUrl, "ftp://example.dev"),
         (SettingKey::HerdrBin, "   "),
+        // add-file-driven-config D7: the docroot must be absolute.
+        (SettingKey::ProjectDir, "relative/path"),
     ];
     for (key, value) in cases {
         let error = service.set(key, value, Actor::HumanUi).await.unwrap_err();
@@ -98,7 +102,7 @@ async fn per_key_validation_refuses_invalid_values_with_422(_app: Application) {
             .await
             .unwrap()
             .iter()
-            .all(|resolved| resolved.source != SettingSource::Db)
+            .all(|resolved| resolved.source != SettingSource::File)
     );
 }
 
@@ -146,7 +150,7 @@ async fn set_and_clear_emit_the_config_changed_audit(_app: Application) {
             "old_value": null,
             "new_value": "dark",
             "old_source": "default",
-            "new_source": "db",
+            "new_source": "file",
         }),
         "the D9 wire shape"
     );
@@ -159,7 +163,7 @@ async fn set_and_clear_emit_the_config_changed_audit(_app: Application) {
             "key": "theme",
             "old_value": "dark",
             "new_value": null,
-            "old_source": "db",
+            "old_source": "file",
             "new_source": "default",
         })
     );

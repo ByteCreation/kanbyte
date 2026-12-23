@@ -13,7 +13,7 @@ itself.
 - **Cost-bearing.** Real LLM turns. Scope A ≈ 5–8 sessions / 10–20 min; Scope B ≈ 20+
   sessions / 1–2 h. Model/cost follows the dev server's configured model.
 - **The gate flips via the settings API, not a restart**: `PUT /api/settings/live_spawn`
-  (db tier — the gate resolves per use) → `DELETE` clears it back after the run.
+  (file tier — kanbyte.env; the gate resolves per use) → `DELETE` clears it back after the run.
 - **Cleanup is part of the run** (step A8): label-resolved herdr closes, soft-archive
   of every created session, gate off, stray probe 0/0. Runs are NEVER hard-deleted
   (they stay as soft history on the dev DB — the orphaned-runs decision owns those).
@@ -55,13 +55,13 @@ doors on the real deployment. ~5–8 real sessions.
 | Step | Action | Verify |
 |---|---|---|
 | A1 | Baseline: strays 0/0; record the dev board's ticket count + the next minted ref (`KB-<n>`) | notes |
-| A2 | `PUT /api/settings/live_spawn` → true | `GET /api/settings` shows `live_spawn` `source: db` |
+| A2 | `PUT /api/settings/live_spawn` → true | `GET /api/settings` shows `live_spawn` `source: file` |
 | A3 | `POST /api/tickets` — brief "LIVE SMOKE A" | lifetime session **`KB-<n> Brief KANBYTE`** exists on the real server; herdr workspace **`KB-<n>`** exists with the lifetime tab; owning run (role `None`) on the ticket; roster session **`KB-<n> Brief BRIEF-REVIEWER`**; events: `ticket_created`, `sub_agent_spawned`, `sub_agent_renamed` (the lifetime acceptance — divergence-3 accept shape) |
 | A4 | Green light (`POST KB-<n>/green-light`) | status `green-lit`; `human_green_light` event (actor per the channel used) |
 | A5 | `POST KB-<n>/create-spec` | **`KB-<n+1>` Spec** generated, `KB-<n>` closed; roster **`KB-<n+1> Spec SPEC-WRITER`** + **`… SPEC-REVIEWER`**; `BRIEF-REVIEWER` archived (`sub_agent_archived` — R4 swap); **the lifetime agent's tab SURVIVES** (R4 invariant) |
 | A6 | **Reconnect**: close the lifetime tab in herdr (or the whole workspace — reconnect re-ensures it) → `POST KB-<n>/reconnect-session` | tab restored in the workspace; `session_recovered {action: "reconnected"}`; retry → **no-op, no duplicate event** (idempotent) |
 | A7 | **Restart**: `POST KB-<n>/restart-session` | NEW run (role + **the SAME session name** — D8 name reuse, intentional); a fresh session created; `session_recovered {action: "restarted"}`; the old run record STAYS |
-| A8 | **Cleanup**: `DELETE /api/tickets/KB-<n>` + `KB-<n+1>` (soft); soft-archive EVERY created session (`PATCH /api/session/{id}` `{"archived": true}` — lifetime old+new, BRIEF-REVIEWER, SPEC-*); close herdr workspaces `KB-<n>`/`KB-<n+1>` by label; `DELETE /api/settings/live_spawn` | stray probe **0/0**; `live_spawn` back to its default tier; the run rows stay (soft history) |
+| A8 | **Cleanup**: `DELETE /api/tickets/KB-<n>` + `KB-<n+1>` (soft); soft-archive EVERY created session (`PATCH /api/session/{id}` `{"archived": true}` — lifetime old+new, BRIEF-REVIEWER, SPEC-*); close herdr workspaces `KB-<n>`/`KB-<n+1>` by label; `DELETE /api/settings/live_spawn` | stray probe **0/0**; `live_spawn` back to its built-in default (`source: default`); the run rows stay (soft history) |
 | A9 | Record: per-step verdicts, session count (the cost), anomalies | report to the owner |
 
 ## Scope B — full chain (demo-day exercise; only after Scope A passes)
@@ -84,7 +84,7 @@ the owner's preference (leave as demo data, or soft-delete).
 - [ ] Roster swap archives the outgoing pair (`sub_agent_archived`)
 - [ ] Reconnect restores the tab + logs `session_recovered`; idempotent retry
 - [ ] Restart re-pairs, REUSES the session name (D8), old run stays
-- [ ] Gate flipped via the settings API (db tier) and cleared back after
+- [ ] Gate flipped via the settings API (file tier — kanbyte.env) and cleared back after
 - [ ] Strays 0/0 after cleanup; no herdr `KB-*` workspaces; no alive `KB-*` sessions
 - [ ] kanbyte git tree clean before AND after (porcelain unchanged); any generated
       output confined to `~/work/kanbyte-workspaces/`, never committed

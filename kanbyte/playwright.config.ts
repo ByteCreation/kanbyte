@@ -31,8 +31,19 @@ const DB_FILE = process.env['E2E_DB_FILE'] ?? 'storage/app/e2e.sqlite';
 // Structural spawn guard (test infra): the suite runs with live spawn OFF by
 // default, so no test can ever spawn a real agent as a side effect (live agents
 // mutate kanbyte state and consume GPU). An explicit KANBYTE_LIVE_SPAWN=true in
-// the caller's environment still opts IN (owner-triggered LIVE smoke runs).
+// the caller's environment still opts IN (owner-triggered LIVE smoke runs) —
+// the file tier keeps that mechanism: the env key seeds kanbyte.env at the
+// first load (add-file-driven-config D4), and the registry default is false
+// anyway (the guard's value coincides with the default; the OPT-IN path is
+// what matters — it rides the migration, never a retired tier).
 process.env['KANBYTE_LIVE_SPAWN'] ??= 'false';
+
+// The settings file tier (add-file-driven-config D2/D4): the scratch
+// kanbyte.env both the webserver (KANBYTE_CONF) and the wizard spec
+// (e2e/setup.spec.ts — it deletes + rebuilds the file mid-suite) need.
+// storage/app/ is gitignored; webserver.sh deletes it on every boot (CI always
+// starts fresh — the first web request seeds it from the boot's env keys).
+process.env['E2E_KANBYTE_CONF'] ??= 'storage/app/e2e-kanbyte.env';
 
 export default defineConfig({
     testDir: './e2e',
@@ -56,6 +67,7 @@ export default defineConfig({
         env: {
             E2E_PORT: String(PORT),
             E2E_DB_FILE: DB_FILE,
+            E2E_KANBYTE_CONF: process.env['E2E_KANBYTE_CONF'],
             // The app reads DATABASE_URL from the process environment (it
             // wins over .env); APP_URL must match the incoming Host header.
             DATABASE_URL:

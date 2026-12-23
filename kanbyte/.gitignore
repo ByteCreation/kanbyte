@@ -3,6 +3,10 @@
 .env
 .env.backup
 .env.production
+# kanbyte's settings file (add-file-driven-config — the single source of truth;
+# kanbyte.env.example documents the shape; in-project deployments keep theirs
+# at .kanbyte/kanbyte.env, covered by the consuming project's .kanbyte/ ignore)
+/kanbyte.env
 /.cargo/config.local.toml
 /.codex
 /.cursor/

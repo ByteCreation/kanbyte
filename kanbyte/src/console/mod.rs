@@ -1,5 +1,6 @@
 mod inspire;
 mod seed_prompts;
+mod setup;
 mod sweep;
 
 use laravel::schedule::{self, Schedule};

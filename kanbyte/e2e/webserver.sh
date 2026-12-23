@@ -37,6 +37,13 @@
 #   services — the shim stands in for the EXTERNAL OpenCode server the suite
 #   never drove before (no existing spec reaches it; live spawn is off),
 #   exactly like the Rust suite's shim (tests/session_recovery/support.rs).
+# - SETTINGS FILE TIER (add-file-driven-config D2/D4): KANBYTE_CONF points at
+#   a scratch kanbyte.env (storage/app/e2e-kanbyte.env by default — gitignored,
+#   deleted on every boot). MISSING at boot = first start; the first web
+#   request's ensure_first_start seeds it from the process-env settings keys
+#   above (the hermetic overrides ride the migration; KANBYTE_LIVE_SPAWN comes
+#   from playwright.config.ts — the spawn guard). The settings env tier itself
+#   retired: the file is the single source of truth from there on.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -56,6 +63,16 @@ fi
 
 # Fresh throwaway database on every boot (WAL sidecars included).
 rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"
+
+# The settings file tier (add-file-driven-config D2/D4): a scratch kanbyte.env
+# — MISSING at boot = first start; the FIRST web request's ensure_first_start
+# seeds it from the process-env settings keys exported below (the hermetic
+# overrides ride the migration — the settings env tier itself retired). The
+# wizard spec (e2e/setup.spec.ts) deletes + rebuilds it mid-suite and restores
+# the baseline; CI always starts fresh.
+KANBYTE_CONF="${E2E_KANBYTE_CONF:-storage/app/e2e-kanbyte.env}"
+rm -f "$KANBYTE_CONF"
+export KANBYTE_CONF
 
 # Migrate before serving (serve does not auto-migrate).
 "$BIN" migrate --force

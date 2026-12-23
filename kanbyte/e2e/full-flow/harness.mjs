@@ -370,6 +370,14 @@ async function walkLegA() {
     const shimHealth = await fetch(`http://127.0.0.1:${ctx.shimPort}/healthz`);
     check('the recording shim is listening', shimHealth.ok);
     check('the shim recording starts empty', recording().all.length === 0);
+    // The first-start migration (add-file-driven-config D4): the boot exported
+    // the hermetic settings keys; the FIRST web request seeds kanbyte.env from
+    // them (the redirect middleware's ensure_first_start — /up is excluded, the
+    // API legs ride the web chain's migration only after this). Trigger it
+    // here: a 200 means the file seeded and the board renders (a redirect to
+    // /setup would mean the seeding found nothing to seed).
+    const boardBoot = await fetch(`${ctx.baseUrl}/`);
+    check('the board renders (the first web request seeded kanbyte.env)', boardBoot.status === 200);
     if (ctx.repo) {
         // The repo-clean backstop (D1): the suite's own files are UNCOMMITTED,
         // so the porcelain is NON-EMPTY at baseline. The assertion is that the
@@ -1029,7 +1037,9 @@ async function walkLegA() {
     // The artifact contract, re-checked from scratch (post-Done).
     verifyArtifact('phase 7 (independent, post-Done)');
 
-    // The workspace tree snapshot + the containment assertion (D1).
+    // The workspace tree snapshot + the containment assertion (D1). The
+    // settings file (kanbyte.env — the boot's KANBYTE_CONF scratch, test
+    // infra state like db.sqlite) joins the allowed top-level entries.
     const tree = spawnSync('find', [ctx.ws, '-type', 'f'], { encoding: 'utf8' });
     const treeLines = (tree.stdout ?? '')
         .split('\n')
@@ -1037,10 +1047,10 @@ async function walkLegA() {
         .sort();
     writeFileSync(join(evidenceDir, 'workspace-tree.txt'), `${treeLines.join('\n')}\n`);
     const topEntries = readdirSync(ctx.ws);
-    const allowedTop = new Set(['work', 'evidence', 'db.sqlite', 'db.sqlite-wal', 'db.sqlite-shm']);
+    const allowedTop = new Set(['work', 'evidence', 'db.sqlite', 'db.sqlite-wal', 'db.sqlite-shm', 'kanbyte.env']);
     const unexpectedTop = topEntries.filter((entry) => !allowedTop.has(entry));
     check(
-        'the workspace tree holds only work/, evidence/ and the database',
+        'the workspace tree holds only work/, evidence/, the database and the settings file',
         unexpectedTop.length === 0,
         unexpectedTop.join(', '),
     );
@@ -1048,10 +1058,11 @@ async function walkLegA() {
         (line) =>
             !line.startsWith(join(ctx.ws, 'work')) &&
             !line.startsWith(join(evidenceDir)) &&
-            !line.includes('db.sqlite'),
+            !line.includes('db.sqlite') &&
+            line !== join(ctx.ws, 'kanbyte.env'),
     );
     check(
-        'no generated file exists outside <WS>/work (or the evidence/db)',
+        'no generated file exists outside <WS>/work (or the evidence/db/settings file)',
         outsideWork.length === 0,
         outsideWork.join(', '),
     );
@@ -1204,6 +1215,7 @@ const REGISTRY_KEYS = [
     'kanbyte_api_base',
     'opencode_password',
     'agent.default_assigned',
+    'project_dir',
 ];
 
 /** The enterable keys with a valid + an invalid probe value each. */
@@ -1218,6 +1230,7 @@ const PROBE_VALUES = [
     { key: 'high_thinking', valid: 'false', invalid: 'maybe' },
     { key: 'kanbyte_api_base', valid: 'http://127.0.0.1:9999/api', invalid: 'ftp://nope' },
     { key: 'agent.default_assigned', valid: 'e2e-probe-agent', invalid: 'has space' },
+    { key: 'project_dir', valid: '/srv/e2e-probe-dir', invalid: 'relative/not-absolute' },
 ];
 
 async function legB() {
@@ -1228,16 +1241,23 @@ async function legB() {
     check('GET /api/version answers', version.status === 200);
     const shimHealth = await fetch(`http://127.0.0.1:${ctx.shimPort}/healthz`);
     check('the recording shim is listening', shimHealth.ok);
+    // The first-start migration (add-file-driven-config D4): the boot exported
+    // the hermetic settings keys; the FIRST web request seeds kanbyte.env from
+    // them (the redirect middleware's ensure_first_start — /up is excluded).
+    // The baseline below rides the SEEDED file from here on (live_spawn on,
+    // the shim endpoint, the dead herdr bin — the boot's hermetic overrides).
+    const boardBoot = await fetch(`${ctx.baseUrl}/`);
+    check('the board renders (the first web request seeded kanbyte.env)', boardBoot.status === 200);
 
     // The baseline (for the probe-isolation audit at the end).
     const baselineBody = await api('GET', '/api/settings');
     const baseline = new Map(baselineBody.body.settings.map((setting) => [setting.key, setting]));
 
-    // -- The API door: all 11 keys (design D9 part 1) -----------------------------
+    // -- The API door: all 12 keys (design D9 part 1) -----------------------------
     phase('phase B1 — the API door: every key enterable, validated, resolved');
     const allBody = await api('GET', '/api/settings');
     const allSettings = allBody.body.settings ?? [];
-    assertEq('GET /api/settings resolves all 11 registry keys', allSettings.length, 11);
+    assertEq('GET /api/settings resolves all 12 registry keys', allSettings.length, 12);
     check(
         'the key set matches the registry',
         REGISTRY_KEYS.every((key) => allSettings.some((setting) => setting.key === key)),
@@ -1268,9 +1288,14 @@ async function legB() {
     const unknown = await api('PUT', '/api/settings/unknown_key', { body: { value: 'x' } });
     assertEq('PUT on an unknown key refuses (404)', unknown.status, 404);
 
-    // Every enterable key: PUT (valid) → 200 + db + value; PUT (invalid) → 422
-    // naming the rule; DELETE → falls back to env/default. Each key restored
-    // BEFORE the next (the DELETE-restore discipline).
+    // Every enterable key: PUT (valid) → 200 + file + value; PUT (invalid) →
+    // 422 naming the rule; DELETE → falls to the BUILT-IN DEFAULT (the env
+    // tier retired — add-file-driven-config D4). The seeded baseline lives IN
+    // the file, so a cleared key no longer matches it: the loop PUTs the
+    // baseline back for the file-tier keys (the behavioral probes below ride
+    // the seeded baselines — live_spawn on, the shim endpoint, the dead herdr
+    // bin — a DELETE-then-default would break their premises AND hand herdr_bin
+    // to the REAL herdr on PATH).
     for (const probe of PROBE_VALUES) {
         const put = await api('PUT', `/api/settings/${probe.key}`, { body: { value: probe.valid } });
         const stored = put.body.setting ?? {};
@@ -1279,8 +1304,8 @@ async function legB() {
                 ? String(stored.value) === probe.valid
                 : String(stored.value) === probe.valid;
         check(
-            `${probe.key}: a valid value saves with the db source`,
-            put.status === 200 && stored.source === 'db' && valueOk,
+            `${probe.key}: a valid value saves with the file source`,
+            put.status === 200 && stored.source === 'file' && valueOk,
             `status ${put.status}, source ${stored.source}, value ${JSON.stringify(stored.value)}`,
         );
         const invalid = await api('PUT', `/api/settings/${probe.key}`, { body: { value: probe.invalid } });
@@ -1297,21 +1322,33 @@ async function legB() {
             invalid.status === 422 && namesRule,
             `status ${invalid.status}, message ${invalidMessage}`,
         );
-        // The invalid attempt stored nothing (the db still holds the valid value).
+        // The invalid attempt stored nothing (the file still holds the valid value).
         const afterInvalid = await api('GET', '/api/settings');
         const stillValid = afterInvalid.body.settings.find((setting) => setting.key === probe.key);
-        check(`${probe.key}: the refused write stored nothing`, stillValid?.source === 'db');
+        check(`${probe.key}: the refused write stored nothing`, stillValid?.source === 'file');
         const cleared = await api('DELETE', `/api/settings/${probe.key}`);
         const fallback = cleared.body.setting ?? {};
-        const baselineSetting = baseline.get(probe.key);
-        const fallsBack =
-            fallback.source !== 'db' &&
-            (baselineSetting === undefined || String(fallback.value) === String(baselineSetting.value));
         check(
-            `${probe.key}: clearing falls back to env/default`,
-            cleared.status === 200 && fallsBack,
+            `${probe.key}: clearing falls to the built-in default tier`,
+            cleared.status === 200 && fallback.source === 'default',
             `source ${fallback.source}, value ${JSON.stringify(fallback.value)}`,
         );
+        // The seeded baseline restored (the file-tier keys only — the default-
+        // tier keys are already AT their baseline after the clear).
+        const baselineSetting = baseline.get(probe.key);
+        if (baselineSetting !== undefined && baselineSetting.source === 'file') {
+            const restore = await api('PUT', `/api/settings/${probe.key}`, {
+                body: { value: String(baselineSetting.value) },
+            });
+            const restored = restore.body.setting ?? {};
+            check(
+                `${probe.key}: the seeded baseline restored (file)`,
+                restore.status === 200 &&
+                    restored.source === 'file' &&
+                    String(restored.value) === String(baselineSetting.value),
+                `status ${restore.status}, source ${restored.source}, value ${JSON.stringify(restored.value)}`,
+            );
+        }
     }
     // The pool-membership invalid probe (the service-side check, past the shape).
     const ghost = await api('PUT', '/api/settings/agent.default_assigned', { body: { value: 'ghost-agent' } });
@@ -1325,7 +1362,7 @@ async function legB() {
 
     // (1) live_spawn gates the spawn.
     const liveSpawnBaseline = baseline.get('live_spawn');
-    assertEq('the live_spawn env baseline is on', liveSpawnBaseline?.value === true, true);
+    assertEq('the live_spawn seeded baseline is on', liveSpawnBaseline?.value === true, true);
     await api('PUT', '/api/settings/live_spawn', { body: { value: 'false' } });
     let createsBefore = recording().creates.length;
     const gatedTicket = await createTicket('probe: live_spawn off', 'no spawn expected');
@@ -1333,27 +1370,36 @@ async function legB() {
     check('no session spawned with live_spawn off', recording().creates.length === createsBefore);
     const gatedEvents = await eventsFor(gatedTicket.body.ticket.reference);
     check('no sub_agent_spawned event with live_spawn off', countKind(gatedEvents, 'sub_agent_spawned') === 0);
-    await api('DELETE', '/api/settings/live_spawn');
+    // The restore: PUT the seeded baseline back (the file tier — a DELETE would
+    // fall to the built-in default FALSE and gate every probe below).
+    await api('PUT', '/api/settings/live_spawn', { body: { value: 'true' } });
     const liveSpawnRestored = (await api('GET', '/api/settings')).body.settings.find(
         (setting) => setting.key === 'live_spawn',
     );
     check(
-        'live_spawn restored to the env tier',
-        liveSpawnRestored?.source === 'env' && liveSpawnRestored?.value === true,
+        'live_spawn restored to the file tier (the seeded baseline)',
+        liveSpawnRestored?.source === 'file' && liveSpawnRestored?.value === true,
     );
 
     // (2) opencode_api_url: the app connects there; a dead URL fails SOFT.
+    const apiUrlBaseline = baseline.get('opencode_api_url');
     await api('PUT', '/api/settings/opencode_api_url', { body: { value: 'http://127.0.0.1:9' } });
     const deadTicket = await createTicket('probe: dead endpoint', 'fail-soft expected');
     assertEq('the transition stands with a dead endpoint', deadTicket.status === 201, true);
     const deadEvents = await eventsFor(deadTicket.body.ticket.reference);
     const spawnFailed = deadEvents.find((event) => event.kind === 'agent_spawn_failed');
     check('the dead endpoint fails SOFT (agent_spawn_failed)', spawnFailed !== undefined);
-    await api('DELETE', '/api/settings/opencode_api_url');
+    // The restore: PUT the seeded shim endpoint back (the file tier — a DELETE
+    // would fall to the built-in default 4096 and every spawn below would miss
+    // the recording shim).
+    await api('PUT', '/api/settings/opencode_api_url', { body: { value: String(apiUrlBaseline?.value) } });
     const apiUrlRestored = (await api('GET', '/api/settings')).body.settings.find(
         (setting) => setting.key === 'opencode_api_url',
     );
-    check('opencode_api_url restored to the env tier (the shim)', apiUrlRestored?.source === 'env');
+    check(
+        'opencode_api_url restored to the file tier (the shim)',
+        apiUrlRestored?.source === 'file' && String(apiUrlRestored?.value) === String(apiUrlBaseline?.value),
+    );
 
     // (3) the pin chain: agent.default_assigned's registry pin → the create body.
     await api('PUT', '/api/settings/agent.default_assigned', { body: { value: 'e2e-probe-agent' } });
@@ -1383,6 +1429,7 @@ async function legB() {
     await api('DELETE', '/api/settings/opencode_model');
 
     // (4) kanbyte_api_base: carried in the connection header (recorded marker).
+    const apiBaseBaseline = baseline.get('kanbyte_api_base');
     await api('PUT', '/api/settings/kanbyte_api_base', { body: { value: 'http://probe.kanbyte.local:4321/api' } });
     const headerTicket = await createTicket('probe: connection header', 'header marker expected');
     const headerRef = headerTicket.body.ticket.reference;
@@ -1394,11 +1441,17 @@ async function legB() {
         headerPrompt?.marker?.apiBase,
         'http://probe.kanbyte.local:4321/api',
     );
-    await api('DELETE', '/api/settings/kanbyte_api_base');
+    // The restore: PUT the seeded baseline back (the file tier — a DELETE would
+    // fall to the built-in default :8000/api and the later spawns would carry
+    // the wrong base).
+    await api('PUT', '/api/settings/kanbyte_api_base', { body: { value: String(apiBaseBaseline?.value) } });
     const apiBaseRestored = (await api('GET', '/api/settings')).body.settings.find(
         (setting) => setting.key === 'kanbyte_api_base',
     );
-    check('kanbyte_api_base restored to the env tier', apiBaseRestored?.source === 'env');
+    check(
+        'kanbyte_api_base restored to the file tier',
+        apiBaseRestored?.source === 'file' && String(apiBaseRestored?.value) === String(apiBaseBaseline?.value),
+    );
 
     // (5) high_thinking: the reviewer's thinking level (recorded spawn metadata).
     await api('PUT', '/api/settings/high_thinking', { body: { value: 'true' } });
@@ -1416,8 +1469,10 @@ async function legB() {
     );
     assertEq('the reviewer spawns on high thinking', specReviewerCreate?.thinking, 'high');
     assertEq('the builder spawns on default thinking', specWriterCreate?.thinking, 'default');
-    await api('DELETE', '/api/settings/high_thinking');
-    // Restored: the env tier is false → the next reviewer spawns on default.
+    // The restore: PUT the seeded false back (the file tier — a DELETE would
+    // fall to the built-in default TRUE and the next reviewer would spawn high).
+    await api('PUT', '/api/settings/high_thinking', { body: { value: 'false' } });
+    // Restored: the file tier is false → the next reviewer spawns on default.
     const lowTicket = await createTicket('probe: thinking restored', 'default metadata expected');
     await api('POST', `/api/tickets/${lowTicket.body.ticket.reference}/green-light`, { token: false, body: {} });
     const lowSpecCreated = await api('POST', `/api/tickets/${lowTicket.body.ticket.reference}/create-spec`, {
@@ -1427,7 +1482,7 @@ async function legB() {
     const specReviewerCreate2 = recording().creates.find(
         (event) => event.title === `${lowSpecCreated.body.ticket.reference} Spec SPEC-REVIEWER`,
     );
-    assertEq('the reviewer falls back to default with the env tier', specReviewerCreate2?.thinking, 'default');
+    assertEq('the reviewer falls back to default with the file tier', specReviewerCreate2?.thinking, 'default');
 
     // (6) herdr_bin: the dead path degrades to synthetic tab handles (has_tab).
     const herdrTicket = await createTicket('probe: dead herdr bin', 'synthetic handles expected');
@@ -1466,16 +1521,20 @@ async function legB() {
     );
 
     // -- The probe-isolation audit (the reviewer note) ------------------------------
-    phase('phase B3 — probe isolation: every key restored to env/default');
+    phase('phase B3 — probe isolation: every key restored to its baseline');
     const finalBody = await api('GET', '/api/settings');
     const leaked = finalBody.body.settings.filter((setting) => {
         const base = baseline.get(setting.key);
-        return setting.source === 'db' || (base !== undefined && String(setting.value) !== String(base.value));
+        // File-tier semantics (add-file-driven-config D4): no 'db' source
+        // exists any more; the leak check is the VALUE against the (seeded)
+        // baseline — every restore above PUT the baseline back through the
+        // file, and the default-tier keys fell to their defaults.
+        return base !== undefined && String(setting.value) !== String(base.value);
     });
     check(
-        'no probe state leaked (every key back at its baseline tier + value)',
+        'no probe state leaked (every key back at its baseline value)',
         leaked.length === 0,
-        leaked.map((setting) => `${setting.key}=${setting.source}`).join(', '),
+        leaked.map((setting) => `${setting.key}=${JSON.stringify(setting.value)}`).join(', '),
     );
     // The probe agent is removed (the registry back to its baseline).
     const agentRemoved = await api('DELETE', '/api/agents/e2e-probe-agent');
@@ -1508,6 +1567,13 @@ async function liveSupervisor() {
     phase('phase L0 — environment (live boot assertions)');
     const up = await api('GET', '/up', { token: false });
     check('the app is up (/up)', up.status === 200);
+    // The first-start migration (add-file-driven-config D4): the boot exported
+    // the REAL endpoint + the live-spawn opt-in; the first web request seeds
+    // kanbyte.env from them (the redirect middleware's ensure_first_start —
+    // /up is excluded). The ticket below rides the seeded file from here on
+    // (live_spawn=true → the real spawn fires).
+    const boardBoot = await fetch(`${ctx.baseUrl}/`);
+    check('the board renders (the first web request seeded kanbyte.env)', boardBoot.status === 200);
 
     phase('phase L1 — the brief + the human green light (the agents take it from here)');
     const created = await createTicket('E2E proof-of-delivery (LIVE)', briefDescription('the minted reference'));

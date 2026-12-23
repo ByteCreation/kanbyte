@@ -1,8 +1,8 @@
 //! add-settings-page task 6.1/6.3 — the web surface: `GET /settings` renders
 //! the Inertia `Settings` page with the server-resolved props (the SAME
 //! assembly `GET /api/settings` serves — decision 9), and the theme head
-//! script renders the SERVER-SIDE theme (D3): the db override when set,
-//! null (= follow the OS) when unset — `localStorage` is gone.
+//! script renders the SERVER-SIDE theme (D3): the kanbyte.env file entry when
+//! set, null (= follow the OS) when unset — `localStorage` is gone.
 
 use laravel::Application;
 use laravel::testing::prelude::*;
@@ -17,11 +17,14 @@ async fn the_settings_page_renders_every_registry_item_resolved(app: Application
         .assert_ok()
         .assert_inertia()
         .component("Settings")
-        .has_count("settings", 11)
+        .has_count("settings", 12)
         // Registry order: theme first, the secret at 8, the Agents-group item
-        // at 9, and live_spawn (the Developer group — add-developer-section-
-        // deep-links D1) appended LAST: Developer renders as the last nav
-        // section, the existing sections keep their positions.
+        // at 9, live_spawn (the Developer group — add-developer-section-
+        // deep-links D1) at 10, and project_dir (add-file-driven-config D7)
+        // appended LAST at 11 — the positional pins stay stable, and the
+        // Developer group STILL renders as the last nav section (nav = one
+        // item per GROUP in first-appearance order; Agent runtime first
+        // appears at 1, before project_dir joins it).
         .equals("settings.0.key", "theme")
         .equals("settings.0.group", "Appearance")
         .equals("settings.0.value", json!(null))
@@ -34,11 +37,16 @@ async fn the_settings_page_renders_every_registry_item_resolved(app: Application
         .equals("settings.9.type", "choice")
         .equals("settings.9.value", json!(null))
         .equals("settings.10.key", "live_spawn")
-        .equals("settings.10.group", "Developer");
+        .equals("settings.10.group", "Developer")
+        .equals("settings.11.key", "project_dir")
+        .equals("settings.11.group", "Agent runtime")
+        .equals("settings.11.type", "text")
+        .equals("settings.11.value", json!(null))
+        .equals("settings.11.source", "default");
 }
 
 #[laravel::test]
-async fn the_settings_page_reflects_the_db_override(app: Application) {
+async fn the_settings_page_reflects_the_file_entry(app: Application) {
     SettingsService::new()
         .set(SettingKey::Theme, "dark", Actor::HumanUi)
         .await
@@ -50,13 +58,13 @@ async fn the_settings_page_reflects_the_db_override(app: Application) {
         .assert_inertia()
         .component("Settings")
         .equals("settings.0.value", "dark")
-        .equals("settings.0.source", "db");
+        .equals("settings.0.source", "file");
 }
 
 #[laravel::test]
 async fn the_head_script_renders_the_server_side_theme(app: Application) {
-    // No override: the server-rendered value is null — the head script falls
-    // back to the OS preference (D3: db override → prefers-color-scheme →
+    // No entry: the server-rendered value is null — the head script falls
+    // back to the OS preference (D3: file entry → prefers-color-scheme →
     // light). The board page's root view carries the blocking script (the
     // `js` filter emits the script-safe `JSON.parse(...)` form).
     app.get("/")
@@ -64,7 +72,7 @@ async fn the_head_script_renders_the_server_side_theme(app: Application) {
         .assert_ok()
         .assert_see("var theme = JSON.parse(`null`);");
 
-    // The db override renders server-side (the FOUC-safe dark-before-paint
+    // The file entry renders server-side (the FOUC-safe dark-before-paint
     // path — board-ui add-settings-page).
     SettingsService::new()
         .set(SettingKey::Theme, "dark", Actor::HumanUi)

@@ -6,12 +6,16 @@
 //! Hermeticity rules (the change's isolation contract):
 //!
 //! - The OpenCode endpoint is NEVER the developer's `.env` server: the fixture
-//!   points `OPENCODE_API_URL` at the shim (an ephemeral-port listener) and
-//!   blanks `OPENCODE_MODEL`/`OPENCODE_PASSWORD` (the `.env` carries real
-//!   values; `with_env` overrides them).
-//! - `HERDR_BIN` points at a DEAD path: the real adapter degrades to synthetic
-//!   handles (warned) and the tab records still attach to runs — the DB record
-//!   is what the tests assert. No real herdr workspace or tab is ever touched.
+//!   points `opencode_api_url` at the shim (an ephemeral-port listener) through
+//!   the scratch kanbyte.env (the settings env tier retired —
+//!   add-file-driven-config D4 — so the endpoint rides the FILE tier).
+//! - `herdr_bin` points at a DEAD path (file tier too): the real adapter
+//!   degrades to synthetic handles (warned) and the tab records still attach to
+//!   runs — the DB record is what the tests assert. No real herdr workspace or
+//!   tab is ever touched (the real herdr EXISTS on the node — the dead path is
+//!   the only guard).
+//! - The model pin stays UNSET (no `opencode_model` entry ⇒ the server's own
+//!   default); the password is env-only (D5) and never read here.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -34,7 +38,7 @@ pub const DEAD_HERDR_BIN: &str = "/nonexistent/herdr-kanbyte-session-recovery-te
 /// - `POST /api/session/{id}/prompt` → 200 (the prompt is accepted).
 /// - anything else → 404.
 pub struct OpenCodeShim {
-    /// The shim's base URL (no trailing slash) — `OPENCODE_API_URL`.
+    /// The shim's base URL (no trailing slash) — the `opencode_api_url` file entry.
     pub base_url: String,
 }
 
@@ -120,17 +124,15 @@ fn route(head: String) -> (String, String) {
     ("404 Not Found".into(), r#"{"_tag":"NotFound"}"#.into())
 }
 
-/// The hermetic recovery app: the OpenCode endpoint at the shim (started
-/// here — the URL is baked into the app's env), the model/password blanked
-/// (the developer's `.env` carries real values), and a DEAD herdr binary (the
-/// adapter degrades to synthetic handles; the DB tab records still attach).
-/// `KANBYTE_LIVE_SPAWN` stays off (`app::testing::configure()`'s default).
+/// The hermetic recovery app: the OpenCode endpoint at the shim (started here
+/// — the URL is baked into the scratch kanbyte.env), a DEAD herdr binary (the
+/// adapter degrades to synthetic handles; the DB tab records still attach),
+/// and no model pin (unset ⇒ the server's own default). The settings env tier
+/// is retired (add-file-driven-config D4), so these ride the FILE tier — the
+/// pre-written scratch conf, not `with_env`. `KANBYTE_LIVE_SPAWN` stays off
+/// (registry default; the cost gate).
 pub fn app_recovery() -> Application {
     let shim = OpenCodeShim::start();
-    app::testing::configure()
-        .with_env("OPENCODE_API_URL", &shim.base_url)
-        .with_env("OPENCODE_MODEL", "")
-        .with_env("OPENCODE_PASSWORD", "")
-        .with_env("HERDR_BIN", DEAD_HERDR_BIN)
-        .create()
+    let conf = format!("opencode_api_url = {}\nherdr_bin = {DEAD_HERDR_BIN}\n", shim.base_url);
+    app::testing::configure_with_conf(&conf).create()
 }

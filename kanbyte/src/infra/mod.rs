@@ -3,6 +3,7 @@
 //! Each adapter implements domain traits from `crate::domain`; nothing in
 //! here may leak into the domain or application layers.
 
+pub mod conf;
 pub mod herdr;
 pub mod opencode;
 pub mod sqlite;

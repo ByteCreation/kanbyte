@@ -1,12 +1,12 @@
 import { Head, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
 import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
-import { performAction } from '../lib/boardActions';
+import { performAction, reportActionError } from '../lib/boardActions';
 import { useTheme } from '../lib/theme';
 import type { AgentRegistryEntry } from '../types/board';
-import type { SettingResource } from '../types/settings';
+import type { DiscoveredModel, ModelDiscovery, SettingResource } from '../types/settings';
 
 // The Settings page (add-settings-page task 6.1; redesign-settings-page):
 // the master-detail shell the owner's reference prescribes — a vertical
@@ -23,7 +23,8 @@ import type { SettingResource } from '../types/settings';
 // changed key, the audit stays per-key; on partial failure the successful
 // saves stand and the failed field's error toasts through the shared channel
 // while its draft stays for correction). The per-row Clear override stays a
-// DELETE (a distinct operation from editing; shown only while source=db).
+// DELETE (a distinct operation from editing; shown only while source=file —
+// it removes the kanbyte.env entry).
 //
 // The settings-local filter (D4) narrows the nav + the pane contents to the
 // matching items (label / key / effective value, case-insensitive); sections
@@ -41,10 +42,13 @@ import type { SettingResource } from '../types/settings';
 // the URL + the client-state preservation keeps the pane open).
 //
 // Kept from the single-list page (add-settings-page): effective value +
-// source badge (db/env/default) + validation + take-effect per item; secrets
-// (D5) listed valueless with the "edit via environment" note; the "← Board"
-// affordance; the theme row in Appearance (server-backed — the head script is
-// untouched). The parity surface is unchanged: the same three endpoints.
+// source badge (file/env/default — add-file-driven-config D4: the db tier
+// retired, secrets stay env-only valueless) + validation + take-effect per
+// item; secrets (D5) listed valueless with the "edit via environment" note;
+// the "← Board" affordance; the theme row in Appearance (server-backed — the
+// head script is untouched). The parity surface is unchanged: the same three
+// endpoints (plus the two add-file-driven-config additions: the model
+// discovery proxy + the flush-cache endpoint).
 //
 // Thin client (decision 9): the list is the server-resolved prop (identical
 // shape to GET /api/settings); a successful save reloads the page so the
@@ -63,10 +67,11 @@ interface Props {
     agents: AgentRegistryEntry[];
 }
 
-/** The source badge's look — db (an override exists) reads as the active
- *  tier; env/default are the fallbacks. */
+/** The source badge's look — file (a kanbyte.env entry exists) reads as the
+ *  active tier; env/default are the fallbacks (the env tier only remains for
+ *  the valueless secret rows — add-file-driven-config D4). */
 const SOURCE_STYLES: Record<SettingResource['source'], string> = {
-    db: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
+    file: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
     env: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300',
     default: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400',
 };
@@ -121,12 +126,18 @@ function selectOptionsFor(setting: SettingResource, poolNames: string[]): string
 function SettingDraft({
     setting,
     poolNames,
+    discovery,
     draft,
     onDraftChange,
     filtering,
 }: {
     setting: SettingResource;
     poolNames: string[];
+    /** The `GET /api/models` discovery (add-file-driven-config D8) — feeds the
+     *  `opencode_model` row's discovered-models picker; null while the fetch
+     *  is in flight or degraded (the manual entry stays available — never a
+     *  dead end). */
+    discovery: ModelDiscovery | null;
     draft: string;
     onDraftChange: (key: string, value: string) => void;
     filtering: boolean;
@@ -157,6 +168,29 @@ function SettingDraft({
         }
     };
 
+    // The discovered-models picker's options (add-file-driven-config D8):
+    // the listing + the server's default (when readable and not already
+    // listed) — the pick writes the draft as `providerID/modelID` (the pin
+    // format the registry validates); the manual entry stays alongside.
+    const modelPickerOptions = ((): DiscoveredModel[] | null => {
+        if (setting.key !== 'opencode_model' || discovery === null) {
+            return null;
+        }
+        const listed = discovery.models;
+        const fallback = discovery.default;
+        const defaultModel: DiscoveredModel | null =
+            fallback !== null && typeof fallback['providerID'] === 'string' && typeof fallback['modelID'] === 'string'
+                ? {
+                      providerID: fallback['providerID'],
+                      modelID: fallback['modelID'],
+                      name: typeof fallback['name'] === 'string' ? fallback['name'] : null,
+                  }
+                : null;
+        const known = (model: DiscoveredModel): boolean =>
+            model.providerID === defaultModel?.providerID && model.modelID === defaultModel?.modelID;
+        return defaultModel !== null && !listed.some(known) ? [...listed, defaultModel] : listed;
+    })();
+
     return (
         <li
             data-testid={`settings-row-${setting.key}`}
@@ -173,7 +207,7 @@ function SettingDraft({
                 <code className="text-xs text-zinc-500 dark:text-zinc-400">{setting.key}</code>
                 <span
                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${SOURCE_STYLES[setting.source]}`}
-                    title={`This value comes from the ${setting.source} tier (db override → env → default)`}
+                    title={`This value comes from the ${setting.source} tier (kanbyte.env → built-in default)`}
                 >
                     {setting.source}
                 </span>
@@ -206,13 +240,49 @@ function SettingDraft({
                                 aria-label={`${setting.label} value`}
                             />
                         )}
-                        {setting.source === 'db' && (
+                        {/* The discovered-models picker (add-file-driven-config
+                            D8): alongside manual entry — the pick writes the
+                            draft as `providerID/modelID` (the pin format the
+                            registry validates); Save PUTs it like any draft. */}
+                        {modelPickerOptions !== null && (
+                            <select
+                                value={
+                                    modelPickerOptions.find(
+                                        (model) => `${model.providerID}/${model.modelID}` === draft,
+                                    ) !== undefined
+                                        ? draft
+                                        : ''
+                                }
+                                onChange={(event) => {
+                                    if (event.target.value !== '') {
+                                        onDraftChange(setting.key, event.target.value);
+                                    }
+                                }}
+                                data-testid="settings-model-picker"
+                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                aria-label="Pick a discovered model"
+                                title="Pick from the OpenCode server's discovered models"
+                            >
+                                <option value="">Pick a discovered model…</option>
+                                {modelPickerOptions.map((model) => (
+                                    <option
+                                        key={`${model.providerID}/${model.modelID}`}
+                                        value={`${model.providerID}/${model.modelID}`}
+                                    >
+                                        {model.name !== null
+                                            ? `${model.name} (${model.providerID}/${model.modelID})`
+                                            : `${model.providerID}/${model.modelID}`}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                        {setting.source === 'file' && (
                             <button
                                 type="button"
                                 onClick={clear}
                                 data-testid={`settings-clear-${setting.key}`}
                                 className="rounded px-3 py-1 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
-                                title="Clear the db override — the value falls back to env/default"
+                                title="Remove the kanbyte.env entry — the value falls back to the built-in default"
                             >
                                 Clear override
                             </button>
@@ -241,6 +311,15 @@ function SettingDraft({
                 )}
                 <span title="How the item takes effect"> · {setting.takes_effect}</span>
             </p>
+
+            {/* The discovery warning (add-file-driven-config D8 graceful
+                ladder): unreachable server / empty-for-entered-dir — the UI
+                says so; manual entry stays available (never a dead end). */}
+            {setting.key === 'opencode_model' && discovery?.warning != null && (
+                <p data-testid="settings-model-warning" className="text-xs text-amber-700 dark:text-amber-400">
+                    {discovery.warning} Manual entry stays available — type providerID/modelID above.
+                </p>
+            )}
         </li>
     );
 }
@@ -550,6 +629,60 @@ export default function Settings({ settings, agents }: Props) {
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
 
+    // The discovered-models listing (add-file-driven-config D8): fetched once
+    // on mount (a live query — the listing is NOT cached); the graceful ladder
+    // means a failed/degraded fetch leaves the picker empty and manual entry
+    // available. The endpoint answers `{models, default, location, warning}`.
+    const [discovery, setDiscovery] = useState<ModelDiscovery | null>(null);
+    useEffect(() => {
+        let cancelled = false;
+        fetch('/api/models', { headers: { Accept: 'application/json' } })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body: ModelDiscovery | null) => {
+                if (!cancelled && body !== null) {
+                    setDiscovery(body);
+                }
+            })
+            .catch(() => {
+                // Network-level failure only (the endpoint never errors on the
+                // server side): the picker stays hidden, manual entry stands.
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // The flush-cache report (add-file-driven-config D3/D8): the Developer
+    // group's button re-reads kanbyte.env into the process cache — the ONLY
+    // manual re-read path (no file watcher). The report shows what loaded
+    // (`reloaded`) + any warnings; flush never hard-fails server-side.
+    const [flushing, setFlushing] = useState(false);
+    const [flushReport, setFlushReport] = useState<string | null>(null);
+    const flushCache = async (): Promise<void> => {
+        setFlushing(true);
+        try {
+            const response = await fetch('/api/settings/flush-cache', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            });
+            const body = (await response.json()) as { reloaded?: boolean; warnings?: string[] };
+            if (!response.ok) {
+                reportActionError(`Could not flush the config cache (${response.status}).`);
+            } else {
+                const warnings = body.warnings ?? [];
+                const warningLine = warnings.length > 0 ? ` ${warnings.join(' ')}` : '';
+                setFlushReport(
+                    body.reloaded === true
+                        ? `kanbyte.env re-read into the cache.${warningLine}`
+                        : `No kanbyte.env file to reload — settings resolve from the built-in defaults.${warningLine}`,
+                );
+            }
+        } catch {
+            reportActionError('Network error — the config cache was not flushed.');
+        }
+        setFlushing(false);
+    };
+
     // The header's theme quick access (add-settings-header-controls D4): the
     // board's contract reused EXACTLY — optimistic flip → PUT
     // /api/settings/theme → revert + surfaced error on failure (lib/theme).
@@ -745,6 +878,7 @@ export default function Settings({ settings, agents }: Props) {
                                                 key={setting.key}
                                                 setting={setting}
                                                 poolNames={poolNames}
+                                                discovery={discovery}
                                                 draft={draftFor(setting)}
                                                 onDraftChange={setDraft}
                                                 filtering={filtering}
@@ -805,6 +939,41 @@ export default function Settings({ settings, agents }: Props) {
                                             )}
                                         </ul>
                                         <AddAgentForm />
+                                    </div>
+                                )}
+
+                                {/* The config-cache flush (add-file-driven-config
+                                    D3/D8): kanbyte.env parses ONCE into the
+                                    process cache; every save writes through, but
+                                    a HAND EDIT only reaches the running app
+                                    through this flush (no file watcher). The
+                                    report shows what loaded + any warnings. */}
+                                {activeGroup.name === 'Developer' && (
+                                    <div className="mt-6" data-testid="settings-flush-block">
+                                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                            Config cache
+                                        </h3>
+                                        <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                                            kanbyte.env is read once into the process cache — saves write through, but a
+                                            hand edit needs a flush to reach the running app (no file watcher).
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => void flushCache()}
+                                            disabled={flushing}
+                                            data-testid="settings-flush-cache"
+                                            className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                                        >
+                                            {flushing ? 'Flushing…' : 'Flush config cache'}
+                                        </button>
+                                        {flushReport !== null && (
+                                            <p
+                                                data-testid="settings-flush-report"
+                                                className="mt-2 text-sm text-zinc-600 dark:text-zinc-300"
+                                            >
+                                                {flushReport}
+                                            </p>
+                                        )}
                                     </div>
                                 )}
                             </section>

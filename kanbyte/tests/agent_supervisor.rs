@@ -5,8 +5,8 @@
 //! pass FAKE adapters (the B8 swap pattern) and a recording herdr, on the
 //! isolated test database. The sweep and recovery entry points take an
 //! injected `now: SystemTime`, so silence is simulated by passing timestamps
-//! — no test ever sleeps. Timeouts come from the `Kanbyte` config section
-//! (defaults: 300s detection / 600s recovery) and are READ from config here,
+//! — no test ever sleeps. Timeouts resolve through the settings service
+//! (defaults: 300s detection / 600s recovery) and are READ through it here,
 //! so the tests stay correct if the defaults change.
 
 use std::time::{Duration, SystemTime};
@@ -16,7 +16,6 @@ use laravel::Application;
 use app::application::agent_integration::{AgentIntegrationService, RosterSpawn};
 use app::application::agent_supervisor::{AgentSupervisorService, RecoveryOutcome};
 use app::application::event_log::EventLogService;
-use app::config::services::Kanbyte;
 use app::domain::{
     Actor, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, RunStatus, SessionDriver, SessionDriverError,
     SessionId, Stage, ThinkingLevel, owning_session_name,
@@ -196,12 +195,15 @@ impl Herdr for DegradedWorkspaceHerdr {
     fn archive_session(&mut self, _session_name: &str) {}
 }
 
-/// The configured supervisor timeouts (detection, recovery), read from the
-/// `Kanbyte` config section so the tests track the shipped defaults.
-fn timeouts() -> (Duration, Duration) {
-    let config = laravel::config();
-    let section = config.section::<Kanbyte>();
-    (*section.heartbeat_timeout, *section.stall_timeout)
+/// The configured supervisor timeouts (detection, recovery), resolved through
+/// the settings service (kanbyte.env → default, add-file-driven-config D4 —
+/// the config-section read retired with the settings env tier) so the tests
+/// track the shipped defaults.
+async fn timeouts() -> (Duration, Duration) {
+    let settings = app::application::settings::SettingsService::new();
+    let heartbeat = settings.heartbeat_timeout().await.unwrap_or(Duration::from_secs(300));
+    let stall = settings.stall_timeout().await.unwrap_or(Duration::from_secs(600));
+    (heartbeat, stall)
 }
 
 /// A fabricated `now` offset into the future: tests simulate silence and
@@ -315,7 +317,7 @@ async fn the_sweep_marks_a_silent_active_run_stalled_and_surfaces_the_stall(_app
     let supervisor = AgentSupervisorService::new();
     let events = EventLogService::new();
     let runs = AgentRunRepository;
-    let (heartbeat_timeout, _) = timeouts();
+    let (heartbeat_timeout, _) = timeouts().await;
     let run = owning_run(runs, "KB-9", "ses_sweep").await;
 
     // The run went silent long ago; the sweep evaluates against the injected now.
@@ -344,7 +346,7 @@ async fn the_sweep_excludes_paused_runs(_app: Application) {
     let supervisor = AgentSupervisorService::new();
     let events = EventLogService::new();
     let runs = AgentRunRepository;
-    let (heartbeat_timeout, _) = timeouts();
+    let (heartbeat_timeout, _) = timeouts().await;
     let run = owning_run(runs, "KB-9", "ses_paused_sweep").await;
     runs.set_status(run.db_id, RunStatus::Paused).await.unwrap();
 
@@ -365,7 +367,7 @@ async fn the_sweep_never_backfills_missed_minutes(_app: Application) {
     let supervisor = AgentSupervisorService::new();
     let events = EventLogService::new();
     let runs = AgentRunRepository;
-    let (heartbeat_timeout, _) = timeouts();
+    let (heartbeat_timeout, _) = timeouts().await;
     let run = owning_run(runs, "KB-9", "ses_backfill").await;
 
     // The run went silent across many missed minutes (downtime); the first
@@ -398,7 +400,7 @@ async fn the_sweep_never_backfills_missed_minutes(_app: Application) {
 async fn silence_is_measured_from_the_last_heartbeat_or_creation(_app: Application) {
     let supervisor = AgentSupervisorService::new();
     let runs = AgentRunRepository;
-    let (heartbeat_timeout, _) = timeouts();
+    let (heartbeat_timeout, _) = timeouts().await;
 
     // Never heartbeated, fresh: not silent yet.
     let fresh = owning_run(runs, "KB-10", "ses_fresh").await;
@@ -442,7 +444,7 @@ async fn recovery_nudges_a_stalled_run_and_logs_the_attempt(_app: Application) {
     let events = EventLogService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
@@ -512,7 +514,7 @@ async fn gated_stops_are_never_recovered(_app: Application) {
     let events = EventLogService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
@@ -603,7 +605,7 @@ async fn an_unresponsive_run_is_regenerated_carrying_history_without_duplicates(
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
     let artifacts = ArtifactRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
@@ -726,7 +728,7 @@ async fn the_regenerated_run_carries_a_herdr_tab_in_the_tickets_workspace(_app: 
     let supervisor = AgentSupervisorService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
@@ -815,7 +817,7 @@ async fn a_tab_failure_never_fails_the_regeneration(_app: Application) {
     let supervisor = AgentSupervisorService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = DegradedWorkspaceHerdr::default();
 
@@ -883,7 +885,7 @@ async fn regeneration_happens_once_per_stalled_run(_app: Application) {
     let supervisor = AgentSupervisorService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
@@ -951,7 +953,7 @@ async fn a_superseded_run_is_never_recovered_again(_app: Application) {
     let events = EventLogService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (stall_timeout, _) = timeouts();
+    let (stall_timeout, _) = timeouts().await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
@@ -1026,7 +1028,7 @@ async fn failed_nudge_and_regeneration_are_logged_and_escalate(_app: Application
     let events = EventLogService::new();
     let runs = AgentRunRepository;
     let tickets = TicketRepository;
-    let (heartbeat_timeout, stall_timeout) = timeouts();
+    let (heartbeat_timeout, stall_timeout) = timeouts().await;
     let mut driver = FailingDriver;
     let mut herdr = RecordingHerdr::default();
 
@@ -1102,7 +1104,7 @@ async fn pause_and_resume_log_events_and_refresh_the_liveness_window(_app: Appli
     let supervisor = AgentSupervisorService::new();
     let events = EventLogService::new();
     let runs = AgentRunRepository;
-    let (heartbeat_timeout, _) = timeouts();
+    let (heartbeat_timeout, _) = timeouts().await;
     let run = owning_run(runs, "KB-9", "ses_pr").await;
 
     let paused = supervisor.pause_run(run.db_id, Actor::HumanUi).await.unwrap();

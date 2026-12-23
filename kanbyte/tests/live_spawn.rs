@@ -4,9 +4,11 @@
 //! (L7), and the Go handler's wiring (the request never fails on a spawn
 //! failure).
 //!
-//! The fail-soft tests point `OPENCODE_API_URL` at a dead port: the real
-//! reqwest adapter fails fast on connection refused, so the tests stay
-//! hermetic without a live OpenCode server (and never reach one).
+//! The fail-soft tests point the `opencode_api_url` file entry at a dead
+//! port: the real reqwest adapter fails fast on connection refused, so the
+//! tests stay hermetic without a live OpenCode server (and never reach one).
+//! The settings env tier is retired (add-file-driven-config D4), so the
+//! fixtures ride the FILE tier — `configure_with_conf`'s scratch kanbyte.env.
 
 use laravel::Application;
 use laravel::testing::prelude::*;
@@ -295,22 +297,18 @@ impl Herdr for RecordingHerdr {
 
 /// The live-spawn app: the flag ON with the OpenCode endpoint pointed at a
 /// dead port — any real adapter call fails fast, so the fail-soft tests stay
-/// hermetic (no live server, no flaky port races).
+/// hermetic (no live server, no flaky port races). File tier (D4): the
+/// retired env tier no longer carries the flag, so both ride the scratch
+/// kanbyte.env.
 fn app_live_spawn() -> Application {
-    app::testing::configure()
-        .with_env("KANBYTE_LIVE_SPAWN", "true")
-        .with_env("OPENCODE_API_URL", "http://127.0.0.1:1")
-        .create()
+    app::testing::configure_with_conf("live_spawn = true\nopencode_api_url = http://127.0.0.1:1\n").create()
 }
 
 /// The flag-off app: the canary pair for the L5 gate — the spawn gate is
 /// OFF, and the OpenCode endpoint is dead, so any spawn that ran anyway
 /// would fail and leave an `agent_spawn_failed` event.
 fn app_flag_off_dead_port() -> Application {
-    app::testing::configure()
-        .with_env("KANBYTE_LIVE_SPAWN", "false")
-        .with_env("OPENCODE_API_URL", "http://127.0.0.1:1")
-        .create()
+    app::testing::configure_with_conf("live_spawn = false\nopencode_api_url = http://127.0.0.1:1\n").create()
 }
 
 /// A Tasks ticket at the given title (the stage Go spawns for).
@@ -1646,11 +1644,11 @@ fn registry_entry(name: &str, model: Option<&str>) -> AgentRegistryEntry {
     }
 }
 
-/// The tier-4 app: the global model env tier cleared (a blank env value reads
-/// as unset — the framework filters blanks), so an unconfigured ticket
+/// The tier-4 app: the global model pin unset (an empty scratch kanbyte.env
+/// — no `opencode_model` entry reads as unset), so an unconfigured ticket
 /// resolves to NO pin at all: the server default.
 fn app_no_global_model() -> Application {
-    app::testing::configure().with_env("OPENCODE_MODEL", "").create()
+    app::testing::configure().create()
 }
 
 /// Tier 4 — nothing configured anywhere: no pin, the server default applies.

@@ -15,7 +15,7 @@
 // so this leg asserts the resulting STATE via the UI + GET snapshot instead.
 import { expect, test } from '@playwright/test';
 
-import { apiDelete, apiGet, apiPost } from './helpers/api';
+import { apiDelete, apiGet, apiPost, apiPut } from './helpers/api';
 
 interface SettingResource {
     key: string;
@@ -109,7 +109,7 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(secretRow.locator('input, select, button')).toHaveCount(0);
 });
 
-test('the theme draft saves a db override that the server renders, and clears back (row: settings)', async ({
+test('the theme draft saves a kanbyte.env entry that the server renders, and clears back (row: settings)', async ({
     page,
     request,
 }) => {
@@ -134,21 +134,21 @@ test('the theme draft saves a db override that the server renders, and clears ba
     expect((await putResponse).ok()).toBeTruthy();
 
     // The reload re-resolves from the server: the row's source badge flips to
-    // the db tier (auto-waiting — the reload lands asynchronously).
-    await expect(themeBadge).toHaveText('db');
+    // the file tier (auto-waiting — the reload lands asynchronously).
+    await expect(themeBadge).toHaveText('file');
     await expect(themeSelect).toHaveValue('dark');
     const body = await apiGet<SettingsBody>(request, '/api/settings');
     const theme = body.settings.find((item) => item.key === 'theme');
     expect(theme?.value).toBe('dark');
-    expect(theme?.source).toBe('db');
+    expect(theme?.source).toBe('file');
 
-    // D3 end-to-end: the override takes effect on the SERVER-RENDERED head
+    // D3 end-to-end: the entry takes effect on the SERVER-RENDERED head
     // script — the board page loads with the dark class applied pre-paint.
     await page.goto('/');
     await expect(page.locator('html')).toHaveClass(/dark/);
 
-    // Clear the override: the value falls back (theme has no env tier → the
-    // follow-OS default), and the head script stops pinning dark.
+    // Clear the entry: the value falls to the built-in default (the
+    // follow-OS theme), and the head script stops pinning dark.
     await page.goto('/settings');
     await page.getByTestId('settings-clear-theme').click();
     await expect(themeBadge).toHaveText('default');
@@ -172,29 +172,30 @@ test('the board theme toggle writes the setting and survives a reload (row: sett
     await page.reload();
     await expect(page.locator('html')).toHaveClass(/dark/);
     const body = await apiGet<SettingsBody>(request, '/api/settings');
-    expect(body.settings.find((item) => item.key === 'theme')?.source).toBe('db');
+    expect(body.settings.find((item) => item.key === 'theme')?.source).toBe('file');
 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
 });
 
-test('the live_spawn draft writes and clears a db override (row: settings)', async ({ page, request }) => {
+test('the live_spawn draft writes and clears a kanbyte.env entry (row: settings)', async ({ page, request }) => {
     // Idempotent clean slate (the dev server may carry accumulated state).
     await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
 
-    // The env tier's value is whatever the server booted with (the Playwright
-    // config defaults KANBYTE_LIVE_SPAWN to false — the structural spawn
-    // guard). Capture it as the baseline; the override below takes the
-    // OPPOSITE value, so the suite's spawn behavior never flips mid-run.
+    // The file tier (add-file-driven-config D4): after the clear, live_spawn
+    // resolves through the BUILT-IN DEFAULT (false — the registry default AND
+    // the spawn guard's value). Capture it as the baseline; the entry below
+    // takes the OPPOSITE value, so the suite's spawn behavior never flips
+    // mid-run.
     let body = await apiGet<SettingsBody>(request, '/api/settings');
     const baseline = body.settings.find((item) => item.key === 'live_spawn')?.value === true;
     const override = baseline ? 'false' : 'true';
 
     await page.goto('/settings');
     await page.getByTestId('settings-nav-developer').click();
-    // The row shows env as the source until an override exists.
-    await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('env');
+    // The row shows the default tier until a file entry exists.
+    await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('default');
 
-    // Boolean items edit through a true/false select; set the override value,
+    // Boolean items edit through a true/false select; set the entry value,
     // save through the pane footer.
     await page.getByLabel('Live spawn value').selectOption(override);
     const putResponse = page.waitForResponse(
@@ -202,19 +203,19 @@ test('the live_spawn draft writes and clears a db override (row: settings)', asy
     );
     await page.getByTestId('settings-save').click();
     expect((await putResponse).ok()).toBeTruthy();
-    await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('db');
+    await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('file');
     body = await apiGet<SettingsBody>(request, '/api/settings');
     let liveSpawn = body.settings.find((item) => item.key === 'live_spawn');
     expect(liveSpawn?.value).toBe(override === 'true');
-    expect(liveSpawn?.source).toBe('db');
+    expect(liveSpawn?.source).toBe('file');
 
-    // Clear: the value falls back to the ENV tier (the clear-falls-back
-    // resolution, D1 — unlike theme, live_spawn HAS an env tier).
+    // Clear: the entry leaves the file and the value falls to the BUILT-IN
+    // DEFAULT (the clear-falls-to-default resolution — the env tier retired).
     await page.getByTestId('settings-clear-live_spawn').click();
-    await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('env');
+    await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('default');
     body = await apiGet<SettingsBody>(request, '/api/settings');
     liveSpawn = body.settings.find((item) => item.key === 'live_spawn');
-    expect(liveSpawn?.source).toBe('env');
+    expect(liveSpawn?.source).toBe('default');
     expect(liveSpawn?.value).toBe(baseline);
 });
 
@@ -301,6 +302,13 @@ test('a partial section save stands the successful field and keeps the failed dr
     page,
     request,
 }) => {
+    // The seeded baseline (the file tier): the clean slates below remove the
+    // shim entry, so the cleanup PUTs it back (a DELETE would fall to the
+    // built-in default 4096 — the suite's OpenCode endpoint must stay the shim
+    // for every later spec).
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const apiUrlBaseline = baselineBody.settings.find((item) => item.key === 'opencode_api_url');
+
     // Idempotent clean slates for both fields this test drives.
     await apiDelete(request, '/api/settings/opencode_api_url').catch(() => undefined);
     await apiDelete(request, '/api/settings/heartbeat_timeout_seconds').catch(() => undefined);
@@ -330,13 +338,17 @@ test('a partial section save stands the successful field and keeps the failed dr
 
     // The successful save stands: the reload shows the new effective value +
     // source; the refused field stored nothing.
-    await expect(page.getByTestId('settings-row-opencode_api_url').locator('span[title*="tier"]')).toHaveText('db');
+    await expect(page.getByTestId('settings-row-opencode_api_url').locator('span[title*="tier"]')).toHaveText('file');
     const body = await apiGet<SettingsBody>(request, '/api/settings');
     expect(body.settings.find((item) => item.key === 'opencode_api_url')?.value).toBe('http://127.0.0.1:9999');
-    expect(body.settings.find((item) => item.key === 'opencode_api_url')?.source).toBe('db');
-    expect(body.settings.find((item) => item.key === 'heartbeat_timeout_seconds')?.source).not.toBe('db');
+    expect(body.settings.find((item) => item.key === 'opencode_api_url')?.source).toBe('file');
+    expect(body.settings.find((item) => item.key === 'heartbeat_timeout_seconds')?.source).not.toBe('file');
 
+    // The baseline restored: the shim entry PUT back through the file tier.
     await apiDelete(request, '/api/settings/opencode_api_url').catch(() => undefined);
+    if (apiUrlBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/opencode_api_url', { value: String(apiUrlBaseline.value) });
+    }
 });
 
 test('the settings controls are keyboard-operable (row: settings)', async ({ page, request }) => {
@@ -363,28 +375,30 @@ test('the settings controls are keyboard-operable (row: settings)', async ({ pag
     await page.keyboard.press('Enter');
     await expect(herdrInput).toHaveValue(String(herdrBefore?.value ?? ''));
 
-    // No write happened: the store is untouched.
+    // No write happened: the store is untouched (the source stands at the
+    // pre-Edit tier — file-tier semantics: the seeded baseline rides 'file').
     const after = await apiGet<SettingsBody>(request, '/api/settings');
     const herdrAfter = after.settings.find((item) => item.key === 'herdr_bin');
-    expect(herdrAfter?.source).not.toBe('db');
+    expect(herdrAfter?.source).toBe(herdrBefore?.source);
     expect(herdrAfter?.value).toEqual(herdrBefore?.value);
 });
 
 test('every enterable key saves through its pane and resolves (row: settings)', async ({ page, request }) => {
     // add-e2e-flow-suite task 7.3 — the UI door's COVERAGE counterpart to the
-    // harness's Leg B API door: all ten enterable registry keys, each driven
-    // draft-then-save through its pane (Appearance: theme; Agent runtime: the
-    // seven; Developer: live_spawn — add-developer-section-deep-links moved
-    // it out of the runtime pane; Agents: default_assigned), asserting ONE PUT
-    // per changed field, the source badge flipping to db, and the value
-    // resolving. The secret (opencode_password) stays listed-valueless-and-
-    // locked (D5).
+    // harness's Leg B API door: all eleven enterable registry keys (twelve
+    // minus the env-only secret), each driven draft-then-save through its
+    // pane (Appearance: theme; Agent runtime: the eight; Developer:
+    // live_spawn — add-developer-section-deep-links moved it out of the
+    // runtime pane; Agents: default_assigned), asserting ONE PUT per changed
+    // field, the source badge flipping to file, and the value resolving. The
+    // secret (opencode_password) stays listed-valueless-and-locked (D5).
     //
-    // The ten enterable keys + a distinctive target value each. The targets are
-    // chosen clear of every env/default baseline the Playwright boot resolves
-    // (live_spawn=false env, high_thinking=true default, herdr_bin=/nonexistent/…,
-    // opencode_api_url=the shim, kanbyte_api_base=:8000/api, …), so every draft
-    // is a genuine CHANGE (a draft equal to the resolved value would not PUT).
+    // The eleven enterable keys + a distinctive target value each. The targets
+    // are chosen clear of every seeded/default baseline the boot resolves
+    // (live_spawn=false seeded file, high_thinking=true default,
+    // herdr_bin=/nonexistent/… seeded file, opencode_api_url=the shim seeded
+    // file, kanbyte_api_base=:8000/api default, …), so every draft is a
+    // genuine CHANGE (a draft equal to the resolved value would not PUT).
     const TARGETS: Record<string, string> = {
         theme: 'dark',
         live_spawn: 'true',
@@ -396,11 +410,19 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
         high_thinking: 'false',
         kanbyte_api_base: 'http://127.0.0.1:9992/api',
         'agent.default_assigned': 'e2e-ui-probe',
+        project_dir: '/srv/e2e-ui-probe-dir',
     };
     const ENTERABLE = Object.keys(TARGETS);
     const PROBE_AGENT = 'e2e-ui-probe';
 
-    // Idempotent clean slates: clear every override this test drives, and
+    // The seeded baseline (the file tier): captured BEFORE the clean slates
+    // remove the file entries — the cleanup below PUTs the file-tier baselines
+    // back (a DELETE would fall to the built-in defaults and hand herdr_bin to
+    // the REAL herdr on PATH + the OpenCode endpoint to :4096).
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const baselines = new Map(baselineBody.settings.map((item) => [item.key, item]));
+
+    // Idempotent clean slates: clear every entry this test drives, and
     // re-register the probe agent (the default_assigned choice validates
     // against the ENABLED pool — the agent must exist before the page loads so
     // the select carries it as an option).
@@ -430,10 +452,10 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     putCount = 0;
     await page.getByLabel('Theme value').selectOption('dark');
     await page.getByTestId('settings-save').click();
-    await expect(badge('theme')).toHaveText('db');
+    await expect(badge('theme')).toHaveText('file');
     expect(putCount).toBe(1);
 
-    // -- Agent runtime pane: the seven enterable keys (the secret excluded). --
+    // -- Agent runtime pane: the eight enterable keys (the secret excluded). --
     await page.getByTestId('settings-nav-agent-runtime').click();
 
     // The boolean edits through a true/false select; the rest are text
@@ -445,10 +467,11 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await page.getByLabel('Heartbeat timeout (seconds) value').fill(TARGETS.heartbeat_timeout_seconds);
     await page.getByLabel('Stall timeout (seconds) value').fill(TARGETS.stall_timeout_seconds);
     await page.getByLabel('KanByte API base value').fill(TARGETS.kanbyte_api_base);
+    await page.getByLabel('Project directory value').fill(TARGETS.project_dir);
 
     putCount = 0;
     await page.getByTestId('settings-save').click();
-    // All seven badges flip to db (auto-waiting across the post-save reload).
+    // All eight badges flip to file (auto-waiting across the post-save reload).
     for (const key of [
         'opencode_model',
         'opencode_api_url',
@@ -457,11 +480,12 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
         'stall_timeout_seconds',
         'high_thinking',
         'kanbyte_api_base',
+        'project_dir',
     ]) {
-        await expect(badge(key)).toHaveText('db');
+        await expect(badge(key)).toHaveText('file');
     }
-    // ONE PUT per changed field — seven fields, seven PUTs.
-    expect(putCount).toBe(7);
+    // ONE PUT per changed field — eight fields, eight PUTs.
+    expect(putCount).toBe(8);
 
     // The secret (D5): listed, valueless, and NOT editable here (no draft
     // control at all) — the coverage counterpart's locked-row assertion.
@@ -475,26 +499,26 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     putCount = 0;
     await page.getByLabel('Default assigned agent value').selectOption(PROBE_AGENT);
     await page.getByTestId('settings-save').click();
-    await expect(badge('agent.default_assigned')).toHaveText('db');
+    await expect(badge('agent.default_assigned')).toHaveText('file');
     expect(putCount).toBe(1);
 
     // -- Developer pane: live_spawn (add-developer-section-deep-links — the
     // Developer group renders LAST; the leg drives the row through ITS pane:
-    // nav click → row visible → the true/false select → Save → badge db). ---
+    // nav click → row visible → the true/false select → Save → badge file). ---
     await page.getByTestId('settings-nav-developer').click();
     await expect(page.getByTestId('settings-row-live_spawn')).toBeVisible();
     putCount = 0;
     await page.getByLabel('Live spawn value').selectOption('true');
     await page.getByTestId('settings-save').click();
-    await expect(badge('live_spawn')).toHaveText('db');
+    await expect(badge('live_spawn')).toHaveText('file');
     expect(putCount).toBe(1);
 
-    // -- The resolved state: every enterable key now reads source=db with the
+    // -- The resolved state: every enterable key now reads source=file with the
     // target value (one GET snapshot — the server stays the source of truth). --
     const body = await apiGet<SettingsBody>(request, '/api/settings');
     for (const key of ENTERABLE) {
         const setting = body.settings.find((item) => item.key === key);
-        expect(setting?.source, `${key} source`).toBe('db');
+        expect(setting?.source, `${key} source`).toBe('file');
         // Booleans resolve to a boolean; the rest to the target string.
         if (key === 'live_spawn' || key === 'high_thinking') {
             expect(setting?.value, `${key} value`).toBe(TARGETS[key] === 'true');
@@ -503,10 +527,23 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
         }
     }
 
-    // -- Cleanup: clear every override + remove the probe agent (the registry
-    // back to its baseline; the shared DB stays clean for the next run). -----
+    // -- Cleanup: restore the seeded baselines + remove the probe agent (the
+    // registry back to its baseline; the shared DB stays clean for the next
+    // run). File-tier semantics (add-file-driven-config D4): the file-tier
+    // baselines (live_spawn, the shim endpoint, the dead herdr bin) are PUT
+    // back through the file — a DELETE would fall to the built-in defaults.
+    // The restore is LENIENT: a baseline value may no longer validate (an
+    // earlier spec's agent.default_assigned can point at a DELETED registry
+    // agent — agent-registry.spec.ts removes its agent after assigning it);
+    // a refused restore leaves the key at its default — cleaner than a stale
+    // reference, never worse than the baseline. --
     for (const key of ENTERABLE) {
-        await apiDelete(request, `/api/settings/${key}`).catch(() => undefined);
+        const base = baselines.get(key);
+        if (base?.source === 'file') {
+            await apiPut(request, `/api/settings/${key}`, { value: String(base.value) }).catch(() => undefined);
+        } else {
+            await apiDelete(request, `/api/settings/${key}`).catch(() => undefined);
+        }
     }
     await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
 });
@@ -586,4 +623,29 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+});
+
+// -- add-file-driven-config (D3/D8): the config-cache flush — kanbyte.env is
+// read ONCE into the process cache; every save writes through, but a HAND
+// EDIT only reaches the running app through the Developer group's
+// flush-config-cache button (no file watcher). The suite's scratch
+// kanbyte.env exists (seeded at the first web request) — the flush re-reads
+// it and reports the reload. ---------------------------------------------------
+
+test('the Developer pane flushes the config cache and reports the reload (row: settings)', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-developer').click();
+
+    const block = page.getByTestId('settings-flush-block');
+    await expect(block).toBeVisible();
+
+    const postResponse = page.waitForResponse(
+        (response) => response.request().method() === 'POST' && response.url().includes('/api/settings/flush-cache'),
+    );
+    await page.getByTestId('settings-flush-cache').click();
+    expect((await postResponse).ok()).toBeTruthy();
+
+    // The report: the file reloaded into the cache (the seeded scratch file is
+    // present — never the missing-file branch).
+    await expect(page.getByTestId('settings-flush-report')).toContainText('kanbyte.env re-read into the cache');
 });

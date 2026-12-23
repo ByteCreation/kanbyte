@@ -17,6 +17,7 @@ docs/DEPLOYMENT.md, "In-project (.kanbyte/) deployment").
     +-- app/              vendored tool (immutable per version): binary + public/ + resources/views/
     +-- app/storage       anchor symlink → ../state (re-created on every install/update)
     +-- config/           per-project .env (gitignored; holds secrets; the APP_KEY lives here)
+    +-- kanbyte.env       settings storage (gitignored) — the first-start wizard collects the min set; the Settings page edits them after
     +-- state/            evolving data (gitignored): kanbyte.sqlite + logs/
     +-- workspaces/       isolated agent output (gitignored), per ticket ref: <REF>/work/
 ```
@@ -34,6 +35,17 @@ secrets, `workspaces/` keeps agent output disjoint from project code.
 
 The wrapper resolves its own location at RUNTIME (no absolute path is baked
 anywhere) — moving the project directory never breaks the instance.
+
+## Settings
+
+`kanbyte.env` (at `.kanbyte/kanbyte.env`) is this project's settings storage —
+the single source of truth (add-file-driven-config). The FIRST start runs the
+setup wizard (the browser lands on `/setup`): it collects the min set — project
+directory, OpenCode endpoint, model — and writes the file; the Settings page
+edits the entries after (source badges: `file` / `default`). Env-only secrets
+(`OPENCODE_PASSWORD`, `KANBYTE_SEED_TOKEN`) stay in `config/.env` — the wizard
+warns about them, never collects them. Live spawn stays OFF until you opt in
+(Settings → Developer).
 
 ## Update
 

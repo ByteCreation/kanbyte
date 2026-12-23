@@ -28,10 +28,13 @@
 #     - the process environment WINS over `.env` (the DATABASE_URL pattern):
 #       every override below is exported here, so the suite never reads the
 #       developer's real OpenCode endpoint, password, or seed token.
-# - LIVE SPAWN ON (task 1.1): KANBYTE_LIVE_SPAWN=on — the framework's bool env
-#   tier accepts "on"; the walk asserts the full roster lifecycle. KANBYTE_
-#   HIGH_THINKING=false pins the env tier so the Leg B high-thinking probe has
-#   a distinguishable baseline (db true → high; cleared → env false → default).
+# - LIVE SPAWN ON (task 1.1): KANBYTE_LIVE_SPAWN=on — the first-load migration
+#   (add-file-driven-config D4) seeds kanbyte.env from the process-env settings
+#   keys at the first web request, normalizing "on" → true; the walk asserts
+#   the full roster lifecycle. KANBYTE_HIGH_THINKING=false is seeded too, so
+#   the Leg B high-thinking probe has a distinguishable baseline (file false →
+#   probe true → restored file false). The env exports below are the
+#   migration's SEED SOURCE (the settings env tier itself retired).
 # - SEED TOKEN (N2): E2E_FF_SEED_TOKEN — a per-run RANDOM value, env-only,
 #   never committed, never written to any file; run.sh generates it and passes
 #   it to the app (KANBYTE_SEED_TOKEN) and the harness (its env) only.
@@ -60,6 +63,14 @@ mkdir -p "$WS/work" "$WS/evidence"
 # Fresh throwaway database on every boot (WAL sidecars included).
 rm -f "$WS/db.sqlite" "$WS/db.sqlite-wal" "$WS/db.sqlite-shm"
 export DATABASE_URL="sqlite://${WS}/db.sqlite?mode=rwc&journal_mode=wal&synchronous=normal"
+
+# The settings file tier (add-file-driven-config D2/D4): a per-run scratch
+# kanbyte.env — MISSING at boot = first start; the FIRST web request's
+# ensure_first_start migrates it from the process-env settings keys exported
+# below (the env exports KEEP WORKING via that seeding — the boot's hermetic
+# overrides + the live-spawn opt-in ride the migration, never a tier).
+rm -f "$WS/kanbyte.env"
+export KANBYTE_CONF="$WS/kanbyte.env"
 
 # Migrate before serving (serve does not auto-migrate; --force skips the
 # production confirmation prompt).
@@ -134,8 +145,9 @@ else
 fi
 
 # The shared overrides (both modes): live spawn ON, high thinking pinned false
-# (the env tier — Leg B's db-true probe has a distinguishable baseline), the
-# API base + seed token + app URL the connection header and auth need.
+# (the first-load migration seeds both into kanbyte.env — Leg B's file-tier
+# probes have a distinguishable baseline), the API base + seed token + app URL
+# the connection header and auth need.
 export KANBYTE_LIVE_SPAWN="on"
 export KANBYTE_HIGH_THINKING="false"
 export KANBYTE_API_BASE="http://127.0.0.1:${PORT}/api"

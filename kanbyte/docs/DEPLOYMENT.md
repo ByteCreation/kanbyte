@@ -127,7 +127,9 @@ never breaks an instance.
     +-- kanbyte           the wrapper — run THIS (.kanbyte/kanbyte serve)
     +-- app/              vendored tool (immutable per version): binary + public/ + resources/views/
     +-- app/storage       anchor symlink → ../state (re-created on every install/update)
-    +-- config/           per-project .env (gitignored; holds secrets; the APP_KEY lives here)
+    +-- config/           per-project .env (gitignored; framework infra + env-only secrets; the APP_KEY lives here)
+    +-- kanbyte.env       settings storage (gitignored) — the first-start wizard
+    |                    collects the min set here; the Settings page edits it after
     +-- state/            evolving data (gitignored): kanbyte.sqlite + logs/
     +-- workspaces/       isolated agent output (gitignored), per ticket ref: <REF>/work/
 ```
@@ -148,7 +150,10 @@ from the template with a GENERATED `APP_KEY` (`key:generate --show` prints
 without changing `.env`), `state/` + `logs/` + `workspaces/`, the
 `app/storage → ../state` anchor, the generated `kanbyte` wrapper, a
 `.kanbyte/` gitignore entry, and `.kanbyte/README.md` (the layout + the
-agent-output workspace convention for that project).
+agent-output workspace convention for that project). Settings are NOT
+scaffolded: the first `serve` runs the first-start wizard (add-file-driven-config
+D6) — the browser lands on `/setup`, which collects the min set into
+`.kanbyte/kanbyte.env`.
 
 ### Run
 
@@ -166,10 +171,10 @@ No nginx needed: the binary serves `public/` itself.
 ### Update
 
 Re-run the installer against the same project with the new payload —
-idempotent by design: `app/` + `VERSION` are replaced, `config/` + `state/`
-survive untouched (settings overrides, tickets, history stand; the APP_KEY is
-never regenerated), the anchor is re-created, and the next start migrates the
-new schema (the Docker entrypoint's proven sequence).
+idempotent by design: `app/` + `VERSION` are replaced, `config/` + `state/` +
+`kanbyte.env` survive untouched (settings, tickets, history stand; the APP_KEY
+is never regenerated), the anchor is re-created, and the next start migrates
+the new schema (the Docker entrypoint's proven sequence).
 
 ### Uninstall
 
@@ -184,25 +189,50 @@ one-command uninstall script.
 ### Config template
 
 `kanbyte/config/.kanbyte.env.example` — placeholders only, no secrets,
-mirroring `.env.example` discipline, with the EXACT env names of the Docker
-env set (`APP_ENV`, `APP_DEBUG`, `DB_CONNECTION`, `APP_URL`, `DATABASE_URL`
-(relative — resolves through the anchor onto `state/kanbyte.sqlite`),
-`SERVER_HOST`, `SERVER_PORT`, `LOG_CHANNEL=daily`, `APP_KEY` (install fills),
+mirroring `.env.example` discipline. It carries ONLY framework infra +
+env-owned secrets + the non-settings runtime knob: `APP_ENV`, `APP_DEBUG`,
+`DB_CONNECTION`, `APP_URL`, `DATABASE_URL` (relative — resolves through the
+anchor onto `state/kanbyte.sqlite`), `SERVER_HOST`, `SERVER_PORT`,
+`LOG_CHANNEL=daily`, `APP_KEY` (install fills), `OPENCODE_TIMEOUT_SECONDS`,
+`OPENCODE_PASSWORD` (+ the `KANBYTE_SEED_TOKEN` note). The SETTINGS keys left
+this template when the settings env tier retired (add-file-driven-config):
 `KANBYTE_LIVE_SPAWN`, `KANBYTE_API_BASE`, the timeout pair,
-`KANBYTE_HIGH_THINKING`, the OpenCode block, `HERDR_BIN`). EVERY value is
-DOUBLE-QUOTED on purpose: the wrapper shell-sources the file, and an unquoted
-`&` would truncate `DATABASE_URL` at the first `&` (losing
-`journal_mode=wal`/`synchronous=normal`) — double quotes are compatible with
-both the shell and dotenvy.
+`KANBYTE_HIGH_THINKING`, the OpenCode block, `HERDR_BIN` — the first-start
+wizard collects them into `.kanbyte/kanbyte.env` instead (Settings page edits
+them after). EVERY value is DOUBLE-QUOTED on purpose: the wrapper
+shell-sources the file, and an unquoted `&` would truncate `DATABASE_URL` at
+the first `&` (losing `journal_mode=wal`/`synchronous=normal`) — double
+quotes are compatible with both the shell and dotenvy. (`kanbyte.env` is NOT
+shell-sourced — flat `key = value`, raw trimmed values, no quoting.)
+
+### Settings (kanbyte.env)
+
+`.kanbyte/kanbyte.env` is this instance's settings storage — the single
+source of truth (add-file-driven-config D4; the db-override layer and the
+settings env tier retired). Flat `key = value` (`#` comments survive saves);
+resolved kanbyte.env → built-in default, through a process-wide read-once
+cache (D3). The FIRST start runs the setup wizard (the browser lands on
+`/setup`): project dir + OpenCode endpoint + model (via the `/api/models`
+discovery proxy — the password stays env-only) → the min set is written;
+`kanbyte:setup` is the CLI mirror. The Settings page (`/settings`) edits the
+entries (source badges `file`/`default`/`env`) and carries the
+flush-config-cache button (re-reads a HAND-EDITED file — there is no file
+watcher; `POST /api/settings/flush-cache` is the API door). Env-only secrets
+(`OPENCODE_PASSWORD`, `KANBYTE_SEED_TOKEN`) stay in `config/.env` — the wizard
+warns about them, never collects them. Live spawn stays OFF until opted in
+(Settings → Developer).
 
 ### Port override (a dev instance on the same machine)
 
-Edit `SERVER_PORT` in `.kanbyte/config/.env` and keep `APP_URL` +
-`KANBYTE_API_BASE` tracking it (both templates reference `<SERVER_PORT>`,
-resolved at install). The framework's TrustHosts middleware ignores the port
-in its host check, but `APP_URL` DRIVES GENERATED URLs — Docker pairs the two
+Edit `SERVER_PORT` in `.kanbyte/config/.env` and keep `APP_URL` tracking it
+(the template references `<SERVER_PORT>`, resolved at install). The
+framework's TrustHosts middleware ignores the port in its host check, but
+`APP_URL` DRIVES GENERATED URLs — Docker pairs the two
 (`KANBYTE_APP_URL` + `KANBYTE_PORT`); the in-project layout does the same in
-one file.
+one file. The agent-facing base URL (`kanbyte_api_base`, default
+`http://127.0.0.1:8000/api`) is a SETTINGS key now — edit it on the Settings
+page when you override the port (it rides the connection header injected into
+spawned agents).
 
 ### VERSION pin commit (optional, documented — not the install default)
 

@@ -52,7 +52,6 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use crate::config::services::Herdr as HerdrConfig;
 use crate::domain::herdr::{Herdr, HerdrTabId, HerdrWorkspaceId};
 
 /// herdr agent names must match `[a-z][a-z0-9_-]{0,31}` (the installed
@@ -89,12 +88,10 @@ struct HerdrReply {
 }
 
 impl RealHerdr {
-    /// Production construction: the binary from the `Herdr` config section.
-    pub fn from_config() -> Self {
-        Self::new(laravel::config().section::<HerdrConfig>().bin.clone())
-    }
-
-    /// Explicit construction (tests, custom wiring).
+    /// Explicit construction (tests, custom wiring): the binary path the
+    /// caller resolved through the settings service (add-file-driven-config
+    /// D4 — the settings env tier retired; the old `from_config` had no
+    /// callers).
     pub fn new(bin: impl Into<String>) -> Self {
         Self {
             bin: bin.into(),
