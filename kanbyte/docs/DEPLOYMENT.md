@@ -4,8 +4,10 @@ KanByte ships as a single container image: nginx front listener + Laravel
 Rust binary under supervisord, with SQLite on a portable named volume
 (build plan A3; design decisions 10 + 12). Every host-specific value is
 environment-driven — see `.env.example` for the full list (listen ports,
-OpenCode endpoint, herdr binary path, timeouts, data volume paths). No
-workstation-specific paths exist in code, configs, or the Dockerfile.
+container overrides, data volume paths). No workstation-specific paths
+exist in code, configs, or the Dockerfile. The app's RUNTIME settings live
+in the `kanbyte.env` settings file, not the environment (see the Settings
+paragraph below).
 
 ## Requirements
 
@@ -34,16 +36,31 @@ the `KANBYTE_`-prefixed variables (read from the shell or a gitignored
 | `KANBYTE_APP_URL` | `http://127.0.0.1:8080` | Must match the Host header the app receives (the framework's TrustHosts middleware rejects mismatches with a 400 in production; the port is ignored) |
 | `KANBYTE_APP_KEY` | *(empty)* | Empty = the entrypoint generates a key once and persists it on the storage volume |
 | `KANBYTE_DATABASE_URL` | `sqlite://storage/app/database.sqlite?...` | Database location; the relative default resolves onto the named volume |
+| `KANBYTE_ENV` | *(empty — CWD discovery)* | Settings-file path override; set it to a path on the storage volume (e.g. `/app/storage/kanbyte.env`) so `kanbyte.env` survives container replacement — the same treatment as the database |
 
 The table above is deployment-level: those values stay environment-owned. The
-app's RUNTIME env values (`.env.example`'s `KANBYTE_LIVE_SPAWN`,
-`OPENCODE_MODEL`, `OPENCODE_API_URL`, `HERDR_BIN`, the timeout pairs,
-`HIGH_THINKING`, `KANBYTE_API_BASE`, plus `theme`) are UI-overridable per
-deployment: the Settings page (`/settings`, gear on the board header) writes
-db overrides through the parity endpoints (`PUT /api/settings/{key}`), and a
-db override wins over the env tier until cleared (`DELETE /api/settings/{key}`)
-— see docs/AGENT_API.md §3.7. The one exception is `OPENCODE_PASSWORD`:
-secrets are env-only and never served (design D5).
+app's RUNTIME settings (theme, live spawn, the OpenCode endpoint + model, the
+timeout pair, high thinking, the API base, herdr bin) live in the SETTINGS
+FILE `kanbyte.env` (add-file-driven-config D4 — the db-override layer and the
+settings env tier retired): CWD-relative discovery — the container's CWD is
+the app root `/app`, so the file defaults to `/app/kanbyte.env`. The Settings
+page (`/settings`, gear on the board header) writes the file through the
+parity endpoints (`PUT /api/settings/{key}`; `DELETE /api/settings/{key}`
+clears an entry back to the built-in default) — entries resolve file →
+default, served with source badges `file`/`default`/`env`; see docs/AGENT_API.md
+§3.7. The process-env settings keys (`.env.example`'s `KANBYTE_LIVE_SPAWN`,
+`OPENCODE_MODEL`, …) seed the file ONCE at first start (the missing-file
+migration), after which the file is the single source of truth. The env-only
+secrets (`OPENCODE_PASSWORD`, `KANBYTE_SEED_TOKEN`) stay environment-owned,
+are never served, and are never seeded into the file (design D5).
+
+**Config persistence in the container**: the default `/app/kanbyte.env` sits
+on the container filesystem — EPHEMERAL (a container replacement loses it;
+the next boot re-runs the first-start wizard). Same treatment as the
+database: compose passes `KANBYTE_ENV` through (the `KANBYTE_`-prefixed
+override pattern above) — set it to a path on the `kanbyte-data` volume,
+e.g. `KANBYTE_ENV=/app/storage/kanbyte.env`, and settings survive container
+replacement (back up = volume snapshot, together with the db).
 
 ## Deploy to a DIFFERENT host (documented procedure)
 
@@ -77,7 +94,7 @@ documented, not executed here.
    export KANBYTE_BIND=0.0.0.0            # or 127.0.0.1 for loopback-only
    export KANBYTE_PORT=8080               # any free port
    export KANBYTE_APP_URL="http://<target-host>:${KANBYTE_PORT}"
-   # Optional: KANBYTE_APP_KEY, KANBYTE_DATABASE_URL
+   # Optional: KANBYTE_APP_KEY, KANBYTE_DATABASE_URL, KANBYTE_ENV
    ```
 
 3. **Start and verify:**
@@ -88,11 +105,13 @@ documented, not executed here.
    ```
 
    Expected outcome: nginx serves the Inertia UI through the proxy, the app
-   binary boots behind it, migrations run on first boot, and the SQLite
-   database lands on the `kanbyte-data` named volume (survives container
-   replacement; back up = volume snapshot, rollback = redeploy pinned
-   image). If the app returns 400, `KANBYTE_APP_URL` does not match the
-   Host header used to reach it — fix the variable, not the code.
+   binary boots behind it, migrations run on first boot, the SQLite database
+   lands on the `kanbyte-data` named volume (survives container replacement;
+   back up = volume snapshot, rollback = redeploy pinned image), and the
+   first start runs the settings wizard (`/setup`) — point `KANBYTE_ENV` at
+   the volume to keep `kanbyte.env` across container replacements. If the
+   app returns 400, `KANBYTE_APP_URL` does not match the Host header used to
+   reach it — fix the variable, not the code.
 
 ## Arch-agnostic build (scenario 2)
 

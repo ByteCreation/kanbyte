@@ -47,6 +47,12 @@ services:
             # i.e. the mounted volume below. WAL + normal synchronous per A1.
             DB_CONNECTION: sqlite
             DATABASE_URL: ${KANBYTE_DATABASE_URL:-sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal}
+            # Settings-file path override (add-file-driven-config D2): point it
+            # at the storage volume (e.g. /app/storage/kanbyte.env) so the
+            # settings survive container replacement — the same treatment as
+            # DATABASE_URL. Empty = the app's CWD discovery (/app/kanbyte.env,
+            # ephemeral).
+            KANBYTE_ENV: ${KANBYTE_ENV:-}
             LOG_CHANNEL: stderr
         volumes:
             # Portable SQLite volume (decision 12): database + WAL sidecars,
