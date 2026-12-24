@@ -43,6 +43,25 @@ impl HerdrWorkspaceId {
     }
 }
 
+/// The answer to "does this ticket's session have a live herdr tab?" —
+/// TRI-state, because "can't tell" (herdr unreachable) is a different state
+/// from "the tab is gone" (herdr reachable, no tab for the session):
+///
+/// - [`TabLiveness::Live`] — herdr is reachable and a tab for the session
+///   exists in the ticket's workspace.
+/// - [`TabLiveness::Gone`] — herdr is reachable but NO tab for the session
+///   exists (the tab was closed, or the workspace is absent) — the stale-
+///   handle case a reconnect must repair.
+/// - [`TabLiveness::Unknown`] — herdr is unreachable or the query failed:
+///   the adapter cannot tell. Callers fall back to their recorded state
+///   (the conservative choice) rather than assume the tab is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TabLiveness {
+    Live,
+    Gone,
+    Unknown,
+}
+
 pub trait Herdr {
     /// Resolve-or-create the herdr workspace labeled with `ticket_ref` —
     /// idempotent per ticket (one workspace per reference, stable handle).
@@ -96,6 +115,22 @@ pub trait Herdr {
 
     /// Archive a session's sub-agents (agent-integration R4).
     fn archive_session(&mut self, session_name: &str);
+
+    /// Probe herdr for a live tab of `session_name` in the workspace labeled
+    /// with `ticket_ref` — the [`TabLiveness`] tri-state that lets a reconnect
+    /// tell a genuinely live tab (no-op) from a stale recorded handle (the tab
+    /// was closed in herdr — restore) from a herdr it cannot query (trust the
+    /// recorded handle). The probe is STATELESS (herdr holds the truth via a
+    /// label-resolved `tab list`), so a fresh per-request adapter answers it
+    /// with no kanbyte-side state.
+    ///
+    /// The default is [`TabLiveness::Unknown`]: adapters that cannot probe
+    /// (test fakes, the degraded stub) keep the caller's recorded-handle
+    /// behavior — conservative, and idempotency-preserving. The real adapter
+    /// (`crate::infra::herdr::RealHerdr`) overrides it.
+    fn tab_liveness(&mut self, _ticket_ref: &str, _session_name: &str) -> TabLiveness {
+        TabLiveness::Unknown
+    }
 }
 
 #[cfg(test)]

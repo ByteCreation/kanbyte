@@ -30,7 +30,7 @@
 //! create`, the new pane is resolved (the create reply's `.result.root_pane.pane_id`,
 //! else a `pane list` lookup by tab id) and the session's agent is started
 //! in it — `agent start <sanitized-name> --kind opencode --pane <pane_id>
-//! -- --session <session_id>` (the opencode TUI attaches to the existing
+//! --timeout 10000 -- --session <session_id>` (the opencode TUI attaches to the existing
 //! session). A name-collision failure retries once with a deterministic
 //! suffix; any other failure falls back to `pane run <pane_id> opencode
 //! --session <session_id>`; a further failure warns and leaves the
@@ -52,11 +52,24 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use crate::domain::herdr::{Herdr, HerdrTabId, HerdrWorkspaceId};
+use crate::domain::herdr::{Herdr, HerdrTabId, HerdrWorkspaceId, TabLiveness};
 
 /// herdr agent names must match `[a-z][a-z0-9_-]{0,31}` (the installed
 /// binary is the authority) — the cap [`sanitize_agent_name`] truncates to.
 const AGENT_NAME_MAX: usize = 32;
+
+/// The `--timeout` (ms) passed to `herdr agent start`: how long herdr waits
+/// for the agent to reach interactive readiness. herdr's own default is 30000
+/// (30s) — exactly the framework's per-request budget — so an agent that is
+/// slow to start (load, cold cache) would block the request for its full
+/// startup wait, exhaust the budget, and answer `TimedOut`/503 BEFORE the
+/// fail-soft ladder runs and before the caller can log its event (the A7 live
+/// smoke finding: restart lost its `session_recovered` event and tab binding
+/// to a 30s `agent start` hang). Bounding the wait well under the budget lets
+/// the ladder degrade to a bare-shell tab in time, so the durable restart
+/// (session + run + event) always lands and the response returns 200. An agent
+/// that needs longer than this is attached by hand — the fail-soft trade.
+const AGENT_START_TIMEOUT_MS: &str = "10000";
 
 /// The real [`Herdr`] adapter: herdr CLI calls + the `u64`↔tab-id registry.
 pub struct RealHerdr {
@@ -168,7 +181,7 @@ impl RealHerdr {
     }
 
     /// Binds the tab's pane to the OpenCode session: prefers the recognized
-    /// agent (`agent start <name> --kind opencode --pane <pane> -- --session
+    /// agent (`agent start <name> --kind opencode --pane <pane> --timeout 10000 -- --session
     /// <id>` — the opencode TUI attaches to the existing session), retries
     /// once with a deterministic suffix on a name collision, then falls back
     /// to typing the attach command into the pane (`pane run <pane> opencode
@@ -255,8 +268,10 @@ impl RealHerdr {
 /// The `agent start` command line: the recognized opencode agent for the
 /// pane, with the session id passed through to the agent process (`--` ends
 /// herdr's own options; `--session <id>` is opencode's attach-to-existing
-/// session flag).
-fn agent_start_args<'a>(agent_name: &'a str, pane_id: &'a str, session_id: &'a str) -> [&'a str; 10] {
+/// session flag). `--timeout` bounds herdr's readiness wait to
+/// [`AGENT_START_TIMEOUT_MS`] so a slow-starting agent can't exhaust the
+/// request budget ahead of the fail-soft ladder (the A7 finding).
+fn agent_start_args<'a>(agent_name: &'a str, pane_id: &'a str, session_id: &'a str) -> [&'a str; 12] {
     [
         "agent",
         "start",
@@ -265,6 +280,8 @@ fn agent_start_args<'a>(agent_name: &'a str, pane_id: &'a str, session_id: &'a s
         "opencode",
         "--pane",
         pane_id,
+        "--timeout",
+        AGENT_START_TIMEOUT_MS,
         "--",
         "--session",
         session_id,
@@ -536,6 +553,53 @@ impl Herdr for RealHerdr {
             }
         }
     }
+
+    /// Probe for a live tab of `session_name` in the workspace labeled
+    /// `ticket_ref` — the tri-state reconnect uses to tell a genuinely live
+    /// tab (no-op) from a stale recorded handle (the tab was closed in herdr —
+    /// restore) from a herdr it cannot query (trust the handle). STATELESS
+    /// (herdr holds the truth via label resolution), so a fresh per-request
+    /// adapter answers it with no kanbyte-side state.
+    ///
+    /// Tri-state discipline: a failed `workspace list` / `tab list` (or an
+    /// unparseable reply) is [`TabLiveness::Unknown`] — "can't tell", so the
+    /// caller conservatively trusts the recorded handle. Only a reply herdr
+    /// actually returned yields [`TabLiveness::Live`] / [`TabLiveness::Gone`]:
+    /// the workspace absent, or no tab carrying the label inside it, is `Gone`
+    /// (the stale case reconnect restores).
+    fn tab_liveness(&mut self, ticket_ref: &str, session_name: &str) -> TabLiveness {
+        let Some(ws_stdout) = self.run(&["workspace", "list"]) else {
+            return TabLiveness::Unknown; // herdr unreachable — can't tell.
+        };
+        let Some(workspaces) = serde_json::from_str::<Value>(&ws_stdout)
+            .ok()
+            .and_then(|reply| reply.pointer("/result/workspaces").and_then(Value::as_array).cloned())
+        else {
+            return TabLiveness::Unknown; // unparseable reply — can't tell.
+        };
+        let workspace_id = workspaces
+            .iter()
+            .find(|ws| ws.get("label").and_then(Value::as_str) == Some(ticket_ref))
+            .and_then(|ws| ws.get("workspace_id").and_then(Value::as_str))
+            .map(str::to_string);
+        let Some(workspace_id) = workspace_id else {
+            return TabLiveness::Gone; // no workspace labeled with the reference.
+        };
+        let Some(tabs_stdout) = self.run(&["tab", "list"]) else {
+            return TabLiveness::Unknown; // herdr unreachable — can't tell.
+        };
+        let Some(tabs) = serde_json::from_str::<Value>(&tabs_stdout)
+            .ok()
+            .and_then(|reply| reply.pointer("/result/tabs").and_then(Value::as_array).cloned())
+        else {
+            return TabLiveness::Unknown; // unparseable reply — can't tell.
+        };
+        let live = tabs.iter().any(|tab| {
+            tab.get("workspace_id").and_then(Value::as_str) == Some(workspace_id.as_str())
+                && tab.get("label").and_then(Value::as_str) == Some(session_name)
+        });
+        if live { TabLiveness::Live } else { TabLiveness::Gone }
+    }
 }
 
 #[cfg(test)]
@@ -623,8 +687,9 @@ elif [ "$1" = "tab" ] && [ "$2" = "list" ]; then
         FIRST=1
         while IFS='|' read -r TID LABEL; do
             [ -n "$TID" ] || continue
+            WS=${TID%%:*}
             if [ "$FIRST" = 1 ]; then FIRST=0; else printf ','; fi
-            printf '{"tab_id":"%s","label":"%s"}' "$TID" "$LABEL"
+            printf '{"tab_id":"%s","label":"%s","workspace_id":"%s"}' "$TID" "$LABEL" "$WS"
         done < "$DIR/tabs"
     fi
     printf ']}}'
@@ -745,9 +810,9 @@ fi
             calls(&dir),
             [
                 "tab create --label KB-1 Brief KANBYTE --no-focus",
-                "agent start kb-1-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_own",
+                "agent start kb-1-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_own",
                 "tab create --label KB-1 Tasks TASK-BUILDER --no-focus",
-                "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p2 -- --session ses_sub",
+                "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p2 --timeout 10000 -- --session ses_sub",
             ]
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -770,7 +835,7 @@ fi
             [
                 "tab create --label KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded) --no-focus",
                 "pane list",
-                "agent start kb-7-tasks-task-executor-reviewe --kind opencode --pane w7:p1 -- --session ses_7b",
+                "agent start kb-7-tasks-task-executor-reviewe --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7b",
             ]
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -788,7 +853,7 @@ fi
             calls(&dir),
             [
                 "tab create --label KB-7 Brief KANBYTE --no-focus",
-                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_7",
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7",
                 "pane run w7:p1 opencode --session ses_7",
             ],
             "the typed attach command is the fallback"
@@ -833,8 +898,11 @@ fi
             calls(&dir),
             vec![
                 "tab create --label KB-7 Brief KANBYTE --no-focus".to_string(),
-                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_7".to_string(),
-                format!("agent start kb-7-brief-kanbyte{suffix} --kind opencode --pane w7:p1 -- --session ses_7"),
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7"
+                    .to_string(),
+                format!(
+                    "agent start kb-7-brief-kanbyte{suffix} --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7"
+                ),
             ],
             "the collision retries once with the suffixed name; the retry's success ends the ladder"
         );
@@ -857,7 +925,7 @@ fi
             calls(&dir),
             [
                 "tab create --label KB-7 Brief KANBYTE --no-focus",
-                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_7",
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7",
             ],
             "no pane run — the pane already runs the agent"
         );
@@ -921,9 +989,9 @@ fi
             logged,
             [
                 "tab create --label KB-1 Tasks TASK-BUILDER --no-focus",
-                "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p1 -- --session ses_builder",
+                "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_builder",
                 "tab create --label KB-1 Tasks TASK-REVIEWER --no-focus",
-                "agent start kb-1-tasks-task-reviewer --kind opencode --pane w7:p2 -- --session ses_reviewer",
+                "agent start kb-1-tasks-task-reviewer --kind opencode --pane w7:p2 --timeout 10000 -- --session ses_reviewer",
                 "tab list",
                 "tab close w7:t2",
             ],
@@ -983,6 +1051,74 @@ fi
     }
 
     #[test]
+    fn tab_liveness_reports_live_when_the_session_tab_exists() {
+        // The probe reads herdr's state (herdr holds the truth): a workspace
+        // labeled with the reference carrying a tab with the session's label
+        // is Live — a reconnect on it is an idempotent no-op.
+        let dir = shim_dir("liveness-live");
+        std::fs::write(dir.join("workspaces"), "w7|KB-1\n").unwrap();
+        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Brief KANBYTE\n").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        assert_eq!(
+            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            TabLiveness::Live,
+            "the session's tab is in the ticket's workspace"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tab_liveness_reports_gone_when_the_workspace_has_no_such_tab() {
+        // The stale-handle case (the A6 finding): the workspace exists but the
+        // session's tab was closed in herdr — Gone, so reconnect restores.
+        let dir = shim_dir("liveness-gone-no-tab");
+        std::fs::write(dir.join("workspaces"), "w7|KB-1\n").unwrap();
+        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Tasks TASK-BUILDER\n").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        assert_eq!(
+            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            TabLiveness::Gone,
+            "no tab carries the session's label in the workspace"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tab_liveness_reports_gone_when_the_workspace_is_absent() {
+        // The workspace itself is gone (closed in herdr): no tab can exist in
+        // it — Gone; the restore path recreates the workspace AND the tab.
+        let dir = shim_dir("liveness-gone-no-workspace");
+        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Brief KANBYTE\n").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        assert_eq!(
+            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            TabLiveness::Gone,
+            "no workspace labeled with the reference"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tab_liveness_reports_unknown_when_herdr_is_unreachable() {
+        // "Can't tell" is NOT "gone": a failed workspace list leaves the
+        // caller trusting the recorded handle (the degraded-herdr idempotency
+        // the tri-state preserves). A probe failure never masquerades as gone.
+        let dir = shim_dir("liveness-unknown");
+        std::fs::write(dir.join("workspace_list_fail"), "").unwrap();
+        let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
+
+        assert_eq!(
+            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            TabLiveness::Unknown,
+            "an unreachable herdr answers unknown, not gone"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn ensure_workspace_creates_on_label_miss_with_exact_argv() {
         // The create-on-miss rung: the list finds nothing, the create runs
         // with the exact documented argv, and the reply's workspace id
@@ -1023,7 +1159,7 @@ fi
             [
                 "workspace list",
                 "tab create --workspace w9 --label KB-7 Brief KANBYTE --no-focus",
-                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 -- --session ses_own",
+                "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_own",
             ],
             "the label match resolves the workspace; the tab lands inside it"
         );

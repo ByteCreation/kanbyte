@@ -43,7 +43,7 @@
 
 use crate::application::agent_supervisor::AgentSupervisorService;
 use crate::application::event_log::EventLogService;
-use crate::domain::{Actor, AgentRun, EventKind, Herdr, SessionDriver, SessionId, Ticket as TicketTrait};
+use crate::domain::{Actor, AgentRun, EventKind, Herdr, SessionDriver, SessionId, TabLiveness, Ticket as TicketTrait};
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView};
 use crate::infra::sqlite::tickets::TicketRepository;
 use serde_json::json;
@@ -107,10 +107,19 @@ impl SessionRecoveryService {
             ));
         }
 
-        // D3 — idempotent: already bound + available → success no-op, no
-        // duplicate tab, no duplicate event.
+        // D3 — idempotent no-op ONLY when the bound tab is genuinely live in
+        // herdr. A stale recorded handle (the tab was closed in herdr) must
+        // fall through to the restore path below — the spec scenario: a
+        // reconnect reopens the tab and logs the event. A probe we cannot run
+        // (herdr down → `Unknown`) conservatively trusts the handle, so a
+        // degraded herdr keeps the old handle-based no-op. The probe is
+        // stateless (herdr holds the truth), so a fresh per-request adapter
+        // answers it correctly.
         if run.herdr_tab().is_some() {
-            return Ok(run);
+            match herdr.tab_liveness(ticket_ref, &run.session_name) {
+                TabLiveness::Live | TabLiveness::Unknown => return Ok(run),
+                TabLiveness::Gone => {} // stale handle — fall through to restore.
+            }
         }
 
         // D3 — restore the binding: a stale handle clears first (defensive —
