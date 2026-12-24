@@ -87,13 +87,11 @@ in a fully landed, deployed, verified state.
 ### 1. LIVE smoke, Scope A — THE standing TODO (owner-triggered)
 
 The last unproven path combination: dev-server instance + the real OpenCode server
-+ real herdr + the live-spawn gate ON. **⚠ RUNBOOK STALE (2026-12-24):** its A3–A7
-expectations are chain-era (`KB-<n> Brief KANBYTE` naming, green-light-successor
-semantics) but dev now runs the single-ticket model (lifetime = `KB-<n> KANBYTE`,
-fixed at acceptance; Go marks InProgress + fires StageTriggered; no successor
-generation; Done-close archives the owning session). RE-ANCHOR
-**`docs/LIVE_SMOKE_RUNBOOK.md`** against the new model BEFORE any run
-(coordinator draft in progress — see residue R6). WAIT for the
++ real herdr + the live-spawn gate ON. The runbook **`docs/LIVE_SMOKE_RUNBOOK.md`**
+is RE-ANCHORED to the single-ticket model (2026-12-24, post-`868136c`): lifetime
+`KB-<n> KANBYTE` fixed at acceptance, in-place stage advance (no successor
+generation), Done-close archives the owning session — re-verify expectations at
+run time (residue R6 done). WAIT for the
 owner's explicit "go" — it is cost-bearing (~5–8 real LLM sessions, 10–20 min) and
 requires the owner present to adjudicate (standing rule: owner-triggered +
 owner-present, never unsupervised). The old blocker (dev :8000 ran the pre-file-tier
@@ -104,13 +102,13 @@ binary) is CLEARED — the redeploy landed 2026-12-24. Execution: baseline stray
 already carries `live_spawn = true` from the dev `.env`, so A2 is a confirmation,
 not a change; A8's `DELETE` drops it to `source: default` — PUT it back or edit the
 file if live spawn should stay ON after the smoke) → walk A3–A7 (brief → lifetime
-agent `KB-<n> Brief KANBYTE` + BRIEF roster → green light → create-spec → reconnect
-test → restart test) → cleanup A8 (soft-delete test tickets, soft-archive EVERY
-created session, close herdr workspaces by label, `DELETE /api/settings/live_spawn`,
+agent `KB-<n> KANBYTE` + BRIEF roster → green light → create-spec → reconnect
+test → restart test) → cleanup A8 (soft-delete the test ticket, soft-archive EVERY
+created session, close the herdr workspace by label, `DELETE /api/settings/live_spawn`,
 stray probe 0/0) → report per-step verdicts + actual session cost. Runs are never
 hard-deleted (soft history). Abort criteria are in the runbook. Scope B (full
-Brief→Done chain, ~20+ sessions) is a demo-day exercise — only after Scope A passes
-and only with the owner.
+Brief→Done lifecycle on ONE ticket, ~12–20 sessions) is a demo-day exercise — only
+after Scope A passes and only with the owner.
 
 ### 2. Demo-prep (when the owner wants a demo)
 
@@ -161,8 +159,8 @@ and only with the owner.
 - **R5** (proposal polish): the redesign proposal's scenario "Execution work goes
   to the builder" should read "…TASK-EXECUTOR" + a Brief-exception note (deferred
   as non-gating; the implementation followed the authoritative roster mapping).
-- **R6** (cross-ref): LIVE_SMOKE_RUNBOOK re-anchor to the single-ticket model —
-  see the TODO #1 warning; do before the next owner-triggered smoke.
+- **R6** (cross-ref): LIVE_SMOKE_RUNBOOK re-anchored to the single-ticket model
+  (2026-12-24) — DONE; re-verify expectations at run time.
 
 ## Standing rules (binding — full history in the commit messages)
 

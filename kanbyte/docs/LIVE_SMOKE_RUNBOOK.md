@@ -7,6 +7,13 @@ two-run proof) and real agents against a dedicated instance (the accepted 8/9 li
 leg, `E2E_FLOW_TEST_PLAN.md` §7). This smoke closes the loop on the deployment
 itself.
 
+**Re-anchored 2026-12-24 to the single-ticket lifecycle** (`868136c`): one
+ticket advances Brief→Spec→Tasks→Review→Test→Done IN PLACE on one reference;
+one lifetime `{ref} KANBYTE` agent (fixed at acceptance) + `{ref} {Stage}
+{ROLE}` rosters; one herdr workspace per ticket; no successor generation;
+Done-close archives every live agent + the owning session and closes the
+workspace.
+
 **Standing rules (binding):**
 
 - **Owner-triggered + owner-present.** The owner adjudicates; never run unsupervised.
@@ -20,11 +27,11 @@ itself.
 - **Generated code stays out of the repo (D1).** Smoke-agent output belongs in
   `~/work/kanbyte-workspaces/<ref>/work/` (convention: that README) — the kanbyte
   tree is read-only during the smoke: assert `git status --porcelain` is UNCHANGED
-  before AND after. The app does NOT yet inject a workspace at spawn (the OpenCode
-  API ignores directory scoping; agents land in the service server's default project
-  and the spawn prompt carries no workspace line) — until that fix lands, either put
-  the workspace path in the brief ticket or verify where agents write, and move/flag
-  any stray output.
+  before AND after. The app does NOT inject a test workspace at spawn (the
+  OpenCode API ignores directory scoping; the connection header names the
+  `project_dir` production docroot, not a test workspace) — put the workspace
+  path (`~/work/kanbyte-workspaces/<ref>/work/`) in the brief ticket content to
+  steer output, and verify where agents write; move/flag any stray output.
 - **Abort criteria**: stray agents after cleanup · session count > estimate +50% ·
   app 500s · agent misbehavior · the owner calls it. Stop, clean up, report.
 
@@ -56,32 +63,45 @@ doors on the real deployment. ~5–8 real sessions.
 |---|---|---|
 | A1 | Baseline: strays 0/0; record the dev board's ticket count + the next minted ref (`KB-<n>`) | notes |
 | A2 | `PUT /api/settings/live_spawn` → true | `GET /api/settings` shows `live_spawn` `source: file` |
-| A3 | `POST /api/tickets` — brief "LIVE SMOKE A" | lifetime session **`KB-<n> Brief KANBYTE`** exists on the real server; herdr workspace **`KB-<n>`** exists with the lifetime tab; owning run (role `None`) on the ticket; roster session **`KB-<n> Brief BRIEF-REVIEWER`**; events: `ticket_created`, `sub_agent_spawned`, `sub_agent_renamed` (the lifetime acceptance — divergence-3 accept shape) |
-| A4 | Green light (`POST KB-<n>/green-light`) | status `green-lit`; `human_green_light` event (actor per the channel used) |
-| A5 | `POST KB-<n>/create-spec` | **`KB-<n+1>` Spec** generated, `KB-<n>` closed; roster **`KB-<n+1> Spec SPEC-WRITER`** + **`… SPEC-REVIEWER`**; `BRIEF-REVIEWER` archived (`sub_agent_archived` — R4 swap); **the lifetime agent's tab SURVIVES** (R4 invariant) |
+| A3 | `POST /api/tickets` — brief "LIVE SMOKE A" | lifetime session **`KB-<n> KANBYTE`** exists on the real server (the acceptance rename lands it — `{ref} KANBYTE`, no separate short title); herdr workspace **`KB-<n>`** exists with the lifetime tab; owning run (role `None`) on the ticket; roster session **`KB-<n> Brief BRIEF-REVIEWER`**; events: `ticket_created`, `sub_agent_spawned`, `sub_agent_renamed` (the lifetime acceptance — the rename to `{ref} KANBYTE`) |
+| A4 | Green light (`POST KB-<n>/green-light`) | status `green-lit`; `human_green_light` event (actor per the channel used); the lifetime session receives the BRIEF-stage prompt |
+| A5 | `POST KB-<n>/create-spec` | the SAME ticket **`KB-<n>`** advances to stage `spec` (status `pending`) **IN PLACE** — no successor ticket, no close; roster **`KB-<n> Spec SPEC-WRITER`** + **`KB-<n> Spec SPEC-REVIEWER`** spawned; `BRIEF-REVIEWER` archived (`sub_agent_archived`, tab closed); **the lifetime agent's tab SURVIVES** and receives the SPEC-stage prompt |
 | A6 | **Reconnect**: close the lifetime tab in herdr (or the whole workspace — reconnect re-ensures it) → `POST KB-<n>/reconnect-session` | tab restored in the workspace; `session_recovered {action: "reconnected"}`; retry → **no-op, no duplicate event** (idempotent) |
 | A7 | **Restart**: `POST KB-<n>/restart-session` | NEW run (role + **the SAME session name** — D8 name reuse, intentional); a fresh session created; `session_recovered {action: "restarted"}`; the old run record STAYS |
-| A8 | **Cleanup**: `DELETE /api/tickets/KB-<n>` + `KB-<n+1>` (soft); soft-archive EVERY created session (`PATCH /api/session/{id}` `{"archived": true}` — lifetime old+new, BRIEF-REVIEWER, SPEC-*); close herdr workspaces `KB-<n>`/`KB-<n+1>` by label; `DELETE /api/settings/live_spawn` | stray probe **0/0**; `live_spawn` back to its built-in default (`source: default`); the run rows stay (soft history) |
+| A8 | **Cleanup**: `DELETE /api/tickets/KB-<n>` (soft → `inactive`; the ONE ticket — no successor to delete); soft-archive EVERY created session (`PATCH /api/session/{id}` `{"archived": true}` — lifetime old+new, BRIEF-REVIEWER, SPEC-*); close herdr workspace `KB-<n>` by label; `DELETE /api/settings/live_spawn` | stray probe **0/0**; `live_spawn` back to its built-in default (`source: default`); the run rows stay (soft history) |
 | A9 | Record: per-step verdicts, session count (the cost), anomalies | report to the owner |
 
-## Scope B — full chain (demo-day exercise; only after Scope A passes)
+## Scope B — full lifecycle (demo-day exercise; only after Scope A passes)
 
-Walk a full Brief→Done chain on the dev board (~11 tickets, natural issuance —
-rework branches fire only if the agents produce findings; do not seed them). At
-every stage verify: canonical naming (`{ref} {ticket type} {ROLE}`), roster swaps
-(incl. the ExecuteTasks swap-archival on the authored Tasks ticket — Fix 2), the
-lifetime agent's survival (R4), stage-prompt delivery (agents actually work —
-heartbeats flow), and at **Done**: chain close (every session archived, workspaces
-closed, every action on the Done ticket 409s). Exercise the **launch menu through
-the UI** during the walk (the WebUI door). Cleanup as A8 + the board tickets per
-the owner's preference (leave as demo data, or soft-delete).
+Walk the full Brief→Done lifecycle on **ONE ticket** — the dev board's `KB-<n>`
+advances IN PLACE through the six stages (natural issuance — rework branches fire
+only if the agents produce findings; do not seed them). At every stage verify:
+canonical naming (`{ref} {Stage} {ROLE}`; the lifetime session `{ref} KANBYTE`
+persists — the SAME session at every stage), roster swaps (each trigger archives
+the OUTGOING roster's sub-agents — Go-on-Tasks swaps the authoring
+TASK-BUILDER/TASK-REVIEWER pair for the executing TASK-EXECUTOR/TASK-EXECUTOR-
+REVIEWER pair), stage-prompt delivery (agents actually work — heartbeats flow;
+the versioned prompt rides the connection header to the lifetime session +
+roster), the rework door (optional: `test-outcome` `rework` steps the SAME
+ticket back to Tasks carrying lineage-linked todos — no new ticket), and at
+**Done** (`test-outcome` `advance` — the only Done site): the Done close (every
+live sub-agent archived, the lifetime owning session archived —
+`owning_session_archived` — the workspace closed AFTER its tabs; every action on
+the Done ticket 409s). Exercise the **launch menu through the UI** during the
+walk (the WebUI door). Cleanup as A8 + the board ticket per the owner's
+preference (leave as demo data, or soft-delete).
 
 ## Verification checklist (both scopes)
 
-- [ ] Lifetime agent spawned at brief, named `{ref} Brief KANBYTE`
-- [ ] Roster sessions named `{ref} {ticket type} {ROLE-DISPLAY-NAME}`
-- [ ] Lifetime agent survives stage advances (R4 — its tab persists)
-- [ ] Roster swap archives the outgoing pair (`sub_agent_archived`)
+- [ ] Lifetime agent spawned at brief, named `{ref} KANBYTE` (fixed at acceptance
+      — the acceptance rename lands it; no per-stage rename)
+- [ ] Roster sessions named `{ref} {Stage} {ROLE}` (the ticket's CURRENT stage at spawn)
+- [ ] Lifetime agent survives EVERY stage transition (its tab persists; each
+      trigger delivers that stage's prompt to it)
+- [ ] Each stage trigger archives the OUTGOING roster's sub-agents
+      (`sub_agent_archived`; herdr tabs close)
+- [ ] Scope B only — Done close: `owning_session_archived` logged; workspace
+      closed after its tabs; every action on the Done ticket 409s
 - [ ] Reconnect restores the tab + logs `session_recovered`; idempotent retry
 - [ ] Restart re-pairs, REUSES the session name (D8), old run stays
 - [ ] Gate flipped via the settings API (file tier — kanbyte.env) and cleared back after
@@ -95,4 +115,4 @@ the owner's preference (leave as demo data, or soft-delete).
 | Scope | Sessions | Wall time | Notes |
 |---|---|---|---|
 | A — minimal | ~5–8 | 10–20 min | supervision is polls, not turns; agents take minutes to respond |
-| B — full chain | ~20+ | 1–2 h | one roster per stage + the lifetime agent; rework adds tickets |
+| B — full lifecycle | ~12–20 | 1–2 h | one lifetime agent + one roster per stage (six stages, ONE ticket); rework adds respawn waves |
