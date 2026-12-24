@@ -17,14 +17,15 @@ pub enum TicketStage {
 }
 
 /// Ticket lifecycle status (DB column form; maps to `domain::TicketStatus`).
-/// `Inactive` is the soft-deleted state — tickets are never hard-deleted.
+/// The `closed` status is retired (single-ticket lifecycle — a ticket advances
+/// stage in place, never closed by a successor). `Inactive` is the
+/// soft-deleted state — tickets are never hard-deleted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "kebab-case")]
 pub enum TicketStatus {
     Pending,
     GreenLit,
     InProgress,
-    Closed,
     Done,
     Inactive,
 }

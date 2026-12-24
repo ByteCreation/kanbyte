@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how KanByte agents and their sub-agent rosters run each stage ticket: ownership and session naming, roster naming with thinking-level fallback, herdr tab lifecycle, versioned prompts, supervision, and run control.
+Defines how KanByte agents and their sub-agent rosters run the ticket's stages: ownership and session naming, roster naming with thinking-level fallback, herdr tab lifecycle, versioned prompts, supervision, and run control.
 
 ## Requirements
 
@@ -202,12 +202,12 @@ KanByte SHALL close sub-agent tabs on stage advance and archival as specified, b
 
 ### Requirement: Live stage-execution spawn
 
-Starting a stage ticket's execution via the Go trigger SHALL, when live spawn is enabled, create the ticket's owning KanByte agent, pair it through its owning agent run, spawn the stage's roster, open herdr tabs, archive the previous stage's sub-agents, and deliver the stage's latest versioned prompt to the owning session. Spawn failures SHALL be audited fail-soft: the ticket transition stands and an `AgentSpawnFailed` event is logged on the ticket.
+Starting a stage's execution via the Go trigger SHALL, when live spawn is enabled, spawn the stage's roster, open herdr tabs, archive the previous stage's sub-agents, and deliver the versioned prompt to the ticket's existing lifetime owning-agent session. Go SHALL NOT create or re-pair an owning agent. Spawn failures SHALL be audited fail-soft: the ticket transition stands and an `AgentSpawnFailed` event is logged on the ticket.
 
-#### Scenario: Go spawns the owning agent and roster
+#### Scenario: Go spawns the roster and prompts the lifetime agent
 
 - **WHEN** Go starts a Pending Tasks, Review, or Test ticket and live spawn is enabled with reachable adapters
-- **THEN** the owning agent run (no role, OpenCode session id persisted) and the stage's roster runs exist, herdr tabs are opened for the owning agent and each sub-agent in roster order, the previous stage's sub-agents are archived, and the versioned stage prompt is delivered to the owning session
+- **THEN** the stage's roster runs exist, herdr tabs are opened for each sub-agent in roster order, the previous stage's sub-agents are archived, and the versioned prompt is delivered to the ticket's existing lifetime owning-agent session — the trigger creates and re-pairs no owning agent (a ticket whose history predates its lifetime agent gets the lifetime agent ensured here, never a fresh per-stage owning agent)
 
 #### Scenario: Spawn is idempotent
 
@@ -414,7 +414,7 @@ Terminal owning-session archival SHALL append the additive event kind `owning_se
 
 #### Scenario: The event shape
 
-- **WHEN** an owning session is archived at chain close
+- **WHEN** an owning session is archived at the ticket's Done close
 - **THEN** an `owning_session_archived` event is stored in the canonical wire shape `{seq, kind, stage, actor, detail, occurred_at}` on that ticket's History
 
 ### Requirement: Archival wiring adds no HTTP surface

@@ -56,7 +56,7 @@ async fn creating_a_todo_ensures_the_artifact_and_logs_todo_created(app: Applica
     // The artifact was ensured (find-or-create) and the todo attaches to it
     // — no orphan, no failure (spec: "Creation ensures the artifact").
     let artifact = ArtifactRepository
-        .find_by_ticket("KB-1")
+        .find_by_ticket_and_stage("KB-1", Stage::Tasks)
         .await
         .unwrap()
         .expect("the ticket's artifact was ensured");
@@ -187,7 +187,7 @@ async fn a_description_edit_logs_the_event_and_touches_no_artifact_version(app: 
 
     // ...and the artifact versions are UNCHANGED (D1: a blocker note must
     // not fork the artifact version).
-    let versions = ArtifactService::new().versions(&reference).await.unwrap();
+    let versions = ArtifactService::new().versions(&reference, Stage::Tasks).await.unwrap();
     assert_eq!(versions.len(), 1);
 
     // An empty description refuses (the edit must carry text).

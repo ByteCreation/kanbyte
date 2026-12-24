@@ -18,7 +18,6 @@ pub mod herdr;
 pub mod opencode;
 pub mod settings;
 pub mod ticket;
-pub mod ticket_chain;
 pub mod todo;
 
 pub use agent::{
@@ -36,5 +35,4 @@ pub use settings::{
     SettingsStoreError,
 };
 pub use ticket::{Stage, Ticket, TicketStatus};
-pub use ticket_chain::{ChainEdge, EdgeKind, TicketChain};
 pub use todo::{Todo, TodoId, TodoStatus};

@@ -8,7 +8,7 @@ Defines the board and card presentation and the exact expected behavior of every
 
 ### Requirement: Board view with tag filtering
 
-The board SHALL group cards by current stage ticket type and SHALL support filtering by agent-generated tags.
+The board SHALL group cards by current stage and SHALL support filtering by agent-generated tags.
 
 #### Scenario: Tag filter
 

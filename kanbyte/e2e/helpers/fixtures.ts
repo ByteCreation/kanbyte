@@ -113,65 +113,47 @@ export async function findTicketByTitle(request: APIRequestContext, title: strin
     return matches[matches.length - 1];
 }
 
-/** Drives a fresh chain Brief → Spec → Tasks, Tasks started (Go). Returns
- *  refs. `skipGo` leaves the Tasks ticket PENDING — the todo-popup fixtures
- *  need no execution start (pending Tasks cards render identical todo rows),
- *  and skipping the leg avoids a live-spawn attempt (fix-board-control-gaps
- *  e2e note). Existing callers keep the started default. */
+/** Drives a fresh ticket Brief → Spec → Tasks IN PLACE, Tasks started (Go).
+ *  Returns the one reference (the ticket never changes reference — every stage
+ *  advances on it). `skipGo` leaves the ticket PENDING at Tasks — the
+ *  todo-popup fixtures need no execution start (pending Tasks cards render
+ *  identical todo rows), and skipping the leg avoids a live-spawn attempt
+ *  (fix-board-control-gaps e2e note). Existing callers keep the started
+ *  default. */
 export async function driveToStartedTasks(
     request: APIRequestContext,
     title: string,
     token?: string,
     skipGo = false,
-): Promise<{ briefReference: string; specReference: string; tasksReference: string }> {
+): Promise<{ reference: string }> {
     const brief = await apiPost<{ ticket: TicketResource }>(
         request,
         '/api/tickets',
-        { title, description: 'e2e fixture chain' },
+        { title, description: 'e2e fixture ticket' },
         token,
     );
-    const briefReference = brief.ticket.reference;
-    await apiPost(request, `/api/tickets/${briefReference}/green-light`, undefined, token);
-    const spec = await apiPost<{ ticket: TicketResource }>(
-        request,
-        `/api/tickets/${briefReference}/create-spec`,
-        undefined,
-        token,
-    );
-    const specReference = spec.ticket.reference;
-    const tasks = await apiPost<{ ticket: TicketResource }>(
-        request,
-        `/api/tickets/${specReference}/create-tasks`,
-        undefined,
-        token,
-    );
-    const tasksReference = tasks.ticket.reference;
+    const reference = brief.ticket.reference;
+    await apiPost(request, `/api/tickets/${reference}/green-light`, undefined, token);
+    await apiPost(request, `/api/tickets/${reference}/create-spec`, undefined, token);
+    await apiPost(request, `/api/tickets/${reference}/create-tasks`, undefined, token);
     if (!skipGo) {
-        await apiPost(request, `/api/tickets/${tasksReference}/go`, undefined, token);
+        await apiPost(request, `/api/tickets/${reference}/go`, undefined, token);
     }
-    return { briefReference, specReference, tasksReference };
+    return { reference };
 }
 
-/** Drives a chain all the way to a terminal Done ticket (the Done-card fixture). */
+/** Drives the one ticket all the way to its terminal Done stage (the
+ *  Done-card fixture) — the same reference throughout. */
 export async function driveToDone(request: APIRequestContext, title: string): Promise<TicketResource> {
-    const { tasksReference } = await driveToStartedTasks(request, title);
+    const { reference } = await driveToStartedTasks(request, title);
     // execution-complete requires the Tasks artifact to carry ≥1 actionable,
     // fully complete todo — seeded complete (fixture tooling, not a mock).
-    seedTodos(tasksReference, { count: 2, statuses: ['complete'] });
-    const review = await apiPost<{ ticket: TicketResource }>(
-        request,
-        `/api/tickets/${tasksReference}/execution-complete`,
-    );
-    const test = await apiPost<{ ticket: TicketResource }>(
-        request,
-        `/api/tickets/${review.ticket.reference}/review-outcome`,
-        { outcome: 'advance' },
-    );
-    const done = await apiPost<{ ticket: TicketResource }>(
-        request,
-        `/api/tickets/${test.ticket.reference}/test-outcome`,
-        { outcome: 'advance' },
-    );
+    seedTodos(reference, { count: 2, statuses: ['complete'] });
+    await apiPost(request, `/api/tickets/${reference}/execution-complete`);
+    await apiPost(request, `/api/tickets/${reference}/review-outcome`, { outcome: 'advance' });
+    const done = await apiPost<{ ticket: TicketResource }>(request, `/api/tickets/${reference}/test-outcome`, {
+        outcome: 'advance',
+    });
     return done.ticket;
 }
 

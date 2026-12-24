@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 
 import { apiPost, type TicketResource } from './helpers/api';
-import { assertDualPathParity, chainEvents, ticketSnapshots, todoSnapshots, toFrames } from './helpers/parity';
+import { assertDualPathParity, eventsFor, ticketSnapshot, todoSnapshots, toFrames } from './helpers/parity';
 import {
     clickControl,
     createBriefViaDialog,
@@ -23,7 +23,7 @@ import {
 
 // The pilot tokens carry tickets:read ON TOP of the write scopes: the cargo
 // harness reads the event log directly (EventLogService), while this leg
-// fetches the chains' histories/snapshots over HTTP — the READ scope is
+// fetches the tickets' histories/snapshots over HTTP — the READ scope is
 // test-infrastructure for the comparison, not part of the contract (the
 // contract is the recorded ACTOR on the events, checked per side below).
 const PILOT_SCOPES = ['tickets:read', 'tickets:write', 'pipeline:trigger'];
@@ -32,9 +32,9 @@ test('contract: the stage trigger via both paths differs only in actor (api-pari
     const title = uniqueTitle('parity stage trigger');
     const token = await issueScopedToken(request, 'contract-agent', [...PILOT_SCOPES, 'actor:kanbyte-agent']);
 
-    // Chain A — the UI path (the browser): the opening Brief through the board
+    // Side A — the UI path (the browser): the opening Brief through the board
     // dialog, the gate through the Green Light control, the stage trigger
-    // through the Create Spec control.
+    // through the Create Spec control — the ONE ticket advances in place.
     const briefA = await createBriefViaDialog(page, title, 'the dual-path contract pilot');
     const cardA = page.getByTestId(`card-${briefA}`);
     await cardA.getByRole('button', { name: 'Green Light', exact: true }).click();
@@ -45,9 +45,10 @@ test('contract: the stage trigger via both paths differs only in actor (api-pari
         /\/create-spec$/,
     );
     expect(specA.ticket.stage).toBe('spec');
+    expect(specA.ticket.reference).toBe(briefA);
 
-    // Chain B — the API path (scoped token ⇒ KanByte agent) on equivalent
-    // state: identical input, different minted references.
+    // Side B — the API path (scoped token ⇒ KanByte agent) on equivalent
+    // state: identical input, a different minted reference.
     const briefB = await apiPost<{ ticket: TicketResource }>(
         request,
         '/api/tickets',
@@ -62,25 +63,21 @@ test('contract: the stage trigger via both paths differs only in actor (api-pari
         token,
     );
     expect(specB.ticket.stage).toBe('spec');
+    expect(specB.ticket.reference).toBe(briefB.ticket.reference);
 
     // Rule 3 — identical resulting state (references normalized).
     expect(
-        await ticketSnapshots(request, [briefA, specA.ticket.reference]),
+        await ticketSnapshot(request, briefA),
         'the stage trigger produced different state on the two paths',
-    ).toEqual(await ticketSnapshots(request, [briefB.ticket.reference, specB.ticket.reference]));
+    ).toEqual(await ticketSnapshot(request, briefB.ticket.reference));
 
     // Rule 4 — identical event-log shape; side A all human-UI, side B all its
-    // agent channel; the kind shape pinned (cargo pilot 1's pin).
-    const eventsA = await chainEvents(request, [briefA, specA.ticket.reference]);
-    const eventsB = await chainEvents(request, [briefB.ticket.reference, specB.ticket.reference], token);
+    // agent channel; the kind shape pinned (cargo pilot 1's pin — the ticket
+    // advances in place: no second ticket, no close).
+    const eventsA = await eventsFor(request, briefA);
+    const eventsB = await eventsFor(request, briefB.ticket.reference, token);
     assertDualPathParity(eventsA, 'human-UI', eventsB, 'KanByte agent');
-    expect(eventsA.map((event) => event.kind)).toEqual([
-        'ticket_created',
-        'human_green_light',
-        'stage_triggered',
-        'ticket_created',
-        'ticket_closed',
-    ]);
+    expect(eventsA.map((event) => event.kind)).toEqual(['ticket_created', 'human_green_light', 'stage_triggered']);
 });
 
 test('contract: the todo pause via both paths differs only in actor (api-parity R2)', async ({ page, request }) => {
@@ -91,55 +88,53 @@ test('contract: the todo pause via both paths differs only in actor (api-parity 
         'actor:kanbyte-agent',
     ]);
 
-    // Equivalent-state pre-state: the chain Brief → Spec → Tasks on BOTH sides
-    // through the parity endpoints (side A untokenized ⇒ HumanUi, side B
-    // tokenized), execution started (go). Todos are agent-minted (no API
-    // create-todo path) — seeded through e2e/seed.mjs on both sides, already
-    // in-progress (the popup lives on in-progress rows, board-ui R6).
-    const chainA = await driveToStartedTasks(request, title);
-    const chainB = await driveToStartedTasks(request, title, token);
-    const { todoIds: todosA } = seedTodos(chainA.tasksReference, {
+    // Equivalent-state pre-state: the ticket Brief → Spec → Tasks IN PLACE on
+    // BOTH sides through the parity endpoints (side A untokenized ⇒ HumanUi,
+    // side B tokenized), execution started (go). Todos are agent-minted (no
+    // API create-todo path) — seeded through e2e/seed.mjs on both sides,
+    // already in-progress (the popup lives on in-progress rows, board-ui R6).
+    const sideA = await driveToStartedTasks(request, title);
+    const sideB = await driveToStartedTasks(request, title, token);
+    const { todoIds: todosA } = seedTodos(sideA.reference, {
         count: 1,
         statuses: ['in-progress'],
         agent: 'Executor One',
     });
-    const { todoIds: todosB } = seedTodos(chainB.tasksReference, {
+    const { todoIds: todosB } = seedTodos(sideB.reference, {
         count: 1,
         statuses: ['in-progress'],
         agent: 'Executor One',
     });
     const [todoA] = todosA;
     const [todoB] = todosB;
-    const chainARefs = [chainA.briefReference, chainA.specReference, chainA.tasksReference];
-    const chainBRefs = [chainB.briefReference, chainB.specReference, chainB.tasksReference];
 
     // THE TODO PAUSE via both channels: side A through the todo popup (the
     // browser), side B through the endpoint with the token.
     await page.goto('/');
-    const rowA = page.getByTestId(`card-${chainA.tasksReference}`).getByTestId(`todo-row-${todoA}`);
+    const rowA = page.getByTestId(`card-${sideA.reference}`).getByTestId(`todo-row-${todoA}`);
     await expect(rowA).toBeVisible();
     await rowA.getByRole('button', { name: `Edit todo ${todoA}`, exact: true }).click();
     await clickControl(page, rowA.getByRole('button', { name: 'Pause this todo', exact: true }), /\/pause$/);
     await apiPost(request, `/api/todos/${todoB}/pause`, undefined, token);
 
-    // Rule 3 — identical resulting state: the paused todos AND the whole
-    // chains' ticket snapshots match modulo references (normalized).
+    // Rule 3 — identical resulting state: the paused todos AND both tickets'
+    // snapshots match modulo references (normalized).
     expect(await todoSnapshots(request, [todoA]), 'the pause produced different todo state on the two paths').toEqual(
         await todoSnapshots(request, [todoB]),
     );
-    expect(await ticketSnapshots(request, chainARefs), 'the pause pilot chains diverged in ticket state').toEqual(
-        await ticketSnapshots(request, chainBRefs),
+    expect(await ticketSnapshot(request, sideA.reference), 'the pause pilot tickets diverged in state').toEqual(
+        await ticketSnapshot(request, sideB.reference),
     );
 
-    // Rule 4 — identical event-log shape over the full chains, only the actor
+    // Rule 4 — identical event-log shape over the full walk, only the actor
     // differing; the pause event pinned (cargo pilot 2's pin).
-    const eventsA = await chainEvents(request, chainARefs);
-    const eventsB = await chainEvents(request, chainBRefs, token);
+    const eventsA = await eventsFor(request, sideA.reference);
+    const eventsB = await eventsFor(request, sideB.reference, token);
     assertDualPathParity(eventsA, 'human-UI', eventsB, 'KanByte agent');
     expect(toFrames(eventsA).some((frame) => frame.kind === 'paused')).toBeTruthy();
 
     // The board-ui R6 scenario completes with resume on both channels —
-    // parity holds after it too (one more event per chain). Side A: the
+    // parity holds after it too (one more event per side). Side A: the
     // pause icon IS the resume control (the second press). Side B: the
     // endpoint with the token.
     await expect(rowA.getByRole('button', { name: `Resume todo ${todoA}`, exact: true })).toBeVisible();
@@ -150,9 +145,9 @@ test('contract: the todo pause via both paths differs only in actor (api-parity 
         await todoSnapshots(request, [todoB]),
     );
     assertDualPathParity(
-        await chainEvents(request, chainARefs),
+        await eventsFor(request, sideA.reference),
         'human-UI',
-        await chainEvents(request, chainBRefs, token),
+        await eventsFor(request, sideB.reference, token),
         'KanByte agent',
     );
 });

@@ -16,8 +16,10 @@
 //        --target <todo-id|REF>
 //   node e2e/seed.mjs run --ticket <REF> [--run-status stalled] [--role task_executor]
 //
-//   `todos`      creates one artifact for the ticket (if none exists) and N todos
-//                on it. Statuses cycle through the given --status list (repeatable).
+//   `todos`      creates one artifact for the ticket's STAGE (if none exists)
+//                and N todos on it (`--stage` defaults to tasks; the unique
+//                index is per ticket+stage — one artifact per stage). Statuses
+//                cycle through the given --status list (repeatable).
 //   `dependency` creates a todo→todo / todo→ticket gating edge (the card's
 //                reference/dependencies element renders these).
 //   `run`        creates an agent_runs row for the ticket (the stall badge reads
@@ -115,8 +117,10 @@ try {
     }
 
     if (args.command === 'todos') {
-        // One artifact per ticket (unique constraint) — reuse when present.
-        let artifact = db.prepare('SELECT id FROM artifacts WHERE ticket_reference = ?').get(args.ticket);
+        // One artifact per (ticket, stage) — reuse the stage's when present.
+        let artifact = db
+            .prepare('SELECT id FROM artifacts WHERE ticket_reference = ? AND stage = ?')
+            .get(args.ticket, args.stage);
         if (!artifact) {
             const result = db
                 .prepare('INSERT INTO artifacts (ticket_reference, stage, created_at, updated_at) VALUES (?, ?, ?, ?)')
@@ -157,7 +161,7 @@ try {
             .run(
                 args.ticket,
                 args.role,
-                `${args.ticket} Brief KANBYTE`,
+                `${args.ticket} KANBYTE`,
                 args.session,
                 args.runStatus,
                 'default',

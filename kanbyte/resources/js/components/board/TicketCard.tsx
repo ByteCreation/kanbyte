@@ -41,10 +41,10 @@ import { WarningIcon } from './icons';
 //   - Green Light: Pending Brief cards only; once green-lit it disappears and
 //     Create Spec appears (board-ui R5's eligibility rule).
 //   - Create Spec: green-lit Brief cards (the gate's successor state).
-//   - Create Tasks: Spec cards that are not closed/terminal.
+//   - Create Tasks: Spec cards that are not terminal.
 //   - Go: Tasks/Review/Test cards in pending/in-progress (start/continue).
 //   - Update + Brief: Tasks/Review/Test cards that are not terminal (the
-//     endpoints refuse only Done/inactive — closed cards stay actionable).
+//     endpoints refuse only Done/inactive).
 //   - Red X: every non-terminal card; Done cards render NO controls.
 //
 // Done card (board-ui R7): NO controls at all — the footer control slot is
@@ -226,15 +226,15 @@ export function TicketCard({
                             label="Create Spec"
                             endpoint={api('/create-spec')}
                             pendingLabel="Creating…"
-                            title="Generate the Spec ticket and close this Brief"
+                            title="Advance the ticket to the Spec stage"
                         />
                     )}
-                    {ticket.stage === 'spec' && !isTerminal && ticket.status !== 'closed' && (
+                    {ticket.stage === 'spec' && !isTerminal && (
                         <ActionButton
                             label="Create Tasks"
                             endpoint={api('/create-tasks')}
                             pendingLabel="Creating…"
-                            title="Generate the Tasks ticket and close this Spec"
+                            title="Advance the ticket to the Tasks stage"
                         />
                     )}
                     {isExecutable && !isTerminal && (
@@ -258,7 +258,7 @@ export function TicketCard({
                             <PromptDialog
                                 label="Brief"
                                 heading="Brief action — restart from learnings"
-                                placeholder="Everything learned so far — it seeds the new Brief ticket."
+                                placeholder="Everything learned so far — it seeds a fresh Brief version on this ticket."
                                 endpoint={api('/brief-restart')}
                                 bodyKey="learnings"
                                 submitLabel="Restart from learnings"

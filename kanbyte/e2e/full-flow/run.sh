@@ -412,8 +412,8 @@ if [ "$LIVE" = "1" ]; then
             bad "live supervisor walk reported failures (adjudication — non-gating)"
             live_ok=0
         fi
-        # Live stray check: the real OpenCode sessions + herdr tabs the chain
-        # created are archived at chain close; report what is left (adjudicated).
+        # Live stray check: the real OpenCode sessions + herdr tabs the walk
+        # created are archived at the Done close; report what is left (adjudicated).
         note "live leg touched the REAL environment — review $ws/evidence for adjudication"
     else
         bad "live boot failed — see $ws/evidence/server.log"

@@ -110,9 +110,9 @@ async fn a_ticket_prerequisite_gates_until_the_ticket_closes(app: Application) {
         .assert_status(422)
         .assert_see("KB-1");
 
-    // KB-1 closes (the pipeline's own transition)...
+    // KB-1 reaches Done (the pipeline's own transition)...
     TicketRepository
-        .set_status("KB-1", app::domain::TicketStatus::Closed)
+        .set_status("KB-1", app::domain::TicketStatus::Done)
         .await
         .unwrap();
 

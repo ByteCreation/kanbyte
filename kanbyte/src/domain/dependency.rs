@@ -44,15 +44,14 @@ pub trait Dependency {
 
 impl DependencyTarget {
     /// A todo prerequisite is satisfied when the todo is `Complete`; a ticket
-    /// prerequisite is satisfied when the ticket is `Closed` or `Done`. Any
-    /// other status (or an unknown one) is not satisfied.
+    /// prerequisite is satisfied when the ticket is `Done` — the single-ticket
+    /// lifecycle's only terminal status (there is no `Closed`: a ticket is
+    /// never closed by a successor, it advances stage in place). Any other
+    /// status (or an unknown one) is not satisfied.
     pub fn satisfied_by(&self, statuses: &DependencyStatuses) -> bool {
         match self {
             DependencyTarget::Todo(id) => statuses.todos.get(id) == Some(&TodoStatus::Complete),
-            DependencyTarget::Ticket(reference) => matches!(
-                statuses.tickets.get(reference),
-                Some(TicketStatus::Closed) | Some(TicketStatus::Done)
-            ),
+            DependencyTarget::Ticket(reference) => statuses.tickets.get(reference) == Some(&TicketStatus::Done),
         }
     }
 }
@@ -122,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn todo_to_ticket_dependencies_gate_on_ticket_closure() {
+    fn todo_to_ticket_dependencies_gate_on_ticket_completion() {
         let mut graph = InMemoryDependency::new();
         graph.link(todo("todo-1"), DependencyTarget::Ticket("KB-1".to_string()));
 
@@ -132,11 +131,11 @@ mod tests {
         };
         assert!(graph.is_blocked(&todo("todo-1"), &pending));
 
-        let closed = DependencyStatuses {
-            tickets: HashMap::from([("KB-1".to_string(), TicketStatus::Closed)]),
+        let in_progress = DependencyStatuses {
+            tickets: HashMap::from([("KB-1".to_string(), TicketStatus::InProgress)]),
             ..Default::default()
         };
-        assert!(!graph.is_blocked(&todo("todo-1"), &closed));
+        assert!(graph.is_blocked(&todo("todo-1"), &in_progress));
 
         let done = DependencyStatuses {
             tickets: HashMap::from([("KB-1".to_string(), TicketStatus::Done)]),

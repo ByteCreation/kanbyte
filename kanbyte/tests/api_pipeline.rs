@@ -1,15 +1,17 @@
 //! Phase E-1a gate — pipeline trigger endpoints (task 5.1;
-//! pipeline-orchestration R1–R6): the green-light gate + the chain triggers
-//! (create-spec / create-tasks / go / brief-restart), with the dual-channel
-//! rule (R6): the Web UI path (no token ⇒ HumanUi) and the agent API path
-//! (scoped token ⇒ its channel) produce identical state and event shape,
-//! differing ONLY in the recorded actor.
+//! pipeline-orchestration R1–R6; single-ticket lifecycle): the green-light
+//! gate + the stage triggers (create-spec / create-tasks / go / brief-restart)
+//! — every trigger moves the SAME ticket's stage in place — with the
+//! dual-channel rule (R6): the Web UI path (no token ⇒ HumanUi) and the agent
+//! API path (scoped token ⇒ its channel) produce identical state and event
+//! shape, differing ONLY in the recorded actor.
 //!
 //! Token fixtures are fake placeholders — never real credentials (N2).
 
 use laravel::Application;
 use laravel::testing::prelude::*;
 
+use app::application::artifacts::ArtifactService;
 use app::application::event_log::EventLogService;
 use app::domain::{Stage, Ticket as TicketTrait, TicketStatus};
 use app::infra::sqlite::agent_tokens::AgentTokenRepository;
@@ -19,7 +21,7 @@ use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 /// Fake, non-secret placeholder token value (reviewer N2).
 const AGENT_TOKEN: &str = "fake-test-token-pipeline-agent-0000000000000000000";
 
-/// A Done ticket, born terminal (ticket-lifecycle R5).
+/// A Done ticket, terminal on arrival (ticket-lifecycle).
 async fn done_ticket() -> String {
     let ticket = TicketRepository
         .create(NewTicket {
@@ -38,7 +40,7 @@ async fn done_ticket() -> String {
 }
 
 /// Replaces every `KB-{n}` reference in an event detail with `<REF>` — the
-/// parity comparison: two chains mint different references, so the event
+/// parity comparison: the two paths mint different references, so the event
 /// SHAPE is compared with references normalized (api-parity R2).
 fn normalize_refs(detail: &str) -> String {
     let mut detail = detail.to_string();
@@ -51,7 +53,7 @@ fn normalize_refs(detail: &str) -> String {
 /// Creates a Brief ticket through the API and returns its reference.
 async fn create_brief(app: &Application, title: &str) -> String {
     app.post("/api/tickets")
-        .json(json!({ "title": title, "description": "brief for the chain test" }))
+        .json(json!({ "title": title, "description": "brief for the pipeline test" }))
         .await
         .assert_created();
     "KB-1".to_string()
@@ -90,74 +92,87 @@ async fn create_spec_is_gated_without_the_human_green_light(app: Application) {
     assert_eq!(events[1].kind, "stage_action_refused");
     assert_eq!(events[1].actor, "human-UI");
 
-    // With the gate: the Spec generates and the Brief closes.
+    // With the gate: the SAME ticket advances to the Spec stage in place
+    // (single-ticket lifecycle — no successor ticket, nothing closed).
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec")
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": "KB-2", "stage": "spec", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": "KB-1", "stage": "spec", "status": "pending" } }));
 
-    let brief = TicketRepository.find_by_reference("KB-1").await.unwrap().unwrap();
-    assert_eq!(brief.status, TicketStatus::Closed);
+    let ticket = TicketRepository.find_by_reference("KB-1").await.unwrap().unwrap();
+    assert_eq!(ticket.stage, Stage::Spec);
+    assert_eq!(ticket.status, TicketStatus::Pending);
 }
 
 #[laravel::test]
-async fn the_chain_flows_from_brief_through_tasks_execution(app: Application) {
-    create_brief(&app, "chain work").await;
+async fn the_ticket_advances_from_brief_through_tasks_execution(app: Application) {
+    create_brief(&app, "pipeline work").await;
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
-    app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
-    app.post("/api/tickets/KB-2/create-tasks")
+    app.post("/api/tickets/KB-1/create-spec")
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": "KB-3", "stage": "tasks", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": "KB-1", "stage": "spec", "status": "pending" } }));
+    app.post("/api/tickets/KB-1/create-tasks")
+        .await
+        .assert_ok()
+        .assert_json(json!({ "ticket": { "reference": "KB-1", "stage": "tasks", "status": "pending" } }));
 
     // `go` starts the Tasks stage's execution (board-ui R3).
-    app.post("/api/tickets/KB-3/go")
+    app.post("/api/tickets/KB-1/go")
         .await
         .assert_ok()
         .assert_json(json!({ "ticket": { "stage": "tasks", "status": "in-progress" } }));
 
-    // The Tasks ticket carries an execution event.
-    let events = EventLogService::new().events_for("KB-3").await.unwrap();
+    // The ticket carries the execution event.
+    let events = EventLogService::new().events_for("KB-1").await.unwrap();
     assert!(events.iter().any(|event| event.kind == "stage_triggered"));
 }
 
 #[laravel::test]
-async fn brief_restart_creates_a_new_brief_seeded_with_learnings(app: Application) {
+async fn brief_restart_resets_the_ticket_to_brief_seeded_with_learnings(app: Application) {
     create_brief(&app, "restart source").await;
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
 
-    // The Brief action (ticket-lifecycle R7): a NEW Brief ticket seeded with
-    // the learnings + the chain inventory; every existing ticket is preserved.
+    // The Brief action (ticket-lifecycle): the SAME ticket RESETS to the
+    // Brief stage, a fresh Brief artifact version carries the learnings, and
+    // the full history (events + versioned artifacts) is preserved — no new
+    // ticket is created.
     app.post("/api/tickets/KB-1/brief-restart")
         .json(json!({ "learnings": "the auth flow needs refresh tokens" }))
         .await
         .assert_created()
-        .assert_json(json!({ "ticket": { "reference": "KB-3", "stage": "brief", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": "KB-1", "stage": "brief", "status": "pending" } }));
 
-    let restart = TicketRepository.find_by_reference("KB-3").await.unwrap().unwrap();
-    assert_eq!(restart.title, "Restart from KB-1");
-    assert!(restart.description.contains("the auth flow needs refresh tokens"));
-    assert!(restart.description.contains("KB-1"));
+    let restart = TicketRepository.find_by_reference("KB-1").await.unwrap().unwrap();
+    assert_eq!(restart.stage, Stage::Brief);
+    assert_eq!(restart.status, TicketStatus::Pending);
+    assert_eq!(restart.title, "restart source");
 
-    // The source ticket carries the restart trigger event.
+    // The learnings land as a fresh Brief artifact version (the original
+    // versions stay readable — append-only).
+    let versions = ArtifactService::new().versions("KB-1", Stage::Brief).await.unwrap();
+    assert_eq!(versions.len(), 1);
+    assert!(versions[0].content().contains("the auth flow needs refresh tokens"));
+
+    // The history is preserved on the one ticket: creation, the gate, the
+    // spec advancement, and the restart trigger all remain.
     let events = EventLogService::new().events_for("KB-1").await.unwrap();
+    assert!(events.iter().any(|event| event.kind == "ticket_created"));
+    assert!(events.iter().any(|event| event.kind == "human_green_light"));
+    assert!(events.iter().any(|event| event.kind == "stage_triggered"));
     assert!(
         events
             .iter()
-            .any(|event| event.detail == "brief restart triggered from KB-1")
+            .any(|event| event.detail.contains("brief restart triggered"))
     );
-    // The new Brief is logged as created, seeded from the source.
-    let new_events = EventLogService::new().events_for("KB-3").await.unwrap();
-    assert_eq!(new_events.len(), 1);
-    assert_eq!(new_events[0].kind, "ticket_created");
 }
 
 #[laravel::test]
 async fn done_tickets_refuse_every_trigger(app: Application) {
     let done = done_ticket().await;
-    // Done is terminal (ticket-lifecycle R5): no trigger is accepted.
+    // Done is terminal (ticket-lifecycle): no trigger is accepted.
     app.post(format!("/api/tickets/{done}/green-light"))
         .await
         .assert_status(409);
@@ -172,7 +187,7 @@ async fn done_tickets_refuse_every_trigger(app: Application) {
 }
 
 #[laravel::test]
-async fn the_ui_and_agent_paths_produce_identical_chain_events(app: Application) {
+async fn the_ui_and_agent_paths_produce_identical_pipeline_events(app: Application) {
     AgentTokenRepository
         .create(
             "kb-agent",
@@ -186,45 +201,43 @@ async fn the_ui_and_agent_paths_produce_identical_chain_events(app: Application)
         .await
         .unwrap();
 
-    // Chain A — the UI path (no token ⇒ HumanUi).
+    // Ticket A — the UI path (no token ⇒ HumanUi).
     app.post("/api/tickets")
         .json(json!({ "title": "parity A", "description": "via the UI path", "tags": ["parity"] }))
         .await
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
-    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
 
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent), identical
+    // Ticket B — the agent API path (scoped token ⇒ KanByte agent), identical
     // input on equivalent state.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)
         .json(json!({ "title": "parity A", "description": "via the UI path", "tags": ["parity"] }))
         .await
         .assert_created();
-    app.post("/api/tickets/KB-4/green-light")
+    app.post("/api/tickets/KB-2/green-light")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
-    app.post("/api/tickets/KB-4/create-spec")
+    app.post("/api/tickets/KB-2/create-spec")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
-    app.post("/api/tickets/KB-5/create-tasks")
+    app.post("/api/tickets/KB-2/create-tasks")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
 
     // Identical resulting state (modulo the minted references)...
-    for (ui_ref, agent_ref) in [("KB-1", "KB-4"), ("KB-2", "KB-5"), ("KB-3", "KB-6")] {
-        let ui = TicketRepository.find_by_reference(ui_ref).await.unwrap().unwrap();
-        let agent = TicketRepository.find_by_reference(agent_ref).await.unwrap().unwrap();
-        assert_eq!(ui.stage, agent.stage);
-        assert_eq!(ui.status, agent.status);
-        // Titles reference chain predecessors ("Spec ticket — KB-1"), so
-        // normalize every reference, not just the ticket's own.
-        assert_eq!(normalize_refs(&ui.title), normalize_refs(&agent.title));
-    }
+    let ui = TicketRepository.find_by_reference("KB-1").await.unwrap().unwrap();
+    let agent = TicketRepository.find_by_reference("KB-2").await.unwrap().unwrap();
+    assert_eq!(ui.stage, agent.stage);
+    assert_eq!(ui.status, agent.status);
+    // The stage triggers never churn the title (the reference is fixed), so
+    // every reference in a detail normalizes to the same shape.
+    assert_eq!(normalize_refs(&ui.title), normalize_refs(&agent.title));
 
     // ...and identical event shape with only the actor differing
     // (api-parity R2/R4: the ONLY difference is the recorded channel).

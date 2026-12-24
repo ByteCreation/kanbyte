@@ -59,15 +59,22 @@ async fn the_board_page_renders_the_six_stage_columns(app: Application) {
 
 #[laravel::test]
 async fn the_board_page_groups_tickets_and_carries_the_card_data(app: Application) {
-    // A chain spanning three stages (the API path — the page reads the same
-    // services the parity endpoints use).
+    // ONE ticket advancing in place through the pipeline (the API path — the
+    // page reads the same services the parity endpoints use): Brief →
+    // green-light → Spec → Tasks, all on KB-1.
     app.post("/api/tickets")
         .json(json!({ "title": "board work", "description": "d", "tags": ["alpha", "beta"] }))
         .await
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
-    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
+
+    // A second ticket stays in the Brief column — the page groups BOTH.
+    app.post("/api/tickets")
+        .json(json!({ "title": "second work", "description": "d2" }))
+        .await
+        .assert_created();
 
     // The card anatomy reads title/description/tags/reference/db_id off the
     // board resource (board-ui R2; the Done-card database id, R7).
@@ -76,15 +83,13 @@ async fn the_board_page_groups_tickets_and_carries_the_card_data(app: Applicatio
         .assert_ok()
         .assert_inertia()
         .component("Board")
-        .equals("board.0.tickets.0.reference", "KB-1")
-        .equals("board.0.tickets.0.title", "board work")
-        .equals("board.0.tickets.0.status", "closed")
-        .has("board.0.tickets.0.db_id")
-        .has("board.0.tickets.0.description")
-        .equals("board.0.tickets.0.tags", json!(["alpha", "beta"]))
-        .equals("board.1.tickets.0.reference", "KB-2")
-        .equals("board.2.tickets.0.reference", "KB-3")
+        .equals("board.0.tickets.0.reference", "KB-2")
+        .equals("board.2.tickets.0.reference", "KB-1")
+        .equals("board.2.tickets.0.title", "board work")
         .equals("board.2.tickets.0.status", "pending")
+        .has("board.2.tickets.0.db_id")
+        .has("board.2.tickets.0.description")
+        .equals("board.2.tickets.0.tags", json!(["alpha", "beta"]))
         .equals("tags", json!(["alpha", "beta"]));
 }
 

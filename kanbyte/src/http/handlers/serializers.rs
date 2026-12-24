@@ -68,7 +68,6 @@ pub fn ticket_status_str(status: TicketStatus) -> &'static str {
         TicketStatus::Pending => "pending",
         TicketStatus::GreenLit => "green-lit",
         TicketStatus::InProgress => "in-progress",
-        TicketStatus::Closed => "closed",
         TicketStatus::Done => "done",
         TicketStatus::Inactive => "inactive",
     }

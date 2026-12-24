@@ -43,7 +43,6 @@ pub fn status_to_db(status: domain::TicketStatus) -> models::TicketStatus {
         domain::TicketStatus::Pending => models::TicketStatus::Pending,
         domain::TicketStatus::GreenLit => models::TicketStatus::GreenLit,
         domain::TicketStatus::InProgress => models::TicketStatus::InProgress,
-        domain::TicketStatus::Closed => models::TicketStatus::Closed,
         domain::TicketStatus::Done => models::TicketStatus::Done,
         domain::TicketStatus::Inactive => models::TicketStatus::Inactive,
     }
@@ -54,25 +53,8 @@ pub fn status_from_db(status: models::TicketStatus) -> domain::TicketStatus {
         models::TicketStatus::Pending => domain::TicketStatus::Pending,
         models::TicketStatus::GreenLit => domain::TicketStatus::GreenLit,
         models::TicketStatus::InProgress => domain::TicketStatus::InProgress,
-        models::TicketStatus::Closed => domain::TicketStatus::Closed,
         models::TicketStatus::Done => domain::TicketStatus::Done,
         models::TicketStatus::Inactive => domain::TicketStatus::Inactive,
-    }
-}
-
-pub fn edge_kind_to_db(kind: domain::EdgeKind) -> models::EdgeKind {
-    match kind {
-        domain::EdgeKind::Origin => models::EdgeKind::Origin,
-        domain::EdgeKind::Generated => models::EdgeKind::Generated,
-        domain::EdgeKind::ClosedBy => models::EdgeKind::ClosedBy,
-    }
-}
-
-pub fn edge_kind_from_db(kind: models::EdgeKind) -> domain::EdgeKind {
-    match kind {
-        models::EdgeKind::Origin => domain::EdgeKind::Origin,
-        models::EdgeKind::Generated => domain::EdgeKind::Generated,
-        models::EdgeKind::ClosedBy => domain::EdgeKind::ClosedBy,
     }
 }
 
@@ -193,10 +175,8 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
         domain::EventKind::SubAgentArchived => ("sub_agent_archived".to_string(), None),
         domain::EventKind::SubAgentRenamed => ("sub_agent_renamed".to_string(), None),
         domain::EventKind::ReviewerSignoffIteration => ("reviewer_signoff_iteration".to_string(), None),
-        domain::EventKind::TicketClosed => ("ticket_closed".to_string(), None),
         domain::EventKind::TicketSoftDeleted => (TICKET_SOFT_DELETED.to_string(), None),
         domain::EventKind::TicketRestored => (TICKET_RESTORED.to_string(), None),
-        domain::EventKind::ReworkTicketCreated => ("rework_ticket_created".to_string(), None),
         domain::EventKind::StallDetected => ("stall_detected".to_string(), None),
         domain::EventKind::StallRecoveryAttempted => ("stall_recovery_attempted".to_string(), None),
         domain::EventKind::ThinkingFallbackRecorded => ("thinking_fallback_recorded".to_string(), None),
@@ -232,10 +212,8 @@ pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain:
         "sub_agent_archived" => domain::EventKind::SubAgentArchived,
         "sub_agent_renamed" => domain::EventKind::SubAgentRenamed,
         "reviewer_signoff_iteration" => domain::EventKind::ReviewerSignoffIteration,
-        "ticket_closed" => domain::EventKind::TicketClosed,
         TICKET_SOFT_DELETED => domain::EventKind::TicketSoftDeleted,
         TICKET_RESTORED => domain::EventKind::TicketRestored,
-        "rework_ticket_created" => domain::EventKind::ReworkTicketCreated,
         "stall_detected" => domain::EventKind::StallDetected,
         "stall_recovery_attempted" => domain::EventKind::StallRecoveryAttempted,
         "thinking_fallback_recorded" => domain::EventKind::ThinkingFallbackRecorded,
@@ -300,10 +278,8 @@ mod tests {
             domain::EventKind::SubAgentArchived,
             domain::EventKind::SubAgentRenamed,
             domain::EventKind::ReviewerSignoffIteration,
-            domain::EventKind::TicketClosed,
             domain::EventKind::TicketSoftDeleted,
             domain::EventKind::TicketRestored,
-            domain::EventKind::ReworkTicketCreated,
             domain::EventKind::StallDetected,
             domain::EventKind::StallRecoveryAttempted,
             domain::EventKind::ThinkingFallbackRecorded,

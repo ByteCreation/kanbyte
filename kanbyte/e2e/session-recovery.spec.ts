@@ -42,7 +42,7 @@ function shimUrl(): string {
     return `http://127.0.0.1:${process.env['E2E_SHIM_PORT'] ?? 8897}`;
 }
 
-/** Creates the fixture Brief through the parity endpoint (no chain drives —
+/** Creates the fixture Brief through the parity endpoint (no stage drives —
  *  the fixtures never touch the live-spawn paths). */
 async function seedTicket(request: APIRequestContext, title: string): Promise<string> {
     const created = await apiPost<{ ticket: TicketResource }>(request, '/api/tickets', {
@@ -87,7 +87,7 @@ test("the launch menu lists the ticket's runs and reconnect restores a tab-close
     const row = menu.getByTestId(`session-menu-run-${runId}`);
     await expect(row).toContainText('Owning run');
     await expect(row).toContainText('active');
-    await expect(row).toContainText(`${reference} Brief KANBYTE`);
+    await expect(row).toContainText(`${reference} KANBYTE`);
     await expect(row).toContainText('Tab: none');
     await expect(menu.getByTestId(`reconnect-run-${runId}`)).toBeEnabled();
     const endpoint = menu.getByTestId('session-menu-endpoint');
@@ -216,7 +216,7 @@ test('start-new-session with a model choice re-pairs a fresh run and History sho
     await expect(rows).toHaveCount(2);
     const newRow = menuAfter.getByTestId(`session-menu-run-${body.run.db_id}`);
     await expect(newRow).toContainText('Tab: open');
-    await expect(newRow).toContainText(`${reference} Brief KANBYTE`);
+    await expect(newRow).toContainText(`${reference} KANBYTE`);
 
     // History carries the session_recovered event with the CHOSEN model.
     await card.getByRole('button', { name: 'History', exact: true }).click();

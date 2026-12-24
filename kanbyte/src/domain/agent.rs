@@ -23,7 +23,7 @@ pub enum SubAgentRole {
 
 impl SubAgentRole {
     /// The role's display name — the session identifier of the session-naming
-    /// format (`{ref} {ticket type} {role display name}`; add-session-naming).
+    /// format (`{ref} {stage} {role display name}`; single-ticket lifecycle).
     pub fn display_name(self) -> &'static str {
         match self {
             SubAgentRole::BriefReviewer => "BRIEF-REVIEWER",
@@ -96,10 +96,11 @@ pub trait Roster {
     /// Per-stage sub-agent roster table (agent-integration R3; GLOSSARY "Roster").
     fn roles_for(key: RosterKey) -> &'static [SubAgentRole];
 
-    /// Sub-agent session naming: `{ref} {ticket type} {role display name}`
-    /// (agent-integration R2/R3; add-session-naming — the ticket type is the
-    /// ticket's stage in title case, the session identifier the role's display
-    /// name; the old agent-chosen name element dropped out).
+    /// Sub-agent session naming: `{ref} {stage} {role display name}`
+    /// (single-ticket lifecycle — the stage in title case is the board-column
+    /// vocabulary, the session identifier the role's display name; the old
+    /// agent-chosen name element dropped out). Because the ticket never changes
+    /// reference, every session across the lifecycle carries the same `<REF>`.
     fn session_name(reference: &str, stage: Stage, role: SubAgentRole) -> String {
         format!("{reference} {} {}", stage.ticket_type(), role.display_name())
     }
@@ -148,14 +149,12 @@ impl Roster for StandardRoster {
     }
 }
 
-/// The owning KanByte agent's session name: `{ref} Brief KANBYTE`
-/// (agent-integration R1; add-session-naming D3) — the chain root is always a
-/// Brief ticket, so the ticket type is fixed at `Brief` and the session
-/// identifier is `KANBYTE` (the flow diagram's vocabulary for the owning agent).
-/// The name is FIXED at acceptance: it does NOT churn across stage transitions
-/// (the lifetime agent keeps one identity — align-agent-lifecycle D1).
+/// The owning KanByte agent's session name: `{ref} KANBYTE` (single-ticket
+/// lifecycle) — the ticket's single reference plus the KANBYTE role, fixed
+/// across every stage of the ticket's life (no separate short-title element,
+/// no per-stage churn — the lifetime agent keeps one identity).
 pub fn owning_session_name(reference: &str) -> String {
-    format!("{reference} {} KANBYTE", Stage::Brief.ticket_type())
+    format!("{reference} KANBYTE")
 }
 
 /// One execution attempt of a stage ticket (GLOSSARY "AgentRun").
@@ -485,10 +484,10 @@ mod tests {
     }
 
     #[test]
-    fn owning_session_is_reference_brief_kanbyte() {
-        // The root type is fixed at Brief (chains always root at Brief) and
-        // the identifier KANBYTE — fixed at acceptance, no per-stage churn.
-        assert_eq!(owning_session_name("KB-7"), "KB-7 Brief KANBYTE");
+    fn owning_session_is_reference_kanbyte() {
+        // The ticket's single reference plus the KANBYTE role — fixed at
+        // acceptance, no per-stage churn, no chain-root "Brief" element.
+        assert_eq!(owning_session_name("KB-7"), "KB-7 KANBYTE");
     }
 
     #[test]
@@ -588,7 +587,7 @@ mod tests {
         );
 
         assert_eq!(owner.role(), None);
-        assert_eq!(owner.session_name(), "KB-7 Brief KANBYTE");
+        assert_eq!(owner.session_name(), "KB-7 KANBYTE");
         assert_eq!(executor.role(), Some(SubAgentRole::TaskExecutor));
         assert_eq!(executor.session_name(), "KB-7 Tasks TASK-EXECUTOR");
         assert_eq!(owner.ticket_reference(), executor.ticket_reference());
@@ -685,7 +684,7 @@ mod tests {
         assert_eq!(
             herdr.opened,
             [
-                ("KB-7 Brief KANBYTE".to_string(), "ses_7_owner".to_string()),
+                ("KB-7 KANBYTE".to_string(), "ses_7_owner".to_string()),
                 ("KB-7 Tasks TASK-EXECUTOR".to_string(), "ses_7_ada".to_string()),
                 ("KB-7 Tasks TASK-EXECUTOR-REVIEWER".to_string(), "ses_7_bo".to_string()),
             ],
@@ -702,7 +701,7 @@ mod tests {
         }
         assert_eq!(roster_runs.last().unwrap().signoff_iterations(), 2);
 
-        // Stage advance: archive the previous stage's sub-agents and close
+        // Stage advance: archive the OUTGOING roster's sub-agents and close
         // their tabs; the owning agent's tab survives (agent-integration R4).
         for run in &roster_runs {
             herdr.archive_session(run.session_name());

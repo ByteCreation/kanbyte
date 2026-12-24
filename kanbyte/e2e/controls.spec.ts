@@ -44,7 +44,7 @@ test('green light appears on a pending Brief, disappears once green-lit, Create 
     expect(kinds).toContain('human_green_light');
 });
 
-test('create spec closes the Brief and mints the Spec ticket (row 15)', async ({ page, request }) => {
+test('create spec advances the ticket to the Spec stage IN PLACE (row 15)', async ({ page }) => {
     const title = uniqueTitle('create spec');
     const reference = await createBriefViaDialog(page, title, 'the create-spec fixture');
 
@@ -58,54 +58,56 @@ test('create spec closes the Brief and mints the Spec ticket (row 15)', async ({
         card.getByRole('button', { name: 'Create Spec', exact: true }),
         /\/create-spec$/,
     );
-    const specReference = body.ticket.reference;
+    // The SAME ticket advances — the reference never changes.
+    expect(body.ticket.reference).toBe(reference);
     expect(body.ticket.stage).toBe('spec');
     expect(body.ticket.status).toBe('pending');
 
-    // The Brief closed and the Spec card rendered in the Spec column.
-    const brief = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${reference}`);
-    expect(brief.ticket.status).toBe('closed');
-    await expect(page.locator('section[aria-label="Spec column"]').getByTestId(`card-${specReference}`)).toBeVisible();
+    // The card moved columns (the board groups by stage — the one ticket's
+    // trail collapses into one moving card).
+    await expect(page.locator('section[aria-label="Spec column"]').getByTestId(`card-${reference}`)).toBeVisible();
 });
 
 test('create tasks and go drive the tasks stage from the board (rows 16, 17)', async ({ page, request }) => {
-    const title = uniqueTitle('chain controls');
-    const briefReference = await createBriefViaDialog(page, title, 'the chain-controls fixture');
+    const title = uniqueTitle('stage controls');
+    const reference = await createBriefViaDialog(page, title, 'the stage-controls fixture');
 
-    // Brief → green-lit → Spec.
-    const briefCard = page.getByTestId(`card-${briefReference}`);
+    // Brief → green-lit → Spec — all on the ONE ticket.
+    const briefCard = page.getByTestId(`card-${reference}`);
     await briefCard.getByRole('button', { name: 'Green Light', exact: true }).click();
     const specBody = await clickControl<{ ticket: TicketResource }>(
         page,
         briefCard.getByRole('button', { name: 'Create Spec', exact: true }),
         /\/create-spec$/,
     );
+    expect(specBody.ticket.reference).toBe(reference);
 
-    // The Spec card offers Create Tasks.
-    const specCard = page.getByTestId(`card-${specBody.ticket.reference}`);
+    // The same card (now in the Spec column) offers Create Tasks.
+    const specCard = page.getByTestId(`card-${reference}`);
     await expect(specCard.getByRole('button', { name: 'Create Tasks', exact: true })).toBeVisible();
     const tasksBody = await clickControl<{ ticket: TicketResource }>(
         page,
         specCard.getByRole('button', { name: 'Create Tasks', exact: true }),
         /\/create-tasks$/,
     );
+    expect(tasksBody.ticket.reference).toBe(reference);
     expect(tasksBody.ticket.stage).toBe('tasks');
     expect(tasksBody.ticket.status).toBe('pending');
 
     // The pending Tasks card offers Go; clicking starts execution (in-progress).
-    const tasksCard = page.getByTestId(`card-${tasksBody.ticket.reference}`);
+    const tasksCard = page.getByTestId(`card-${reference}`);
     await expect(tasksCard.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
     await clickControl(page, tasksCard.getByRole('button', { name: 'Go', exact: true }), /\/go$/);
-    const tasks = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${tasksBody.ticket.reference}`);
+    const tasks = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${reference}`);
     expect(tasks.ticket.status).toBe('in-progress');
 });
 
 test('the Update control prompts the executing agent and logs the message (row 18)', async ({ page, request }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('update'));
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('update'));
     const message = 'wrap the migration in a transaction';
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     await expect(card).toBeVisible();
 
     await card.getByRole('button', { name: 'Update', exact: true }).click();
@@ -113,42 +115,42 @@ test('the Update control prompts the executing agent and logs the message (row 1
     await clickControl(page, card.getByRole('button', { name: 'Send update', exact: true }), /\/update-prompt$/);
 
     // The channel is event-only: the update-specific detail on the ticket.
-    const body = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${tasksReference}/history`);
+    const body = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${reference}/history`);
     const injected = body.history.events.find((event) => event.kind === 'message_injected');
     expect(injected, 'the update prompt logged no message_injected event').toBeDefined();
     expect(injected?.detail).toBe(`update prompt to the executing agent: ${message}`);
     expect(injected?.actor).toBe('human-UI');
 });
 
-test('the Brief action restarts the chain from learnings (row 19)', async ({ page, request }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('brief action'));
-    const learnings = 'the executor must seed the stage prompts first';
+test('the Brief action resets the ticket to Brief from learnings (row 19)', async ({ page, request }) => {
+    const title = uniqueTitle('brief action');
+    const { reference } = await driveToStartedTasks(request, title);
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     await expect(card).toBeVisible();
 
     await card.getByRole('button', { name: 'Brief', exact: true }).click();
-    await card.getByPlaceholder('Everything learned so far — it seeds the new Brief ticket.').fill(learnings);
+    await card
+        .getByPlaceholder('Everything learned so far — it seeds a fresh Brief version on this ticket.')
+        .fill('the executor must seed the stage prompts first');
     const body = await clickControl<{ ticket: TicketResource }>(
         page,
         card.getByRole('button', { name: 'Restart from learnings', exact: true }),
         /\/brief-restart$/,
     );
-    const restartReference = body.ticket.reference;
+    // The SAME ticket resets — reference, title preserved; no new ticket.
+    expect(body.ticket.reference).toBe(reference);
     expect(body.ticket.stage).toBe('brief');
-    expect(body.ticket.title).toBe(`Restart from ${tasksReference}`);
+    expect(body.ticket.status).toBe('pending');
+    expect(body.ticket.title).toBe(title);
 
-    // ALL existing tickets preserved; the new Brief renders on the board.
-    const tasks = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${tasksReference}`);
-    expect(tasks.ticket.status).toBe('in-progress');
-    await expect(
-        page.locator('section[aria-label="Brief column"]').getByTestId(`card-${restartReference}`),
-    ).toBeVisible();
-
-    // The trigger + creation events ride the source ticket's timeline.
-    const kinds = await historyKinds(request, tasksReference);
+    // The reset card renders in the Brief column, and the FULL history is
+    // preserved on the one reference (the reset appends, never erases).
+    await expect(page.locator('section[aria-label="Brief column"]').getByTestId(`card-${reference}`)).toBeVisible();
+    const kinds = await historyKinds(request, reference);
     expect(kinds).toContain('stage_triggered');
+    expect(kinds).toContain('ticket_created');
 });
 
 test('the Review button on the footer row prompts the owning KanByte agent (row 21)', async ({ page, request }) => {

@@ -21,7 +21,7 @@ Every todo/test item SHALL carry a globally unique reference id that is never re
 
 #### Scenario: Todo identity survives rework
 
-- **WHEN** a todo appears on both an original and a rework ticket
+- **WHEN** a todo appears on the ticket both before and after a rework cycle
 - **THEN** its unique id is traceable through history without collision or loss
 
 ### Requirement: Todo status lifecycle

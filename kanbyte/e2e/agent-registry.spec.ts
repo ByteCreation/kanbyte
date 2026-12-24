@@ -6,7 +6,7 @@
 // add/edit/disable legs + the `agent.default_assigned` choice.
 // Against the app AS SERVED, no mocked backend; registry fixtures go through
 // the REAL parity endpoints (`POST /api/agents` — HumanUi channel), tickets
-// through `POST /api/tickets` (no chain drives, no Go — the fixtures never
+// through `POST /api/tickets` (no stage drives, no Go — the fixtures never
 // touch the live-spawn paths, and the suite runs with KANBYTE_LIVE_SPAWN=false
 // as a hard guardrail).
 import { expect, test, type APIRequestContext } from '@playwright/test';

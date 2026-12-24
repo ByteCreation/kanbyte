@@ -1,11 +1,12 @@
 //! Artifact versioning service (task 4.3; D3): append-only versions on top of
 //! the Phase C [`ArtifactRepository`] (artifacts-and-todos R1).
 //!
-//! Each stage ticket owns one artifact (the repository's unique index on
-//! `ticket_reference` enforces that); versions are immutable once written —
-//! regeneration appends a new version and never overwrites, and every append
-//! is logged through the event hub as exactly one `ArtifactVersionAppended`
-//! event.
+//! A ticket owns one artifact PER STAGE (the repository's unique index on
+//! `(ticket_reference, stage)` enforces that); the artifacts accumulate on the
+//! one ticket as it advances through its stages. Versions are immutable once
+//! written — regeneration appends a new version and never overwrites, and
+//! every append is logged through the event hub as exactly one
+//! `ArtifactVersionAppended` event.
 
 use crate::application::event_log::EventLogService;
 use crate::domain::{Actor, Artifact as ArtifactTrait, ArtifactVersion, EventKind, Stage};
@@ -22,11 +23,11 @@ impl ArtifactService {
         Self::default()
     }
 
-    /// Append one immutable version to the ticket's artifact, creating the
-    /// artifact on the first append (`stage` is only used at creation; the
-    /// unique index keeps one artifact per ticket, so repeat calls never
-    /// duplicate the artifact row). Returns the reloaded view with the new
-    /// version last; prior versions stay readable.
+    /// Append one immutable version to the ticket's `stage` artifact, creating
+    /// the artifact on the first append for that stage (`stage` keys the
+    /// artifact; the unique index keeps one artifact per ticket per stage, so
+    /// repeat calls never duplicate the artifact row). Returns the reloaded
+    /// view with the new version last; prior versions stay readable.
     pub async fn append_version(
         &self,
         ticket_reference: &str,
@@ -50,25 +51,25 @@ impl ArtifactService {
         Ok(view)
     }
 
-    /// All versions of the ticket's artifact, oldest first; empty when the
-    /// ticket has no artifact yet.
-    pub async fn versions(&self, ticket_reference: &str) -> laravel::Result<Vec<ArtifactVersion>> {
+    /// All versions of the ticket's `stage` artifact, oldest first; empty when
+    /// that stage's artifact does not exist yet.
+    pub async fn versions(&self, ticket_reference: &str, stage: Stage) -> laravel::Result<Vec<ArtifactVersion>> {
         Ok(self
             .artifacts
-            .find_by_ticket(ticket_reference)
+            .find_by_ticket_and_stage(ticket_reference, stage)
             .await?
             .map(|artifact| artifact.versions)
             .unwrap_or_default())
     }
 
-    /// The ticket's artifact, find-or-create (add-todo-creation D2): the
-    /// public form of the helper `append_version` always used — todo
-    /// creation ensures the ticket's artifact exists before attaching the
-    /// todo (`todos.artifact_id` is NOT NULL). Same semantics as before:
-    /// the unique index keeps one artifact per ticket, so repeat calls never
-    /// duplicate the artifact row.
+    /// The ticket's `stage` artifact, find-or-create (add-todo-creation D2):
+    /// the public form of the helper `append_version` always used — todo
+    /// creation ensures the ticket's current-stage artifact exists before
+    /// attaching the todo (`todos.artifact_id` is NOT NULL). Same semantics as
+    /// before, keyed per stage: the unique index keeps one artifact per ticket
+    /// per stage, so repeat calls never duplicate the artifact row.
     pub async fn ensure_for(&self, ticket_reference: &str, stage: Stage) -> laravel::Result<ArtifactView> {
-        match self.artifacts.find_by_ticket(ticket_reference).await? {
+        match self.artifacts.find_by_ticket_and_stage(ticket_reference, stage).await? {
             Some(artifact) => Ok(artifact),
             None => self.artifacts.create(ticket_reference, stage).await,
         }

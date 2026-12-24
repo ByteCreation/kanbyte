@@ -91,12 +91,12 @@ test('card anatomy: title, tags, reference, summary, avatar (rows 3, 4, 7, 10)',
 });
 
 test('card anatomy: dependency edges render on the card (row 5)', async ({ page, request }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('deps'));
-    const { todoIds } = seedTodos(tasksReference, { count: 2, statuses: ['future', 'future'] });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('deps'));
+    const { todoIds } = seedTodos(reference, { count: 2, statuses: ['future', 'future'] });
     seedDependency(todoIds[1], 'todo', todoIds[0]);
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     await expect(card).toBeVisible();
     await expect(card).toContainText(`deps: ${todoIds[1]} → ${todoIds[0]}`);
 });
@@ -105,15 +105,15 @@ test('artifact rows render with assigned-agent icons; record-only rows greyed (r
     page,
     request,
 }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('artifact rows'));
-    const { todoIds } = seedTodos(tasksReference, {
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('artifact rows'));
+    const { todoIds } = seedTodos(reference, {
         count: 3,
         statuses: ['in-progress', 'record-only', 'future'],
         agent: 'Executor One',
     });
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     await expect(card).toBeVisible();
 
     // One row per todo, keyed by its never-reused id.

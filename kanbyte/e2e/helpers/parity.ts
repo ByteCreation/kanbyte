@@ -9,17 +9,17 @@
 // The rules (mirrored one-for-one from tests/contract/parity.rs):
 //
 // 1. References normalized: every `KB-{n}` → `<REF>`, every `todo-{n}` →
-//    `<TODO>`, replacement DESCENDING (no stray digits). Two equivalent chains
+//    `<TODO>`, replacement DESCENDING (no stray digits). Two equivalent sides
 //    mint different references, so state and events are compared normalized.
 // 2. Event frames: `(kind, stage, normalized detail)` — the actor is EXCLUDED
 //    from the frame and checked separately.
 // 3. State snapshots: ticket (stage, status, normalized title/description,
-//    tags) + todo (status, assigned agent, lineage) compared in chain order.
+//    tags) + todo (status, assigned agent, lineage) compared.
 // 4. The assertion: identical frame sequences AND side A recorded exactly
 //    `human-UI` on every event while side B recorded exactly its agent channel.
 //
 // One documented widening: the Rust module guards its replacement loop at
-// MAX_ORDINAL = 40 (its per-test chains stay far below that). The e2e suite
+// MAX_ORDINAL = 40 (its per-test walks stay far below that). The e2e suite
 // accumulates references and todo ids across the WHOLE run (one worker, one
 // shared throwaway database), so the guard is widened to 9999 — the
 // descending-replacement algorithm and its semantics are unchanged.
@@ -52,26 +52,11 @@ export function toFrames(events: EventRow[]): EventFrame[] {
     return events.map((event) => ({ kind: event.kind, stage: event.stage, detail: normalizeRefs(event.detail) }));
 }
 
-/** The chain's events: every event belonging to one of the chain's ticket
- *  references, in global append order. The cargo harness filters the whole
- *  log; this leg merges the chain's per-ticket histories and sorts by seq —
- *  each event row belongs to exactly one ticket, so the two are equal. */
-export async function chainEvents(
-    request: APIRequestContext,
-    references: string[],
-    token?: string,
-): Promise<EventRow[]> {
-    const all: EventRow[] = [];
-    for (const reference of references) {
-        const body = await apiGet<{ history: { events: EventRow[] } }>(
-            request,
-            `/api/tickets/${reference}/history`,
-            token,
-        );
-        all.push(...body.history.events);
-    }
-    all.sort((a, b) => a.seq - b.seq);
-    return all;
+/** The ticket's events: its full history in global append order (the single
+ *  ticket's one reference carries every event of the walk). */
+export async function eventsFor(request: APIRequestContext, reference: string, token?: string): Promise<EventRow[]> {
+    const body = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${reference}/history`, token);
+    return body.history.events;
 }
 
 /** Rule 3 — one ticket's normalized state snapshot (references normalized;
@@ -84,25 +69,21 @@ export interface TicketSnapshot {
     tags: string[];
 }
 
-/** The ticket snapshots of the given references, in chain order. */
-export async function ticketSnapshots(
+/** The ticket's normalized state snapshot. */
+export async function ticketSnapshot(
     request: APIRequestContext,
-    references: string[],
+    reference: string,
     token?: string,
-): Promise<TicketSnapshot[]> {
-    const snapshots: TicketSnapshot[] = [];
-    for (const reference of references) {
-        const body = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${reference}`, token);
-        const ticket = body.ticket;
-        snapshots.push({
-            stage: ticket.stage,
-            status: ticket.status,
-            title: normalizeRefs(ticket.title),
-            description: normalizeRefs(ticket.description),
-            tags: ticket.tags,
-        });
-    }
-    return snapshots;
+): Promise<TicketSnapshot> {
+    const body = await apiGet<{ ticket: TicketResource }>(request, `/api/tickets/${reference}`, token);
+    const ticket = body.ticket;
+    return {
+        stage: ticket.stage,
+        status: ticket.status,
+        title: normalizeRefs(ticket.title),
+        description: normalizeRefs(ticket.description),
+        tags: ticket.tags,
+    };
 }
 
 /** Rule 3 — one todo's normalized state snapshot (the lineage pointer is a

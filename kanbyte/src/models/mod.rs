@@ -15,7 +15,6 @@ mod setting;
 mod stage_prompt;
 mod sub_agent;
 mod ticket;
-mod ticket_edge;
 mod todo;
 mod user;
 
@@ -30,6 +29,5 @@ pub use setting::Setting;
 pub use stage_prompt::{StagePrompt, StagePromptFactory};
 pub use sub_agent::{SubAgent, SubAgentFactory};
 pub use ticket::{Ticket, TicketFactory, TicketStage, TicketStatus};
-pub use ticket_edge::{EdgeKind, TicketEdge, TicketEdgeFactory};
 pub use todo::{Todo, TodoFactory, TodoStatus};
 pub use user::{User, UserFactory};

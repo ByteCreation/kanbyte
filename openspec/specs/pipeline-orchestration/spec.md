@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the ticket chain: each stage generates the next ticket and closes the previous one, with a single human green-light gate and built-in rework cycles instead of a linear pipeline.
+Defines the ticket's stage pipeline: the one ticket advances through its stages in place — Brief → Spec → Tasks → Review → Test → Done — with a single human green-light gate and built-in rework cycles instead of a linear pipeline.
 
 ## Requirements
 

@@ -7,9 +7,8 @@
 use laravel::Application;
 use laravel::model::create;
 
-use app::domain::{self, EdgeKind, Ticket as TicketTrait, TicketChain as TicketChainTrait, Todo as TodoTrait};
+use app::domain::{self, Ticket as TicketTrait, Todo as TodoTrait};
 use app::infra::sqlite::artifacts::ArtifactRepository;
-use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 use app::infra::sqlite::todos::TodoRepository;
 use app::models::{Ticket as TicketModel, TicketStage, Todo as TodoModel};
@@ -46,41 +45,29 @@ async fn duplicate_ticket_references_fail(_app: Application) {
 }
 
 #[laravel::test]
-async fn ticket_references_persist_across_chain_edges(_app: Application) {
+async fn ticket_references_persist_across_stage_advancements(_app: Application) {
     let tickets = TicketRepository;
-    let chains = ChainRepository;
-    let root = tickets.create(new_ticket(domain::Stage::Brief)).await.unwrap();
-    let successor = tickets.create(new_ticket(domain::Stage::Tasks)).await.unwrap();
+    let ticket = tickets.create(new_ticket(domain::Stage::Brief)).await.unwrap();
 
-    chains
-        .link(EdgeKind::Generated, root.reference(), successor.reference())
+    // The reference survives the round trip as the ONE ticket walks stages in
+    // place (single-ticket lifecycle): stage advancement never re-mints it,
+    // and the reference stays the lookup key throughout.
+    tickets
+        .set_stage(ticket.reference(), domain::Stage::Spec)
         .await
         .unwrap();
-    chains
-        .link(EdgeKind::ClosedBy, successor.reference(), root.reference())
-        .await
-        .unwrap();
-    chains
-        .link(EdgeKind::Origin, successor.reference(), root.reference())
-        .await
-        .unwrap();
+    let reloaded = tickets.find_by_reference(ticket.reference()).await.unwrap().unwrap();
+    assert_eq!(reloaded.reference(), ticket.reference());
+    assert_eq!(reloaded.stage, domain::Stage::Spec);
 
-    // The references survive the round trip: the graph resolves through them.
-    let graph = chains.graph().await.unwrap();
-    assert_eq!(graph.origin(successor.reference()), Some(root.reference().to_string()));
-    assert_eq!(graph.generated(root.reference()), [successor.reference()]);
-    assert_eq!(
-        graph.closed_by(root.reference()),
-        Some(successor.reference().to_string())
-    );
-
-    // Re-linking an existing triple is idempotent — no duplicate rows.
-    chains
-        .link(EdgeKind::Generated, root.reference(), successor.reference())
+    tickets
+        .set_stage(ticket.reference(), domain::Stage::Done)
         .await
         .unwrap();
-    let graph = chains.graph().await.unwrap();
-    assert_eq!(graph.edges().len(), 3);
+    let reloaded = tickets.find_by_reference(ticket.reference()).await.unwrap().unwrap();
+    assert_eq!(reloaded.reference(), ticket.reference());
+    assert_eq!(reloaded.stage, domain::Stage::Done);
+    assert_eq!(tickets.all().await.unwrap().len(), 1, "no successor is minted");
 }
 
 #[laravel::test]

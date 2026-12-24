@@ -147,6 +147,22 @@ impl TicketRepository {
         Ok(from_model(&row))
     }
 
+    /// Persists a stage transition — the single-ticket lifecycle's in-place
+    /// stage advancement (the board column moves with it; the reference never
+    /// changes). Plain persistence: the stage-position guards and event logging
+    /// are the engine's concern (as with `set_status`).
+    pub async fn set_stage(&self, reference: &str, stage: domain::Stage) -> laravel::Result<TicketView> {
+        let mut row = TicketModel::query()
+            .filter(TicketModel::reference.eq(reference))
+            .first_or_fail()
+            .await?;
+        update!(row {
+            stage: mapping::stage_to_db(stage)
+        })
+        .await?;
+        Ok(from_model(&row))
+    }
+
     /// Content update (title/description/tags) — the additive path the Phase
     /// E ticket `update` endpoint needs (FLAG E1a: one additive method on the
     /// Phase C repository; no existing behavior changes). Only `Some` fields

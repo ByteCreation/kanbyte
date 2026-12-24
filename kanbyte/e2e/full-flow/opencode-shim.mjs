@@ -26,7 +26,7 @@
 //      the auth-line PRESENCE (never the bearer token — N2 hygiene), and the
 //      heartbeat run id. The recording is the evidence for session naming,
 //      stage-prompt delivery, the pin chain (the create body's model), the
-//      thinking metadata, and chain close (every created id archived).
+//      thinking metadata, and the Done close (every created id archived).
 //
 // Availability rules PRESERVED from the Playwright shim (rule-based on the
 // session id): `_gone` suffix → 404; `_archived` suffix → 200 carrying a

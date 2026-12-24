@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the kanbyte ticket as a work item: how it is created, how it joins the stage chain, how it is soft-deleted and restored, how it terminates at Done, and how it can be restarted.
+Defines the kanbyte ticket as a work item: how it is created, how it advances through the stages in place, how it is soft-deleted and restored, how it terminates at Done, and how it can be restarted.
 
 ## Requirements
 

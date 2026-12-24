@@ -60,7 +60,7 @@ async fn todo_to_todo_is_blocked_until_the_prerequisite_completes(_app: Applicat
 }
 
 #[laravel::test]
-async fn todo_to_ticket_is_blocked_until_the_ticket_closes(_app: Application) {
+async fn todo_to_ticket_is_blocked_until_the_ticket_completes(_app: Application) {
     let resolver = DependencyResolver::new();
     let (_reference, todos) = ticket_with_todos(1, app::domain::Stage::Tasks).await;
     let blocker = ticket_with_todos(0, app::domain::Stage::Review).await.0;
@@ -72,22 +72,23 @@ async fn todo_to_ticket_is_blocked_until_the_ticket_closes(_app: Application) {
         .unwrap();
     assert!(resolver.is_blocked(&todo).await.unwrap(), "pending ticket blocks");
 
+    // Single-ticket lifecycle: Done is the only terminal status — a ticket
+    // is never closed by a successor, it advances stage in place. InProgress
+    // does not release; Done does.
     TicketRepository
-        .set_status(&blocker, app::domain::TicketStatus::Closed)
+        .set_status(&blocker, app::domain::TicketStatus::InProgress)
         .await
         .unwrap();
-    assert!(!resolver.is_blocked(&todo).await.unwrap(), "closed ticket releases");
+    assert!(
+        resolver.is_blocked(&todo).await.unwrap(),
+        "in-progress ticket still blocks"
+    );
 
-    // Re-block, then verify Done also releases.
-    resolver
-        .link(&todo, DependencyTarget::Ticket(blocker.clone()))
-        .await
-        .unwrap();
     TicketRepository
         .set_status(&blocker, app::domain::TicketStatus::Done)
         .await
         .unwrap();
-    assert!(!resolver.is_blocked(&todo).await.unwrap());
+    assert!(!resolver.is_blocked(&todo).await.unwrap(), "done ticket releases");
 }
 
 #[laravel::test]

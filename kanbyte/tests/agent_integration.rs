@@ -11,10 +11,9 @@ use laravel::Application;
 use app::application::agent_integration::{AgentIntegrationService, RosterSpawn};
 use app::application::event_log::EventLogService;
 use app::domain::{
-    Actor, EdgeKind, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, SessionDriver, SessionDriverError,
-    SessionId, Stage, SubAgentRole, ThinkingFallback, ThinkingLevel,
+    Actor, EventKind, Herdr, HerdrTabId, HerdrWorkspaceId, RosterKey, SessionDriver, SessionDriverError, SessionId,
+    Stage, SubAgentRole, ThinkingFallback, ThinkingLevel,
 };
-use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository};
 
@@ -205,7 +204,7 @@ impl Herdr for RecordingHerdr {
 }
 
 /// R1 — acceptance: the owning agent's session is renamed to
-/// `{REF} Brief KANBYTE` (add-session-naming), the owning run (role `None`) is
+/// `{REF} KANBYTE` (add-session-naming), the owning run (role `None`) is
 /// minted as the
 /// pairing record, the herdr tab opens and attaches, and the rename is logged
 /// as a `SubAgentRenamed` event with the caller's actor.
@@ -223,13 +222,10 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
         .await
         .unwrap();
 
-    assert_eq!(
-        driver.renamed,
-        [("ses_owner".to_string(), "KB-9 Brief KANBYTE".to_string())]
-    );
+    assert_eq!(driver.renamed, [("ses_owner".to_string(), "KB-9 KANBYTE".to_string())]);
     assert_eq!(run.role, None, "the owning run is the pairing record");
-    assert_eq!(run.session_name, "KB-9 Brief KANBYTE");
-    assert_eq!(herdr.opened, ["KB-9 Brief KANBYTE"], "roster tabs follow the owner's");
+    assert_eq!(run.session_name, "KB-9 KANBYTE");
+    assert_eq!(herdr.opened, ["KB-9 KANBYTE"], "roster tabs follow the owner's");
     assert_eq!(
         herdr.opened_ids,
         ["ses_owner"],
@@ -241,7 +237,7 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].event_kind(), Some(EventKind::SubAgentRenamed));
     assert_eq!(recorded[0].actor_channel(), Some(Actor::OverseerAgent));
-    assert!(recorded[0].detail.contains("KB-9 Brief KANBYTE"));
+    assert!(recorded[0].detail.contains("KB-9 KANBYTE"));
 
     // The run is discoverable as the ticket's owning run.
     let ticket_runs = runs.for_ticket("KB-9").await.unwrap();
@@ -538,7 +534,7 @@ async fn owning_and_roster_tabs_land_inside_the_tickets_workspace(_app: Applicat
     );
     assert_eq!(
         herdr.opened,
-        ["KB-9 Brief KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"]
+        ["KB-9 KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"]
     );
 }
 
@@ -629,7 +625,7 @@ async fn a_workspace_failure_never_fails_the_spawn(_app: Application) {
     assert_eq!(runs.len(), 2, "the roster spawns stand despite the degraded workspace");
     assert_eq!(
         herdr.opened,
-        ["KB-9 Brief KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
+        ["KB-9 KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
         "the tabs open in the default workspace (the degradation rung)"
     );
 }
@@ -688,25 +684,24 @@ async fn signoff_iterations_log_on_the_reviewer_only(_app: Application) {
     assert_eq!(error.status().as_u16(), 422, "sign-off is the reviewer's act");
 }
 
-/// R4 — starting a stage ticket archives the PREVIOUS stage's sub-agents:
-/// herdr session archived + tab closed, run tab cleared, `archived_at` stamped,
-/// the sub-agent's OpenCode session soft-archived through the driver
-/// (add-agent-lifecycle-archive), one `SubAgentArchived` event per sub-agent
-/// on the predecessor's history. The owning agent's tab and runs survive; a
-/// chain root is a no-op; retries never duplicate archival or driver calls.
+/// R4 — a stage trigger archives the OUTGOING roster: every live sub-agent
+/// whose role is not the incoming roster's — herdr session archived + tab
+/// closed, run tab cleared, `archived_at` stamped, the sub-agent's OpenCode
+/// session soft-archived through the driver (add-agent-lifecycle-archive), one
+/// `SubAgentArchived` event per sub-agent on the ticket's history. The owning
+/// agent's tab and runs survive; a ticket with nothing live is a no-op;
+/// retries never duplicate archival or driver calls.
 #[laravel::test]
-async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application) {
+async fn stage_advance_archives_the_outgoing_rosters_sub_agents(_app: Application) {
     let service = AgentIntegrationService::new();
     let events = EventLogService::new();
     let sub_agents = SubAgentRepository;
     let runs = AgentRunRepository;
-    let chains = ChainRepository;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
     let owner_session = SessionId::new("ses_owner9");
 
-    // KB-9 (Spec stage) generates KB-10 (Tasks stage).
-    chains.link(EdgeKind::Generated, "KB-9", "KB-10").await.unwrap();
+    // KB-9 carries the Spec roster (what the ticket's Spec stage spawned).
     let owner_run = service
         .accept_ticket(&mut driver, &mut herdr, owner_session.clone(), "KB-9", Actor::Auto)
         .await
@@ -728,11 +723,21 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
         .await
         .unwrap();
 
+    // The ticket advances (the create-tasks trigger): the incoming Tasks
+    // roster's roles differ from the Spec pair's — the outgoing pair archives
+    // BEFORE the incoming roster lands.
     let archived = service
-        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-9",
+            RosterKey::Tasks,
+            "archived on stage advance",
+            Actor::Auto,
+        )
         .await
         .unwrap();
-    assert_eq!(archived, 2, "both KB-9 sub-agents archive");
+    assert_eq!(archived, 2, "both KB-9 Spec sub-agents archive");
 
     assert_eq!(
         herdr.archived,
@@ -771,13 +776,20 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
             .filter(|e| e.event_kind() == Some(EventKind::SubAgentArchived))
             .count(),
         2,
-        "one archival event per sub-agent, on the predecessor's history"
+        "one archival event per sub-agent, on the ticket's own history"
     );
 
     // Idempotent: a retried stage start archives nothing new — neither
     // KanByte-side nor on the OpenCode server.
     let again = service
-        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-9",
+            RosterKey::Tasks,
+            "archived on stage advance",
+            Actor::Auto,
+        )
         .await
         .unwrap();
     assert_eq!(again, 0);
@@ -797,12 +809,144 @@ async fn stage_advance_archives_the_previous_stages_sub_agents(_app: Application
         2
     );
 
-    // A chain root has no predecessor: the call is a no-op.
-    let root = service
-        .archive_previous_stage(&mut driver, &mut herdr, "KB-9", Actor::Auto)
+    // A ticket with no live sub-agents: the call is a no-op.
+    let fresh = service
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-10",
+            RosterKey::Tasks,
+            "archived on stage advance",
+            Actor::Auto,
+        )
         .await
         .unwrap();
-    assert_eq!(root, 0);
+    assert_eq!(fresh, 0);
+}
+
+/// Single-ticket-lifecycle regression — a rework RESPAWN reuses the roster's
+/// session name on the SAME reference (the liveness-aware guard respawns a
+/// stepped-back stage's roster instead of no-oping). The archival's run
+/// pairing must resolve to the LIVE sub-agent's OWN run — the LAST run
+/// carrying the session name — not the first (an already-archived
+/// predecessor's). Otherwise the respawn's OpenCode session never soft-
+/// archives and its herdr tab handle never clears, so the stage-advance /
+/// Done-close archival silently misses it (the chain model never hit this —
+/// its rework minted a NEW ticket, so names never collided on one reference).
+#[laravel::test]
+async fn a_respawned_rosters_archival_targets_the_respawns_own_run(_app: Application) {
+    let service = AgentIntegrationService::new();
+    let events = EventLogService::new();
+    let sub_agents = SubAgentRepository;
+    let runs = AgentRunRepository;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    let owner_session = SessionId::new("ses_owner_respawn");
+
+    service
+        .accept_ticket(&mut driver, &mut herdr, owner_session.clone(), "KB-77", Actor::Auto)
+        .await
+        .unwrap();
+
+    // The ExecuteTasks roster spawns (the first execute pair): TASK-EXECUTOR
+    // and TASK-EXECUTOR-REVIEWER — driver ids ses_1 / ses_2.
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-77",
+                roster_key: RosterKey::ExecuteTasks,
+                owning_session: &owner_session,
+                stage: Stage::Tasks,
+                high_available: false,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+
+    // The stage advance archives the execute pair — its OpenCode sessions
+    // ses_1 / ses_2 soft-archive.
+    let first = service
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-77",
+            RosterKey::ExecuteReview,
+            "archived on stage advance",
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    assert_eq!(first, 2);
+    assert_eq!(driver.archived, ["ses_1".to_string(), "ses_2".to_string()]);
+
+    // The rework RESPAWN: the SAME ExecuteTasks roster spawns again on the
+    // SAME reference — the session names are reused; the driver ids are now
+    // ses_3 / ses_4.
+    service
+        .spawn_roster(
+            &mut driver,
+            &mut herdr,
+            RosterSpawn {
+                ticket_reference: "KB-77",
+                roster_key: RosterKey::ExecuteTasks,
+                owning_session: &owner_session,
+                stage: Stage::Tasks,
+                high_available: false,
+            },
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+
+    // The respawn pair archives: the pairing must hit the RESPAWN's runs
+    // (ses_3 / ses_4), NOT the already-archived predecessor's (ses_1 / ses_2)
+    // — the bug this test pins.
+    let second = service
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-77",
+            RosterKey::ExecuteReview,
+            "archived on stage advance",
+            Actor::Auto,
+        )
+        .await
+        .unwrap();
+    assert_eq!(second, 2);
+    assert_eq!(
+        driver.archived,
+        [
+            "ses_1".to_string(),
+            "ses_2".to_string(),
+            "ses_3".to_string(),
+            "ses_4".to_string()
+        ],
+        "each roster instance's OWN OpenCode session archives exactly once — the respawn (ses_3/ses_4), never the predecessor's (ses_1/ses_2) again"
+    );
+
+    // Every roster run on the ticket lost its herdr tab with its sub-agent
+    // (the respawn's included — the predecessor's cleared too).
+    let kb77_runs = runs.for_ticket("KB-77").await.unwrap();
+    let roster_runs: Vec<_> = kb77_runs.iter().filter(|run| run.role.is_some()).collect();
+    assert_eq!(roster_runs.len(), 4, "two roster instances × two roles");
+    assert!(
+        roster_runs.iter().all(|run| run.herdr_tab.is_none()),
+        "every roster run's tab cleared with its sub-agent"
+    );
+
+    // Four SubAgentArchived events — one per sub-agent instance; nothing live.
+    let recorded = events.events_for("KB-77").await.unwrap();
+    assert_eq!(
+        recorded
+            .iter()
+            .filter(|e| e.event_kind() == Some(EventKind::SubAgentArchived))
+            .count(),
+        4
+    );
+    assert_eq!(sub_agents.live_for_ticket("KB-77").await.unwrap().len(), 0);
 }
 
 /// add-agent-lifecycle-archive task 2 — fail-soft (D4): an OpenCode archive
@@ -817,10 +961,6 @@ async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Applicati
     let mut driver = FailingArchiveDriver::default();
     let mut herdr = RecordingHerdr::default();
 
-    ChainRepository
-        .link(EdgeKind::Generated, "KB-9", "KB-10")
-        .await
-        .unwrap();
     // The roster-spawn shape: a sub-agent run carrying its session id.
     AgentRunRepository
         .create(NewAgentRun {
@@ -841,8 +981,17 @@ async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Applicati
         .await
         .unwrap();
 
+    // The ticket advances: the SpecWriter is not the incoming Tasks roster's —
+    // it archives, and the driver failure never fails the stage start.
     let archived = service
-        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-9",
+            RosterKey::Tasks,
+            "archived on stage advance",
+            Actor::Auto,
+        )
         .await
         .unwrap();
     assert_eq!(archived, 1, "the stage start stands despite the driver failure");
@@ -875,10 +1024,6 @@ async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) 
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
-    ChainRepository
-        .link(EdgeKind::Generated, "KB-9", "KB-10")
-        .await
-        .unwrap();
     AgentRunRepository
         .create(NewAgentRun {
             ticket_reference: "KB-9".to_string(),
@@ -899,7 +1044,14 @@ async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) 
         .unwrap();
 
     let archived = service
-        .archive_previous_stage(&mut driver, &mut herdr, "KB-10", Actor::Auto)
+        .archive_outgoing_roster(
+            &mut driver,
+            &mut herdr,
+            "KB-9",
+            RosterKey::Tasks,
+            "archived on stage advance",
+            Actor::Auto,
+        )
         .await
         .unwrap();
     assert_eq!(archived, 1, "the KanByte-side archival completes");

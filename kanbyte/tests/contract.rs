@@ -68,7 +68,9 @@ const RECOVERY_TOKEN: &str = "fake-test-token-contract-recovery-00000000000000";
 
 /// The api-parity R2 scenario 1 — the stage trigger (create-spec) via both
 /// paths on equivalent state: identical resulting state + identical
-/// event-log shape, only the actor differing.
+/// event-log shape, only the actor differing. Single-ticket lifecycle: the
+/// trigger moves the ONE ticket to Spec IN PLACE — no successor, no closed
+/// predecessor.
 #[laravel::test]
 async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
     parity::scoped_token(
@@ -78,7 +80,7 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
     )
     .await;
 
-    // Chain A — the UI path (no bearer token ⇒ HumanUi, gap G5).
+    // Side A — the UI path (no bearer token ⇒ HumanUi, gap G5).
     app.post("/api/tickets")
         .json(json!({
             "title": "parity stage trigger",
@@ -89,7 +91,7 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
 
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // Side B — the agent API path (scoped token ⇒ KanByte agent) on
     // equivalent state: identical input, references shifted by one.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)
@@ -105,11 +107,11 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
         .await
         .assert_ok();
 
-    // THE STAGE TRIGGER via both channels.
+    // THE STAGE TRIGGER via both channels — the ticket advances in place.
     app.post("/api/tickets/KB-1/create-spec")
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": "KB-3", "stage": "spec", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": "KB-1", "stage": "spec", "status": "pending" } }));
     // Idempotency (AGENT_API conventions): a retry never duplicates the transition.
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
 
@@ -117,16 +119,16 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
         .token(AGENT_TOKEN)
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": "KB-4", "stage": "spec", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": "KB-2", "stage": "spec", "status": "pending" } }));
     app.post("/api/tickets/KB-2/create-spec")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
 
-    // Identical resulting state: the two chains' ticket snapshots match
-    // modulo the minted references (normalized by the harness).
-    let ui_chain = vec!["KB-1".to_string(), "KB-3".to_string()];
-    let agent_chain = vec!["KB-2".to_string(), "KB-4".to_string()];
+    // Identical resulting state: the two tickets' snapshots match modulo the
+    // minted references (normalized by the harness).
+    let ui_chain = vec!["KB-1".to_string()];
+    let agent_chain = vec!["KB-2".to_string()];
     assert_eq!(
         parity::ticket_snapshots(&ui_chain).await,
         parity::ticket_snapshots(&agent_chain).await,
@@ -134,7 +136,7 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
     );
 
     // Identical event-log shape, only the actor differing (api-parity R2):
-    // the full-chain sequence, with the expected kind shape pinned.
+    // the ticket's sequence, with the expected kind shape pinned.
     let all = EventLogService::new().all_events().await.unwrap();
     let ui_events = parity::chain_events(&all, &ui_chain);
     let agent_events = parity::chain_events(&all, &agent_chain);
@@ -144,13 +146,7 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
     let kinds: Vec<&str> = ui_frames.iter().map(|frame| frame.kind.as_str()).collect();
     assert_eq!(
         kinds,
-        [
-            "ticket_created",
-            "human_green_light",
-            "stage_triggered",
-            "ticket_created",
-            "ticket_closed",
-        ],
+        ["ticket_created", "human_green_light", "stage_triggered"],
         "the stage trigger's event shape drifted from the pinned contract"
     );
 }
@@ -173,45 +169,45 @@ async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Appli
     )
     .await;
 
-    // Chain A — the UI path (no token ⇒ HumanUi): Brief KB-1 → Spec KB-2 →
-    // Tasks KB-3, execution started (go).
+    // Side A — the UI path (no token ⇒ HumanUi): KB-1 Brief → green-light →
+    // Spec → Tasks, all IN PLACE on the one ticket, execution started (go).
     app.post("/api/tickets")
         .json(json!({ "title": "parity todo pause", "description": "the dual-path contract pilot" }))
         .await
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
-    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
-    app.post("/api/tickets/KB-3/go").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
+    app.post("/api/tickets/KB-1/go").await.assert_ok();
 
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent): KB-4 →
-    // KB-5 → KB-6, identical input on equivalent state.
+    // Side B — the agent API path (scoped token ⇒ KanByte agent): KB-2,
+    // identical input on equivalent state.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)
         .json(json!({ "title": "parity todo pause", "description": "the dual-path contract pilot" }))
         .await
         .assert_created();
-    app.post("/api/tickets/KB-4/green-light")
+    app.post("/api/tickets/KB-2/green-light")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
-    app.post("/api/tickets/KB-4/create-spec")
+    app.post("/api/tickets/KB-2/create-spec")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
-    app.post("/api/tickets/KB-5/create-tasks")
+    app.post("/api/tickets/KB-2/create-tasks")
         .token(AGENT_TOKEN)
         .await
         .assert_ok();
-    app.post("/api/tickets/KB-6/go").token(AGENT_TOKEN).await.assert_ok();
+    app.post("/api/tickets/KB-2/go").token(AGENT_TOKEN).await.assert_ok();
 
-    // Pre-state fixtures: an artifact + two todos on each chain's Tasks
-    // ticket (the never-reused todo ids mint globally: chain A gets
-    // todo-1/todo-2, chain B todo-3/todo-4).
-    let ui_artifact = ArtifactRepository.create("KB-3", Stage::Tasks).await.unwrap();
+    // Pre-state fixtures: an artifact + two todos on each side's Tasks-stage
+    // artifact (the never-reused todo ids mint globally: side A gets
+    // todo-1/todo-2, side B todo-3/todo-4).
+    let ui_artifact = ArtifactRepository.create("KB-1", Stage::Tasks).await.unwrap();
     TodoRepository.create(ui_artifact.db_id).await.unwrap();
     TodoRepository.create(ui_artifact.db_id).await.unwrap();
-    let agent_artifact = ArtifactRepository.create("KB-6", Stage::Tasks).await.unwrap();
+    let agent_artifact = ArtifactRepository.create("KB-2", Stage::Tasks).await.unwrap();
     TodoRepository.create(agent_artifact.db_id).await.unwrap();
     TodoRepository.create(agent_artifact.db_id).await.unwrap();
 
@@ -238,10 +234,10 @@ async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Appli
         .assert_ok()
         .assert_json(json!({ "todo": { "id": "todo-3", "status": "paused" } }));
 
-    // Identical resulting state: the paused todos and the whole chains'
-    // ticket snapshots match modulo references (normalized).
-    let ui_chain: Vec<String> = ["KB-1", "KB-2", "KB-3"].iter().map(|s| (*s).to_string()).collect();
-    let agent_chain: Vec<String> = ["KB-4", "KB-5", "KB-6"].iter().map(|s| (*s).to_string()).collect();
+    // Identical resulting state: the paused todos and the whole tickets'
+    // snapshots match modulo references (normalized).
+    let ui_chain: Vec<String> = ["KB-1"].iter().map(|s| (*s).to_string()).collect();
+    let agent_chain: Vec<String> = ["KB-2"].iter().map(|s| (*s).to_string()).collect();
     assert_eq!(
         parity::todo_snapshots(&["todo-1".to_string()]).await,
         parity::todo_snapshots(&["todo-3".to_string()]).await,
@@ -250,11 +246,11 @@ async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Appli
     assert_eq!(
         parity::ticket_snapshots(&ui_chain).await,
         parity::ticket_snapshots(&agent_chain).await,
-        "the pause pilot's chains diverged in ticket state"
+        "the pause pilot's tickets diverged in state"
     );
 
     // Identical event-log shape, only the actor differing (api-parity R2):
-    // the full-chain sequence (creation → gate → spec → tasks → go →
+    // the ticket's sequence (creation → gate → spec → tasks → go →
     // in-progress → paused), with the pause event pinned.
     let all = EventLogService::new().all_events().await.unwrap();
     let ui_events = parity::chain_events(&all, &ui_chain);

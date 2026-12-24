@@ -21,7 +21,7 @@ use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
 use app::application::event_log::EventLogService;
-use app::domain::{Actor, EventKind};
+use app::domain::{Actor, EventKind, Stage};
 use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 use app::infra::sse::{resume_cursor, sse_event};
 
@@ -81,9 +81,9 @@ async fn the_stream_builder_delivers_logged_events_as_sse_frames(_app: Applicati
     EventLogService::new()
         .record(
             "KB-1",
-            EventKind::TicketClosed,
+            EventKind::StageTriggered(Stage::Spec),
             Actor::Auto,
-            "KB-1 closed by KB-2 generation",
+            "Spec stage triggered — ticket advanced in place",
         )
         .await
         .unwrap();
@@ -113,7 +113,7 @@ async fn the_stream_builder_delivers_logged_events_as_sse_frames(_app: Applicati
         wire.contains("Brief ticket KB-1 created"),
         "the row JSON is the data:\n{wire}"
     );
-    assert!(wire.contains("KB-1 closed by KB-2 generation"));
+    assert!(wire.contains("Spec stage triggered — ticket advanced in place"));
     assert!(
         wire.contains("</stream>"),
         "the framework's end event closes the stream:\n{wire}"

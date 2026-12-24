@@ -113,8 +113,8 @@ pub async fn show(Params(reference): Params<String>) -> laravel::Result<Json<Val
 }
 
 /// `POST /api/tickets` — creates the opening Brief ticket through the
-/// pipeline engine (the chain root; ticket-lifecycle R1). Brief creation also
-/// spawns the chain's LIFETIME owning agent + the BRIEF roster
+/// pipeline engine (the one ticket's first stage; ticket-lifecycle). Brief
+/// creation also spawns the ticket's LIFETIME owning agent + the BRIEF roster
 /// (align-agent-lifecycle D1/D2) — gated by `live_spawn`, fail-soft by contract
 /// (a spawn failure is audited on the ticket, never fails this request).
 pub async fn store(Valid(input): Valid<NewTicket>) -> laravel::Result<Created<Value>> {

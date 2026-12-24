@@ -1,11 +1,11 @@
 //! Agent integration service (task 4.5; D-part-3a): the R1–R4 slice of
 //! agent-integration — owning-agent acceptance (R1), roster spawn with the
 //! thinking policy and recorded fallback (R2), per-stage roster naming (R3),
-//! and previous-stage sub-agent archival with herdr tab closure (R4).
+//! and outgoing sub-agent archival with herdr tab closure (R4).
 //!
 //! The service composes the Phase C repositories ([`AgentRunRepository`],
-//! [`SubAgentRepository`], [`ChainRepository`]) and drives OpenCode sessions
-//! through the domain [`SessionDriver`] port (the real reqwest adapter lives in
+//! [`SubAgentRepository`]) and drives OpenCode sessions through the domain
+//! [`SessionDriver`] port (the real reqwest adapter lives in
 //! `src/infra/opencode`; tests pass fakes — the B8 swap pattern). Every event
 //! goes through [`EventLogService::record`] (the hub — nothing else writes
 //! events here), with the caller's actor channel recorded on each.
@@ -22,25 +22,29 @@
 //!   the repository docs expect first for every ticket — and opens the owning
 //!   agent's herdr tab, so roster tabs are added "just after" it (R2).
 //! - `Stage` → [`RosterKey`] mapping lives with the caller (Phase E): the
-//!   domain's `RosterKey` distinguishes the Tasks ticket's two roster contexts
-//!   (building vs executing the task list), which the stage enum alone cannot.
+//!   domain's `RosterKey` distinguishes the Tasks stage's two roster contexts
+//!   (authoring vs executing the task list), which the stage enum alone cannot.
 //! - OpenCode session ids were not persisted in D-part-3a; D-part-3b adds the
 //!   `agent_runs.opencode_session_id` column (migration 2026_12_20_120012),
 //!   and acceptance/roster spawn now store the run's session id so R7 nudges
 //!   and R8 injection can target it. R4 archival spans both sides
-//!   (add-agent-lifecycle-archive): `archive_previous_stage` closes the
+//!   (add-agent-lifecycle-archive): `archive_outgoing_roster` closes the
 //!   herdr tab AND soft-archives the sub-agent's OpenCode session through
 //!   [`SessionDriver::archive_session`] — fail-soft (warned, never fails the
 //!   stage start). The owning agent's own session is NOT archived here — it
-//!   survives stage advance and archives at chain close
-//!   (`LiveSpawnService::archive_chain_owning_sessions`).
+//!   survives every stage transition and archives at the Done close
+//!   (`LiveSpawnService::archive_ticket_owning_sessions`).
+//! - Single-ticket lifecycle: the ticket's rosters ALL live on the one ticket
+//!   (the chain model's predecessor-ticket lookup is gone) — starting a stage
+//!   archives the ticket's OUTGOING sub-agents (every live sub-agent whose
+//!   role is not the incoming roster's), before the incoming roster lands, so
+//!   no two live sessions share a name on the one reference.
 
 use crate::application::event_log::EventLogService;
 use crate::domain::{
     Actor, AgentRun, EventKind, Herdr, Roster, RosterKey, SessionDriver, SessionDriverError, SessionId, Stage,
-    StandardRoster, ThinkingLevel, TicketChain, owning_session_name,
+    StandardRoster, ThinkingLevel, owning_session_name,
 };
-use crate::infra::sqlite::chain::ChainRepository;
 use crate::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
 use crate::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository, SubAgentView};
 
@@ -57,14 +61,13 @@ pub struct RosterSpawn<'a> {
 }
 
 /// The agent integration service: owning-agent acceptance, roster spawn,
-/// sign-off iteration logging, and previous-stage archival. State changes go
+/// sign-off iteration logging, and outgoing sub-agent archival. State changes go
 /// through the Phase C repositories; events go exclusively through
 /// [`EventLogService`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AgentIntegrationService {
     runs: AgentRunRepository,
     sub_agents: SubAgentRepository,
-    chains: ChainRepository,
     events: EventLogService,
 }
 
@@ -74,16 +77,16 @@ impl AgentIntegrationService {
     }
 
     /// R1 — owning-agent acceptance: the owning KanByte agent renames its
-    /// OpenCode session to `{REF} Brief KANBYTE` (the domain naming helper —
-    /// add-session-naming: the root type is fixed at Brief, the identifier
-    /// KANBYTE; the name stays fixed across the chain's stages), the owning
-    /// [`AgentRun`] (role `None`) is minted as the pairing record, the ticket's
-    /// herdr workspace is ensured (created on this FIRST tab-opening spawn,
-    /// reused by every later one — add-herdr-ticket-workspaces) and the agent's
-    /// tab opens inside it (roster tabs follow "just after" it — R2), and the
-    /// rename is logged as [`EventKind::SubAgentRenamed`] (the log's only
-    /// rename kind; the detail marks it as the owning session) with the
-    /// caller's actor channel.
+    /// OpenCode session to `{ref} KANBYTE` (the domain naming helper — the
+    /// ticket's single reference plus the KANBYTE role; the name stays fixed
+    /// across every stage of the ticket's life), the owning [`AgentRun`]
+    /// (role `None`) is minted as the pairing record, the ticket's herdr
+    /// workspace is ensured (created on this FIRST tab-opening spawn, reused
+    /// by every later spawn across every stage — the one workspace houses the
+    /// ticket's whole life) and the agent's tab opens inside it (roster tabs
+    /// follow "just after" it — R2), and the rename is logged as
+    /// [`EventKind::SubAgentRenamed`] (the log's only rename kind; the detail
+    /// marks it as the owning session) with the caller's actor channel.
     ///
     /// Idempotent: a ticket that already has an owning run returns it unchanged
     /// — a retried acceptance never duplicates the run, the rename, or the
@@ -122,9 +125,11 @@ impl AgentIntegrationService {
             })
             .await?;
         // The ticket's herdr workspace is ensured BEFORE the owning tab
-        // opens (add-herdr-ticket-workspaces D1): the ticket's FIRST
-        // tab-opening spawn creates the workspace labeled with the
-        // reference; every later tab-opening spawn reuses it by label.
+        // opens: the ticket's FIRST tab-opening spawn creates the workspace
+        // labeled with the reference; every later tab-opening spawn — across
+        // every stage of the ticket's life — reuses it by label. The one
+        // workspace houses the lifetime agent and every stage roster, and
+        // closes at Done.
         let workspace = herdr.ensure_workspace(ticket_reference);
         let run = self
             .runs
@@ -147,9 +152,9 @@ impl AgentIntegrationService {
 
     /// R2/R3 — roster spawn for a stage: spawns one sub-agent per role of
     /// `roster_key` from the standard roster table (R3), each on its own herdr
-    /// tab opened just after the owning agent's, named `{ref} {ticket type}
-    /// {role display name}` (add-session-naming — the ticket's stage is the
-    /// type element; the old agent-chosen name element dropped out).
+    /// tab opened just after the owning agent's, named `{ref} {stage} {role
+    /// display name}` (single-ticket lifecycle — the ticket's stage is the
+    /// title-case element; the old agent-chosen name element dropped out).
     ///
     /// Thinking policy (R2): builders always run on default thinking; reviewers
     /// run on high thinking when `high_available`, otherwise on the best
@@ -285,71 +290,44 @@ impl AgentIntegrationService {
         Ok(run)
     }
 
-    /// R4 — starting `ticket_reference` archives the PREVIOUS stage's
-    /// sub-agents: the predecessor is resolved through the chain graph (the
-    /// ticket whose generation produced `ticket_reference`), and each of its
-    /// live sub-agents is archived — herdr session archived + tab closed, run
-    /// herdr tab cleared, `sub_agents.archived_at` stamped, and the
-    /// sub-agent's OpenCode session soft-archived through the documented
-    /// OpenAPI (add-agent-lifecycle-archive: `PATCH /api/session/{id}` with
-    /// `archived: true` via [`SessionDriver::archive_session`]) — with one
-    /// [`EventKind::SubAgentArchived`] event per sub-agent on the predecessor's
-    /// History. The owning agent's tab and runs survive (only sub-agents are
-    /// archived; an owning session archives at chain close instead —
-    /// [`LiveSpawnService::archive_chain_owning_sessions`](crate::application::live_spawn::LiveSpawnService::archive_chain_owning_sessions)).
-    /// A chain root has no predecessor: the call is a no-op.
+    /// R4 — starting a stage archives the ticket's OUTGOING sub-agents: every
+    /// live sub-agent on the ticket whose role is NOT in `incoming` — the
+    /// incoming roster's members survive — archives through the R4 mechanism:
+    /// herdr session archived + tab closed, run herdr tab cleared,
+    /// `sub_agents.archived_at` stamped, and the sub-agent's OpenCode session
+    /// soft-archived through the documented OpenAPI (add-agent-lifecycle-
+    /// archive: `PATCH /api/session/{id}` with `archived: true` via
+    /// [`SessionDriver::archive_session`]) — with one [`EventKind::SubAgentArchived`]
+    /// event per sub-agent on the ticket's History (`event_detail` tailors the
+    /// line). The owning agent's tab and runs survive (only sub-agents are
+    /// archived; the lifetime session archives at the Done close instead —
+    /// [`LiveSpawnService::archive_ticket_owning_sessions`](crate::application::live_spawn::LiveSpawnService::archive_ticket_owning_sessions)).
+    ///
+    /// Single-ticket lifecycle: the ticket's rosters ALL live on the one
+    /// ticket (the chain model's predecessor-ticket lookup is gone), so this
+    /// single pass is the roster-context boundary — the previous stage's
+    /// roster, the authoring pair under an incoming execute roster, and a
+    /// rework's stale rosters all archive by the same rule, before the
+    /// incoming roster lands (no two live sessions share a name on the one
+    /// reference).
     ///
     /// Idempotent: already-archived sub-agents are skipped, so a retried stage
     /// start never duplicates archival, driver calls, or events. Fail-soft on
     /// the OpenCode side: a driver failure is warned and never fails the
     /// committed stage start — the KanByte-side archival stands.
-    pub async fn archive_previous_stage<D: SessionDriver>(
+    pub async fn archive_outgoing_roster<D: SessionDriver>(
         &self,
         driver: &mut D,
         herdr: &mut (dyn Herdr + Send),
         ticket_reference: &str,
-        actor: Actor,
-    ) -> laravel::Result<usize> {
-        let graph = self.chains.graph().await?;
-        let mut archived = 0;
-        for predecessor in graph.predecessors(ticket_reference) {
-            for sub_agent in self.sub_agents.live_for_ticket(&predecessor).await? {
-                self.archive_live_sub_agent(driver, herdr, &sub_agent, "archived on stage advance", actor)
-                    .await?;
-                archived += 1;
-            }
-        }
-        Ok(archived)
-    }
-
-    /// The same-ticket roster swap (close-e2e-flow-divergences D2 — the
-    /// intra-ticket analogue of [`archive_previous_stage`]): when a ticket's
-    /// roster context swaps — the ExecuteTasks roster landing on a Tasks
-    /// ticket whose AUTHORING pair (create-tasks) is still live — the
-    /// OUTGOING roster's live sub-agents archive through the R4 mechanism:
-    /// herdr tab closed + handle cleared + OpenCode session soft-archived +
-    /// `sub_agents.archived_at` stamped + one [`EventKind::SubAgentArchived`]
-    /// event per sub-agent on the ticket's History (`event_detail` tailors
-    /// the line: stage advance vs chain close vs roster swap).
-    ///
-    /// Idempotent: `live_for_ticket` skips already-archived sub-agents, so a
-    /// retried swap never duplicates the archival, driver calls, or events.
-    /// Fail-soft on the OpenCode side (the R4 contract): a driver failure is
-    /// warned and never fails the committed spawn — the KanByte-side archival
-    /// stands.
-    pub async fn archive_roster_on_ticket<D: SessionDriver>(
-        &self,
-        driver: &mut D,
-        herdr: &mut (dyn Herdr + Send),
-        ticket_reference: &str,
-        roster_key: RosterKey,
+        incoming: RosterKey,
         event_detail: &str,
         actor: Actor,
     ) -> laravel::Result<usize> {
-        let outgoing_roles = StandardRoster::roles_for(roster_key);
+        let incoming_roles = StandardRoster::roles_for(incoming);
         let mut archived = 0;
         for sub_agent in self.sub_agents.live_for_ticket(ticket_reference).await? {
-            if outgoing_roles.contains(&sub_agent.role) {
+            if !incoming_roles.contains(&sub_agent.role) {
                 self.archive_live_sub_agent(driver, herdr, &sub_agent, event_detail, actor)
                     .await?;
                 archived += 1;
@@ -358,35 +336,29 @@ impl AgentIntegrationService {
         Ok(archived)
     }
 
-    /// Chain-close sub-agent archival (align-agent-lifecycle D3.1): EVERY
-    /// live sub-agent chain-wide — each stage's roster, TEST-* included (stage
-    /// advance archives the PREDECESSOR's roster, never the stage's own) —
+    /// Done-close sub-agent archival (single-ticket lifecycle): EVERY live
+    /// sub-agent on the ticket — the final stage's roster included (stage
+    /// advance archives the OUTGOING roster, never the stage's own) —
     /// archives through the same R4 mechanism as stage advance: herdr tab
     /// closed + handle cleared + OpenCode session soft-archived + local mark +
     /// [`EventKind::SubAgentArchived`] event, with the transition's actor.
     ///
     /// Idempotent: `live_for_ticket` skips already-archived sub-agents, so a
-    /// retried chain close never duplicates the archival, the driver calls, or
-    /// the events. Fail-soft PER SESSION (D4) on the OpenCode side: a driver
+    /// retried Done close never duplicates the archival, the driver calls, or
+    /// the events. Fail-soft PER SESSION on the OpenCode side: a driver
     /// failure is warned and the KanByte-side archival stands.
-    pub async fn archive_chain_sub_agents<D: SessionDriver>(
+    pub async fn archive_ticket_sub_agents<D: SessionDriver>(
         &self,
         driver: &mut D,
         herdr: &mut (dyn Herdr + Send),
-        chain_reference: &str,
+        ticket_reference: &str,
         actor: Actor,
     ) -> laravel::Result<usize> {
-        let graph = self.chains.graph().await?;
-        let root = graph
-            .origin(chain_reference)
-            .unwrap_or_else(|| chain_reference.to_string());
         let mut archived = 0;
-        for reference in graph.traverse(&root) {
-            for sub_agent in self.sub_agents.live_for_ticket(&reference).await? {
-                self.archive_live_sub_agent(driver, herdr, &sub_agent, "archived at chain close", actor)
-                    .await?;
-                archived += 1;
-            }
+        for sub_agent in self.sub_agents.live_for_ticket(ticket_reference).await? {
+            self.archive_live_sub_agent(driver, herdr, &sub_agent, "archived at Done close", actor)
+                .await?;
+            archived += 1;
         }
         Ok(archived)
     }
@@ -412,13 +384,20 @@ impl AgentIntegrationService {
         herdr.archive_session(&sub_agent.session_name);
 
         // Clear the sub-agent run's herdr tab with it (R4); the run's
-        // session name pairs it to the sub-agent row.
+        // session name pairs it to the sub-agent row. Under the single-ticket
+        // lifecycle a rework RESPAWN reuses the roster's session name on the
+        // same reference, so the pairing must resolve to THIS (live) sub-
+        // agent's own run, not merely any run carrying the name. Runs come
+        // back in spawn order and — the liveness-aware guard admits at most
+        // one live sub-agent per session name, and every earlier same-name
+        // run belongs to an already-archived sub-agent — the live sub-agent's
+        // run is the LAST one with that name.
         let run = self
             .runs
             .for_ticket(&sub_agent.ticket_reference)
             .await?
             .into_iter()
-            .find(|run| run.session_name() == sub_agent.session_name);
+            .rfind(|run| run.session_name() == sub_agent.session_name);
         if let Some(run) = run {
             if let Some(tab) = run.herdr_tab() {
                 herdr.close_tab(tab);

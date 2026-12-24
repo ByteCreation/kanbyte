@@ -1,15 +1,16 @@
-//! Phase G-2 gate — the full-chain happy path (task 7.2; done-checklist
-//! item 1): Brief → Spec → Tasks → execute → Review → Test → Done runs
-//! end-to-end through the API, and the dual-path parity of the WHOLE chain.
+//! Phase G-2 gate — the full-lifecycle happy path (task 7.2; done-checklist
+//! item 1): one ticket walks Brief → Spec → Tasks → execute → Review → Test →
+//! Done end-to-end through the API, and the dual-path parity of the WHOLE
+//! lifecycle.
 //!
 //! The transition-level suites each cover one hop (tests/pipeline_engine.rs)
 //! or one endpoint family (tests/api_pipeline*.rs), and the contract pilots
-//! compare PARTIAL chains across the two paths — what was missing is the
-//! single integration test that walks the entire chain and proves the
-//! done-checklist end state: a six-ticket chain with every predecessor
-//! closed, the born-terminal Done ticket with its database id surfaced, the
-//! cycle-safe graph, and the complete event log. The second test drives an
-//! equivalent chain through the agent API path and proves the full-chain
+//! compare PARTIAL paths across the two channels — what was missing is the
+//! single integration test that walks the entire lifecycle and proves the
+//! done-checklist end state: ONE ticket reaching the born-terminal Done
+//! stage with its database id surfaced, the complete event log on its own
+//! history, and no successor ever minted. The second test drives an
+//! equivalent lifecycle through the agent API path and proves the full-path
 //! event parity (api-parity R2): identical event-log shape, only the
 //! recorded actor differing.
 //!
@@ -25,7 +26,7 @@
 // crate root, so the module needs an explicit path (same pattern as
 // tests/contract.rs — a plain `mod parity;` would resolve to tests/parity.rs).
 // The harness serves several test binaries; this one uses a subset (its
-// full-chain comparison checks actor attribution per side instead of the
+// full-lifecycle comparison checks actor attribution per side instead of the
 // uniform-actor assertion, because the auto-advance transition records
 // `auto` on both sides), hence the scoped dead-code allow.
 #[path = "contract/parity.rs"]
@@ -36,9 +37,8 @@ use laravel::Application;
 use laravel::testing::prelude::*;
 
 use app::application::event_log::EventLogService;
-use app::domain::{Stage, Ticket as TicketTrait, TicketChain, TicketStatus};
+use app::domain::{Stage, Ticket as TicketTrait, TicketStatus};
 use app::infra::sqlite::artifacts::ArtifactRepository;
-use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::tickets::TicketRepository;
 use app::infra::sqlite::todos::TodoRepository;
 
@@ -58,54 +58,46 @@ macro_rules! api {
     };
 }
 
-/// Drives one full chain Brief → Spec → Tasks → execute → Review → Test →
-/// Done through the API and returns the six minted references in chain
-/// order. References are deterministic (a global sequence), so `base` is the
-/// Brief's ordinal: the first chain is KB-1..KB-6, a second chain KB-7..KB-12.
-async fn drive_full_chain(app: &Application, token: Option<&str>, base: u32) -> Vec<String> {
-    let reference = |offset: u32| format!("KB-{}", base + offset);
-    let (brief, spec, tasks, review, test, done) = (
-        reference(0),
-        reference(1),
-        reference(2),
-        reference(3),
-        reference(4),
-        reference(5),
-    );
+/// Drives one full lifecycle Brief → Spec → Tasks → execute → Review → Test →
+/// Done through the API and returns the ticket's reference. The reference is
+/// deterministic (a global sequence), so `base` is the ticket's ordinal: the
+/// first lifecycle is KB-1, a second one KB-2. Every stage trigger moves the
+/// SAME ticket in place — no successor is ever minted.
+async fn drive_full_lifecycle(app: &Application, token: Option<&str>, base: u32) -> String {
+    let reference = format!("KB-{base}");
 
-    // 1. The opening Brief (ticket-lifecycle R1) + 2. the human gate
+    // 1. The opening Brief (ticket-lifecycle) + 2. the human gate
     // (pipeline-orchestration R2 — the only human gate before work begins).
     api!(app, post, "/api/tickets", token)
         .json(json!({
-            "title": "full chain work",
+            "title": "full lifecycle work",
             "description": "the end-to-end happy path",
-            "tags": ["chain"],
+            "tags": ["lifecycle"],
         }))
         .await
         .assert_created();
-    api!(app, post, format!("/api/tickets/{brief}/green-light"), token)
+    api!(app, post, format!("/api/tickets/{reference}/green-light"), token)
         .await
         .assert_ok();
 
-    // 3./4. Stage generation closes the predecessor (pipeline-orchestration
-    // R1): the Spec closes the Brief, the Tasks ticket closes the Spec.
-    api!(app, post, format!("/api/tickets/{brief}/create-spec"), token)
+    // 3./4. The stage triggers advance the SAME ticket in place
+    // (pipeline-orchestration: stage advancement is in place).
+    api!(app, post, format!("/api/tickets/{reference}/create-spec"), token)
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": spec, "stage": "spec", "status": "pending" } }));
-    api!(app, post, format!("/api/tickets/{spec}/create-tasks"), token)
+        .assert_json(json!({ "ticket": { "reference": reference, "stage": "spec", "status": "pending" } }));
+    api!(app, post, format!("/api/tickets/{reference}/create-tasks"), token)
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": tasks, "stage": "tasks", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": reference, "stage": "tasks", "status": "pending" } }));
 
-    // 5. Execute the Tasks stage: `go` marks it in-progress until its
-    // successor generates (ticket-lifecycle R2); the executing agents drive
-    // their todo list to complete through the API.
-    api!(app, post, format!("/api/tickets/{tasks}/go"), token)
+    // 5. Execute the Tasks stage: `go` marks it in-progress; the executing
+    // agents drive their todo list to complete through the API.
+    api!(app, post, format!("/api/tickets/{reference}/go"), token)
         .await
         .assert_ok()
         .assert_json(json!({ "ticket": { "stage": "tasks", "status": "in-progress" } }));
-    let artifact = ArtifactRepository.create(&tasks, Stage::Tasks).await.unwrap();
+    let artifact = ArtifactRepository.create(&reference, Stage::Tasks).await.unwrap();
     let mut todo_ids = Vec::new();
     for _ in 0..2 {
         let todo = TodoRepository.create(artifact.db_id).await.unwrap();
@@ -122,145 +114,114 @@ async fn drive_full_chain(app: &Application, token: Option<&str>, base: u32) -> 
             .assert_ok();
     }
 
-    // 6. Execution complete ⇒ the Review ticket generates with actor `auto`
-    // (pipeline-orchestration R4) and the Tasks ticket closes.
-    api!(app, post, format!("/api/tickets/{tasks}/execution-complete"), token)
+    // 6. Execution complete ⇒ the Review stage triggers IN PLACE with actor
+    // `auto` (pipeline-orchestration R4).
+    api!(app, post, format!("/api/tickets/{reference}/execution-complete"), token)
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": review, "stage": "review", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": reference, "stage": "review", "status": "pending" } }));
 
-    // 7. Review stage: `go` starts its execution; the advance outcome
-    // generates the Test ticket and closes Review (pipeline-orchestration
-    // R3/R6 — the deciding channel is recorded on every event).
-    api!(app, post, format!("/api/tickets/{review}/go"), token)
+    // 7. Review stage: `go` starts its execution; the advance outcome moves
+    // the SAME ticket to Test (pipeline-orchestration R3/R6 — the deciding
+    // channel is recorded on every event).
+    api!(app, post, format!("/api/tickets/{reference}/go"), token)
         .await
         .assert_ok();
-    api!(app, post, format!("/api/tickets/{review}/review-outcome"), token)
+    api!(app, post, format!("/api/tickets/{reference}/review-outcome"), token)
         .json(json!({ "outcome": "advance" }))
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": test, "stage": "test", "status": "pending" } }));
+        .assert_json(json!({ "ticket": { "reference": reference, "stage": "test", "status": "pending" } }));
 
-    // 8. Test stage: `go` starts execution (the TEST ticket is marked
-    // in-progress — the design.md known deviation); all tests pass ⇒ the
-    // Done ticket, born terminal (ticket-lifecycle R5), generates and Test
-    // closes (pipeline-orchestration R1).
-    api!(app, post, format!("/api/tickets/{test}/go"), token)
+    // 8. Test stage: `go` starts execution (the SAME ticket is marked
+    // in-progress — design.md known deviation); all tests pass ⇒ the ticket
+    // lands the terminal Done stage (ticket-lifecycle), in place.
+    api!(app, post, format!("/api/tickets/{reference}/go"), token)
         .await
         .assert_ok();
-    api!(app, post, format!("/api/tickets/{test}/test-outcome"), token)
+    api!(app, post, format!("/api/tickets/{reference}/test-outcome"), token)
         .json(json!({ "outcome": "advance" }))
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": done, "stage": "done", "status": "done" } }));
+        .assert_json(json!({ "ticket": { "reference": reference, "stage": "done", "status": "done" } }));
 
-    vec![brief, spec, tasks, review, test, done]
+    reference
 }
 
-/// Done-checklist item 1 — the full pipeline runs end-to-end: the chain ends
-/// with six tickets in stage order, every predecessor closed, and the Done
-/// ticket terminal with its database id surfaced (ticket-lifecycle R5/R6).
+/// Done-checklist item 1 — the full lifecycle runs end-to-end: ONE ticket
+/// reaches the Done stage, born terminal with its database id surfaced
+/// (ticket-lifecycle), and no successor was ever minted.
 #[laravel::test]
-async fn the_full_chain_runs_end_to_end_from_brief_to_done(app: Application) {
-    let refs = drive_full_chain(&app, None, 1).await;
-    let stages = [
-        Stage::Brief,
-        Stage::Spec,
-        Stage::Tasks,
-        Stage::Review,
-        Stage::Test,
-        Stage::Done,
-    ];
+async fn the_full_lifecycle_runs_end_to_end_from_brief_to_done(app: Application) {
+    let reference = drive_full_lifecycle(&app, None, 1).await;
 
-    // Chain shape: six tickets, one per stage, in pipeline order...
-    let mut tickets = Vec::new();
-    for (reference, stage) in refs.iter().zip(stages) {
-        let ticket = TicketRepository.find_by_reference(reference).await.unwrap().unwrap();
-        assert_eq!(ticket.stage, stage, "{reference} is the {stage:?} ticket");
-        tickets.push(ticket);
-    }
+    // ONE ticket for the whole lifecycle — nothing was closed, nothing minted.
+    let tickets = TicketRepository.all().await.unwrap();
+    assert_eq!(tickets.len(), 1, "the lifecycle walks ONE ticket in place");
+    let ticket = TicketRepository.find_by_reference(&reference).await.unwrap().unwrap();
+    assert_eq!(ticket.stage, Stage::Done);
+    assert_eq!(ticket.status, TicketStatus::Done);
+    assert!(ticket.is_terminal(), "Done is terminal on arrival");
 
-    // ...every predecessor closed by its successor; Done born terminal.
-    for ticket in &tickets[..5] {
-        assert_eq!(ticket.status, TicketStatus::Closed, "{} closed", ticket.reference);
-    }
-    let done = &tickets[5];
-    assert!(done.is_terminal());
-    assert_eq!(done.status, TicketStatus::Done);
-
-    // The Done ticket's database reference (ticket-lifecycle R6;
+    // The Done ticket's database reference (ticket-lifecycle;
     // history-and-event-log R2): surfaced by the ticket read AND at the
     // bottom of the History timeline.
-    app.get(format!("/api/tickets/{}", refs[5]))
+    app.get(format!("/api/tickets/{reference}"))
         .await
         .assert_ok()
-        .assert_json(json!({ "ticket": { "reference": refs[5], "db_id": done.db_id } }));
-    app.get(format!("/api/tickets/{}/history", refs[5]))
+        .assert_json(json!({ "ticket": { "reference": reference, "db_id": ticket.db_id } }));
+    app.get(format!("/api/tickets/{reference}/history"))
         .await
         .assert_ok()
-        .assert_json(json!({ "history": { "database_id": done.db_id } }));
+        .assert_json(json!({ "history": { "database_id": ticket.db_id } }));
 
-    // Chain graph: consecutive generation/closure edges, a stable origin at
-    // the Brief, and a cycle-safe traversal covering every ticket exactly
-    // once (pipeline-orchestration R1; ticket-lifecycle R2).
-    let graph = ChainRepository.graph().await.unwrap();
-    for pair in refs.windows(2) {
-        assert_eq!(graph.generated(&pair[0]), [pair[1].clone()]);
-        assert_eq!(graph.closed_by(&pair[0]), Some(pair[1].clone()));
-        assert_eq!(graph.origin(&pair[1]), Some(refs[0].clone()));
-    }
-    let walked = graph.traverse(&refs[0]);
-    assert_eq!(walked.len(), 6, "the traversal covers the whole chain");
-    let mut deduped = walked.clone();
-    deduped.dedup();
-    assert_eq!(deduped.len(), walked.len(), "no ticket visited twice");
-
-    // Event log: the human gate on the Brief; five closures (the terminal
-    // Done never closes); the auto-advance transition rides the `auto`
-    // channel (pipeline-orchestration R4); every execution stage trigger is
-    // logged with its stage (history-and-event-log R1).
-    let brief_events = EventLogService::new().events_for(&refs[0]).await.unwrap();
+    // Event log — all on the ticket's own history: the human gate; every
+    // stage trigger logged with its stage (history-and-event-log R1); the
+    // auto-advance transition rides the `auto` channel
+    // (pipeline-orchestration R4); NOTHING was ever closed, and exactly one
+    // creation event exists (the ticket's own).
+    let events = EventLogService::new().events_for(&reference).await.unwrap();
     assert!(
-        brief_events
+        events
             .iter()
             .any(|event| event.kind == "human_green_light" && event.actor == "human-UI"),
         "the human green-light gate event is logged"
     );
-    assert_eq!(
-        brief_events.last().unwrap().kind,
-        "ticket_closed",
-        "the Brief closes when its Spec generates"
+    for stage in ["spec", "tasks", "review", "test", "done"] {
+        assert!(
+            events
+                .iter()
+                .any(|event| event.kind == "stage_triggered" && event.stage.as_deref() == Some(stage)),
+            "the {stage} stage trigger is logged on the ticket's history"
+        );
+    }
+    assert!(
+        events.iter().any(|event| event.kind == "stage_triggered"
+            && event.stage.as_deref() == Some("review")
+            && event.actor == "auto"),
+        "the auto-advanced Review trigger carries the auto channel"
     );
     let all = EventLogService::new().all_events().await.unwrap();
     assert_eq!(
         all.iter().filter(|event| event.kind == "ticket_closed").count(),
-        5,
-        "every predecessor closes; the terminal Done never does"
+        0,
+        "no ticket is ever closed — stages advance in place"
     );
-    let review_events = EventLogService::new().events_for(&refs[3]).await.unwrap();
-    assert!(
-        review_events
-            .iter()
-            .any(|event| event.kind == "ticket_created" && event.actor == "auto"),
-        "the auto-advanced Review generation carries the auto channel"
+    assert_eq!(
+        all.iter().filter(|event| event.kind == "ticket_created").count(),
+        1,
+        "exactly one creation — the one ticket"
     );
-    for stage in ["tasks", "review", "test"] {
-        assert!(
-            all.iter()
-                .any(|event| event.kind == "stage_triggered" && event.stage.as_deref() == Some(stage)),
-            "the {stage} execution trigger is logged"
-        );
-    }
 }
 
-/// Done-checklist item 1 (the dual-path half) — the full chain also runs via
-/// the agent API path: an equivalent second chain driven with a scoped token
-/// produces an identical event-log shape, ONLY the recorded actor differing
-/// (api-parity R2). The auto-advance transition records `auto` on BOTH sides
-/// — it is not the request channel — so the actor attribution is checked per
-/// side rather than with the uniform-actor harness assertion.
+/// Done-checklist item 1 (the dual-path half) — the full lifecycle also runs
+/// via the agent API path: an equivalent second ticket driven with a scoped
+/// token produces an identical event-log shape, ONLY the recorded actor
+/// differing (api-parity R2). The auto-advance transition records `auto` on
+/// BOTH sides — it is not the request channel — so the actor attribution is
+/// checked per side rather than with the uniform-actor harness assertion.
 #[laravel::test]
-async fn the_full_chain_via_the_agent_path_produces_identical_events(app: Application) {
+async fn the_full_lifecycle_via_the_agent_path_produces_identical_events(app: Application) {
     parity::scoped_token(
         "full-chain-agent",
         AGENT_TOKEN,
@@ -273,16 +234,20 @@ async fn the_full_chain_via_the_agent_path_produces_identical_events(app: Applic
     )
     .await;
 
-    // Chain A — the UI path (no token ⇒ HumanUi): KB-1..KB-6.
-    let chain_a = drive_full_chain(&app, None, 1).await;
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent): KB-7..KB-12.
-    let chain_b = drive_full_chain(&app, Some(AGENT_TOKEN), 7).await;
+    // Lifecycle A — the UI path (no token ⇒ HumanUi): KB-1.
+    let side_a = drive_full_lifecycle(&app, None, 1).await;
+    // Lifecycle B — the agent API path (scoped token ⇒ KanByte agent): KB-2.
+    let side_b = drive_full_lifecycle(&app, Some(AGENT_TOKEN), 2).await;
 
     let all = EventLogService::new().all_events().await.unwrap();
-    let events_a = parity::chain_events(&all, &chain_a);
-    let events_b = parity::chain_events(&all, &chain_b);
+    let events_a = parity::chain_events(&all, std::slice::from_ref(&side_a));
+    let events_b = parity::chain_events(&all, std::slice::from_ref(&side_b));
     assert!(!events_a.is_empty());
-    assert_eq!(events_a.len(), events_b.len(), "both chains log the same event count");
+    assert_eq!(
+        events_a.len(),
+        events_b.len(),
+        "both lifecycles log the same event count"
+    );
 
     // Identical event-log SHAPE (kind + stage + normalized detail)...
     assert_eq!(parity::frames(&events_a), parity::frames(&events_b));
@@ -304,7 +269,7 @@ async fn the_full_chain_via_the_agent_path_produces_identical_events(app: Applic
     assert!(events_b.iter().any(|event| event.actor == "auto"));
 
     // Identical resulting state (modulo the minted references).
-    let snapshots_a = parity::ticket_snapshots(&chain_a).await;
-    let snapshots_b = parity::ticket_snapshots(&chain_b).await;
+    let snapshots_a = parity::ticket_snapshots(&[side_a]).await;
+    let snapshots_b = parity::ticket_snapshots(&[side_b]).await;
     assert_eq!(snapshots_a, snapshots_b);
 }

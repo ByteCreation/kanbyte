@@ -17,13 +17,12 @@ use app::application::live_spawn::LiveSpawnService;
 use app::application::settings::SettingsService;
 use app::application::stage_prompts::StagePromptStore;
 use app::domain::{
-    Actor, AgentRegistryEntry, AgentRepository, AgentRun, EdgeKind, Herdr, HerdrTabId, HerdrWorkspaceId, Roster,
-    RosterKey, RunStatus, SessionDriver, SessionDriverError, SessionId, SettingKey, Stage, StandardRoster,
-    SubAgentRole, ThinkingLevel, owning_session_name,
+    Actor, AgentRegistryEntry, AgentRepository, AgentRun, Herdr, HerdrTabId, HerdrWorkspaceId, Roster, RosterKey,
+    RunStatus, SessionDriver, SessionDriverError, SessionId, SettingKey, Stage, StandardRoster, SubAgentRole,
+    ThinkingLevel, owning_session_name,
 };
 use app::infra::herdr::RealHerdr;
 use app::infra::sqlite::agent_registry::SqliteAgentRepository;
-use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
@@ -129,41 +128,7 @@ impl SessionDriver for SelectiveFailDriver {
     }
 }
 
-/// A linear chain over `stages` (references are deterministic: KB-1 first),
-/// with the chain edges the traversal needs (Generated + ClosedBy + Origin).
-async fn chain_of(stages: Vec<Stage>) -> Vec<String> {
-    let mut references = Vec::new();
-    for stage in stages {
-        let ticket = TicketRepository
-            .create(NewTicket {
-                title: format!("{stage:?} ticket"),
-                description: "the chain-close test's ticket".to_string(),
-                stage,
-                tags: vec![],
-            })
-            .await
-            .unwrap();
-        references.push(ticket.reference);
-    }
-    for window in references.windows(2) {
-        let (predecessor, successor) = (&window[0], &window[1]);
-        ChainRepository
-            .link(EdgeKind::Generated, predecessor, successor)
-            .await
-            .unwrap();
-        ChainRepository
-            .link(EdgeKind::ClosedBy, successor, predecessor)
-            .await
-            .unwrap();
-        ChainRepository
-            .link(EdgeKind::Origin, successor, &references[0])
-            .await
-            .unwrap();
-    }
-    references
-}
-
-/// An owning run (role `None`) for `reference` — the chain-close archival's
+/// An owning run (role `None`) for `reference` — the Done-close archival's
 /// target shape; `session_id` `None` mirrors the pre-D-part-3b runs.
 async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
     AgentRunRepository
@@ -178,9 +143,9 @@ async fn owning_run(reference: &str, session_id: Option<&str>) -> i64 {
         .db_id
 }
 
-/// The chain's LIFETIME owning agent for chain close (align-agent-lifecycle
-/// D1/D3.2): the role-`None` run on the chain root WITH its herdr tab attached
-/// — the owning-tab gap D3.2 closes.
+/// The ticket's LIFETIME owning agent for the Done close (align-agent-lifecycle
+/// D1): the role-`None` run on the ticket itself WITH its herdr tab attached —
+/// the owning-tab gap D3.2 closes.
 async fn lifetime_owning_run(herdr: &mut RecordingHerdr, reference: &str, session_id: &str) {
     let session_name = owning_session_name(reference);
     let run = AgentRunRepository
@@ -326,11 +291,12 @@ async fn tasks_ticket(title: &str) -> String {
 }
 
 /// The retargeted L2 sequence end-to-end on fakes (align-agent-lifecycle D1):
-/// the chain's LIFETIME owning agent is resolved/lazily ensured on the chain
-/// ROOT (here a standalone ticket — nothing to archive, it IS the root), the
-/// owning run + tab are minted, the stage's EXECUTE roster spawns on its own
-/// tabs under the lifetime session, and the stage prompt reaches the LIFETIME
-/// session behind the connection header (carrying the lifetime run's id).
+/// the ticket's LIFETIME owning agent is resolved/lazily ensured on the ticket
+/// ITSELF (one per ticket — it survives every stage transition), the owning run
+/// + tab are minted, the stage's EXECUTE roster spawns on its own tabs under
+/// the lifetime session, and the executed work's versioned prompt (task 4.4
+/// routing — the TASK-EXECUTOR execution brief) reaches the LIFETIME session
+/// behind the connection header (carrying the lifetime run's id).
 #[laravel::test]
 async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
@@ -348,13 +314,13 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     // with its session id, the tab attached.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
+        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
         "the owning session follows the session-naming format (add-session-naming)"
     );
     let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
     assert_eq!(runs.len(), 3, "the owning run + the two roster runs");
     assert_eq!(runs[0].role, None, "the owning run is the pairing record");
-    assert_eq!(runs[0].session_name, "KB-1 Brief KANBYTE");
+    assert_eq!(runs[0].session_name, "KB-1 KANBYTE");
     assert_eq!(
         runs[0].opencode_session_id.as_deref(),
         Some("ses_1"),
@@ -383,7 +349,7 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     assert_eq!(*builder_thinking, ThinkingLevel::Default, "builders run on default");
     assert_eq!(*reviewer_thinking, ThinkingLevel::High, "reviewers run on high");
     assert_eq!(herdr.opened.len(), 3, "the owner's tab + one per roster sub-agent");
-    assert_eq!(herdr.opened[0], "KB-1 Brief KANBYTE");
+    assert_eq!(herdr.opened[0], "KB-1 KANBYTE");
     assert_eq!(
         herdr.opened_ids,
         ["ses_1", "ses_2", "ses_3"],
@@ -409,7 +375,11 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         herdr.opened_in
     );
 
-    // R5 — the stage prompt, behind the connection header (L6).
+    // R5 + task 4.4 work routing — the EXECUTED WORK's versioned prompt,
+    // behind the connection header (L6): Go on Tasks delivers the brief keyed
+    // to the stage the execution PRODUCES (the Flow.drawio lane whose cell
+    // briefs TASK-EXECUTOR to execute the todo items), to the LIFETIME
+    // session, which passes the work to the execute roster's specialist.
     assert_eq!(driver.prompted.len(), 1);
     let (session_id, prompt) = &driver.prompted[0];
     assert_eq!(session_id, "ses_1", "the prompt goes to the OWNING session");
@@ -417,14 +387,22 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the header names the ticket: {prompt}"
     );
-    let stage_prompt = StagePromptStore::new()
-        .current(app::domain::Stage::Tasks)
+    let execution_prompt = StagePromptStore::new()
+        .current(app::domain::Stage::Review)
         .await
         .unwrap()
         .unwrap();
     assert!(
-        prompt.ends_with(&stage_prompt.content),
-        "the stage prompt follows the header"
+        prompt.ends_with(&execution_prompt.content),
+        "the execution brief follows the header"
+    );
+    assert!(
+        prompt.contains("TASK-EXECUTOR"),
+        "the execution work is briefed to the TASK-EXECUTOR specialist, not the authoring pair: {prompt}"
+    );
+    assert!(
+        prompt.contains("briefs the builder agent to execute"),
+        "the prompt's routing passes the todo items to the executor FOR EXECUTION (task 4.4 — not the authoring brief): {prompt}"
     );
 
     // Heartbeat guidance (review finding round 2 — agent-integration R6):
@@ -490,19 +468,120 @@ async fn spawn_self_heals_an_unseeded_prompt_store(_app: Application) {
             .starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the header still names the ticket"
     );
-    let stage_prompt = StagePromptStore::new()
-        .current(app::domain::Stage::Tasks)
+    let execution_prompt = StagePromptStore::new()
+        .current(app::domain::Stage::Review)
         .await
         .unwrap()
         .unwrap();
     assert!(
-        driver.prompted[0].1.ends_with(&stage_prompt.content),
-        "the lazily seeded stage prompt follows the header"
+        driver.prompted[0].1.ends_with(&execution_prompt.content),
+        "the lazily seeded execution brief follows the header"
     );
     assert_eq!(
         StagePromptStore::new().seed_if_empty().await.unwrap(),
         0,
         "the lazy seed left nothing more to seed"
+    );
+}
+
+/// Task 4.4 routing — the author/reviewer split holds at every stage whose
+/// roster defines both, hermetically on the two execute stages the Go test
+/// above does not cover: Go on a Review ticket spawns the REVIEWER pair
+/// (REVIEWER-BUILDER + REVIEWER-REVIEWER) and delivers the Test-keyed
+/// execution brief — the lane whose cell briefs REVIEWER-BUILDER to evaluate
+/// the executed work; Go on a Test ticket spawns the TEST pair (TEST-BUILDER
+/// + TEST-REVIEWER) and delivers the Done-keyed execution brief — the lane
+/// whose cell briefs TEST-BUILDER to run the tests. Both prompts reach the
+/// LIFETIME session, which passes the work to the roster specialist.
+#[laravel::test]
+async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_app: Application) {
+    StagePromptStore::new().seed_if_empty().await.unwrap();
+    let review_ref = stage_ticket(Stage::Review, "review execution").await; // KB-1
+    let test_ref = stage_ticket(Stage::Test, "test execution").await; // KB-2
+    let service = LiveSpawnService::new();
+
+    // Go on the Review ticket: the REVIEWER pair spawns under the lifetime
+    // session, and the Test-keyed execution brief routes the review work to
+    // REVIEWER-BUILDER.
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    service
+        .spawn_for_stage_with(&mut driver, &mut herdr, &review_ref, Actor::Auto)
+        .await
+        .unwrap();
+    assert_eq!(
+        driver.renamed,
+        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        "the lifetime agent is resolved on the ticket"
+    );
+    let reviewer_spawns: Vec<_> = driver
+        .spawned
+        .iter()
+        .filter(|(_, title, _)| title.starts_with("KB-1 Review REVIEWER-"))
+        .collect();
+    assert_eq!(
+        reviewer_spawns.len(),
+        2,
+        "REVIEWER-BUILDER + REVIEWER-REVIEWER — the author/reviewer split holds at Review"
+    );
+    assert!(
+        reviewer_spawns[0].1.contains("REVIEWER-BUILDER"),
+        "{}",
+        reviewer_spawns[0].1
+    );
+    assert!(
+        reviewer_spawns[1].1.contains("REVIEWER-REVIEWER"),
+        "{}",
+        reviewer_spawns[1].1
+    );
+    assert_eq!(
+        driver.prompted.len(),
+        1,
+        "the execution brief reaches the lifetime session"
+    );
+    assert_eq!(driver.prompted[0].0, "ses_1");
+    let review_execution_prompt = StagePromptStore::new().current(Stage::Test).await.unwrap().unwrap();
+    assert!(
+        driver.prompted[0].1.ends_with(&review_execution_prompt.content),
+        "the Test-keyed execution brief follows the header"
+    );
+    assert!(
+        driver.prompted[0].1.contains("REVIEWER-BUILDER"),
+        "the review execution work is briefed to the REVIEWER-BUILDER specialist (task 4.4): {}",
+        driver.prompted[0].1
+    );
+
+    // Go on the Test ticket: the TEST pair + the Done-keyed execution brief
+    // routing the test work to TEST-BUILDER.
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+    service
+        .spawn_for_stage_with(&mut driver, &mut herdr, &test_ref, Actor::Auto)
+        .await
+        .unwrap();
+    let test_spawns: Vec<_> = driver
+        .spawned
+        .iter()
+        .filter(|(_, title, _)| title.starts_with("KB-2 Test TEST-"))
+        .collect();
+    assert_eq!(
+        test_spawns.len(),
+        2,
+        "TEST-BUILDER + TEST-REVIEWER — the author/reviewer split holds at Test"
+    );
+    assert!(test_spawns[0].1.contains("TEST-BUILDER"), "{}", test_spawns[0].1);
+    assert!(test_spawns[1].1.contains("TEST-REVIEWER"), "{}", test_spawns[1].1);
+    assert_eq!(driver.prompted.len(), 1);
+    assert_eq!(driver.prompted[0].0, "ses_1");
+    let test_execution_prompt = StagePromptStore::new().current(Stage::Done).await.unwrap().unwrap();
+    assert!(
+        driver.prompted[0].1.ends_with(&test_execution_prompt.content),
+        "the Done-keyed execution brief follows the header"
+    );
+    assert!(
+        driver.prompted[0].1.contains("TEST-BUILDER"),
+        "the test execution work is briefed to the TEST-BUILDER specialist (task 4.4): {}",
+        driver.prompted[0].1
     );
 }
 
@@ -532,21 +611,31 @@ async fn try_spawn_is_a_noop_while_the_flag_is_off(_app: Application) {
     );
 }
 
-/// L4 — the guard, roster-context keyed (close-e2e-flow-divergences D2): a
+/// L4 — the guard, roster-context keyed AND liveness-aware (audit H3): a
 /// ticket whose TARGET roster (the stage's Go roster — ExecuteTasks here)
-/// already has runs skips the spawn even with the flag on (a retried Go never
-/// duplicates a roster). The dead port is the canary again — reaching the
-/// adapter would have failed the spawn.
+/// already has LIVE sub-agents skips the spawn even with the flag on (a
+/// retried Go never duplicates a roster). The dead port is the canary again —
+/// reaching the adapter would have failed the spawn.
 #[laravel::test(app = app_live_spawn)]
 async fn try_spawn_skips_when_the_target_roster_already_has_runs(_app: Application) {
     let reference = tasks_ticket("already spawned").await;
     for role in StandardRoster::roles_for(RosterKey::ExecuteTasks) {
+        let session_name = StandardRoster::session_name(&reference, Stage::Tasks, *role);
         AgentRunRepository
             .create(NewAgentRun {
                 ticket_reference: reference.clone(),
                 role: Some(*role),
-                session_name: StandardRoster::session_name(&reference, Stage::Tasks, *role),
+                session_name: session_name.clone(),
                 opencode_session_id: None,
+            })
+            .await
+            .unwrap();
+        SubAgentRepository
+            .create(NewSubAgent {
+                ticket_reference: reference.clone(),
+                role: *role,
+                name: role.display_name().to_string(),
+                session_name,
             })
             .await
             .unwrap();
@@ -569,21 +658,31 @@ async fn try_spawn_skips_when_the_target_roster_already_has_runs(_app: Applicati
     );
 }
 
-/// L4, the other side of the swap (close-e2e-flow-divergences D2): runs from
-/// a DIFFERENT roster context — the Tasks ticket's authoring pair, minted at
-/// create-tasks — do NOT block the Go roster. The dead port is the canary:
-/// the guard lets the spawn through, the adapter fails against it, and the
-/// failure is audited.
+/// L4, the other side of the swap (close-e2e-flow-divergences D2): LIVE
+/// sub-agents from a DIFFERENT roster context — the Tasks ticket's authoring
+/// pair, minted at create-tasks — do NOT block the Go roster. The dead port is
+/// the canary: the guard lets the spawn through, the adapter fails against it,
+/// and the failure is audited.
 #[laravel::test(app = app_live_spawn)]
 async fn try_spawn_does_not_skip_on_another_rosters_runs(_app: Application) {
     let reference = tasks_ticket("authored, not executed").await;
     for role in StandardRoster::roles_for(RosterKey::Tasks) {
+        let session_name = StandardRoster::session_name(&reference, Stage::Tasks, *role);
         AgentRunRepository
             .create(NewAgentRun {
                 ticket_reference: reference.clone(),
                 role: Some(*role),
-                session_name: StandardRoster::session_name(&reference, Stage::Tasks, *role),
+                session_name: session_name.clone(),
                 opencode_session_id: None,
+            })
+            .await
+            .unwrap();
+        SubAgentRepository
+            .create(NewSubAgent {
+                ticket_reference: reference.clone(),
+                role: *role,
+                name: role.display_name().to_string(),
+                session_name,
             })
             .await
             .unwrap();
@@ -609,10 +708,61 @@ async fn try_spawn_does_not_skip_on_another_rosters_runs(_app: Application) {
     );
 }
 
-/// The same-ticket roster swap (close-e2e-flow-divergences D2): Go on a
-/// Tasks ticket whose AUTHORING pair is still live spawns the ExecuteTasks
-/// pair AND archives the outgoing authoring pair as the incoming roster
-/// lands — the intra-ticket analogue of R4's predecessor archival.
+/// L4, the liveness side of the guard (audit H3): ARCHIVED runs never block a
+/// respawn — a ticket that stepped back to a stage it previously ran (rework)
+/// respawns that stage's roster instead of no-oping on its retired rows. The
+/// dead port is the canary: the guard lets the spawn through, the adapter
+/// fails, and the failure is audited.
+#[laravel::test(app = app_live_spawn)]
+async fn archived_runs_never_block_a_respawn(_app: Application) {
+    let reference = tasks_ticket("rework respawn").await;
+    for role in StandardRoster::roles_for(RosterKey::ExecuteTasks) {
+        let session_name = StandardRoster::session_name(&reference, Stage::Tasks, *role);
+        AgentRunRepository
+            .create(NewAgentRun {
+                ticket_reference: reference.clone(),
+                role: Some(*role),
+                session_name: session_name.clone(),
+                opencode_session_id: None,
+            })
+            .await
+            .unwrap();
+        SubAgentRepository
+            .create(NewSubAgent {
+                ticket_reference: reference.clone(),
+                role: *role,
+                name: role.display_name().to_string(),
+                session_name,
+            })
+            .await
+            .unwrap();
+    }
+    // The roster retires (the step-back archived it): the guard sees no LIVE
+    // ExecuteTasks sub-agents, so the spawn is NOT skipped.
+    for sub_agent in SubAgentRepository.live_for_ticket(&reference).await.unwrap() {
+        SubAgentRepository.mark_archived(sub_agent.db_id).await.unwrap();
+    }
+
+    LiveSpawnService::new()
+        .try_spawn(&reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    let events = app::application::event_log::EventLogService::new()
+        .events_for(&reference)
+        .await
+        .unwrap();
+    assert!(
+        events.iter().any(|event| event.kind == "agent_spawn_failed"),
+        "the archived roster did not block the respawn — the dead port failed it"
+    );
+}
+
+/// The same-ticket roster swap (close-e2e-flow-divergences D2; single-ticket
+/// lifecycle): Go on a Tasks ticket whose AUTHORING pair is still live spawns
+/// the ExecuteTasks pair AND archives the outgoing authoring pair BEFORE the
+/// incoming roster lands — one rule for every outgoing roster context (the
+/// previous stage's roster, the authoring pair, a rework's stale rosters).
 #[laravel::test]
 async fn go_on_an_authored_ticket_swaps_the_outgoing_roster_for_the_execute_pair(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
@@ -651,8 +801,9 @@ async fn go_on_an_authored_ticket_swaps_the_outgoing_roster_for_the_execute_pair
         "the execute pair spawns in roster order"
     );
 
-    // The outgoing pair archived as the incoming roster lands: its OpenCode
-    // sessions soft-archived through the driver, its runs' herdr tabs cleared.
+    // The outgoing pair archived BEFORE the incoming roster lands: its
+    // OpenCode sessions soft-archived through the driver, its runs' herdr
+    // tabs cleared.
     assert_eq!(
         driver.archived,
         ["ses_authoring_builder", "ses_authoring_reviewer"],
@@ -686,7 +837,8 @@ async fn go_on_an_authored_ticket_swaps_the_outgoing_roster_for_the_execute_pair
         "the execute pair stays live"
     );
 
-    // One SubAgentArchived event per outgoing sub-agent, on the swap detail.
+    // One SubAgentArchived event per outgoing sub-agent — the archival lands
+    // BEFORE the incoming roster spawns (task 4.3), on the stage-advance detail.
     let events = app::application::event_log::EventLogService::new()
         .events_for(&reference)
         .await
@@ -696,17 +848,17 @@ async fn go_on_an_authored_ticket_swaps_the_outgoing_roster_for_the_execute_pair
         kinds,
         [
             "sub_agent_renamed",
-            "sub_agent_spawned",
-            "sub_agent_spawned",
             "sub_agent_archived",
-            "sub_agent_archived"
+            "sub_agent_archived",
+            "sub_agent_spawned",
+            "sub_agent_spawned"
         ],
-        "acceptance + the execute pair + the authoring pair's swap archival"
+        "acceptance + the authoring pair's swap archival + the execute pair"
     );
     assert!(
         events
             .iter()
-            .all(|event| event.kind != "sub_agent_archived" || event.detail.contains("archived on the roster swap")),
+            .all(|event| event.kind != "sub_agent_archived" || event.detail.contains("archived on stage advance")),
         "the swap tailors the archival line: {:?}",
         events.iter().map(|event| &event.detail).collect::<Vec<_>>()
     );
@@ -756,21 +908,21 @@ async fn go_returns_ok_when_the_live_spawn_fails(app: Application) {
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
-    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
 
-    // The Tasks ticket's Go: the transition commits, the spawn fails against
+    // The ticket's Go: the transition commits, the spawn fails against
     // the dead port, the request stands.
-    app.post("/api/tickets/KB-3/go")
+    app.post("/api/tickets/KB-1/go")
         .await
         .assert_ok()
         .assert_json(serde_json::json!({ "ticket": { "stage": "tasks", "status": "in-progress" } }));
 
     assert!(
-        AgentRunRepository.for_ticket("KB-3").await.unwrap().is_empty(),
+        AgentRunRepository.for_ticket("KB-1").await.unwrap().is_empty(),
         "the failed spawn minted no run"
     );
     let events = app::application::event_log::EventLogService::new()
-        .events_for("KB-3")
+        .events_for("KB-1")
         .await
         .unwrap();
     assert!(
@@ -790,19 +942,19 @@ async fn go_without_the_flag_is_state_machine_only(app: Application) {
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
-    app.post("/api/tickets/KB-2/create-tasks").await.assert_ok();
+    app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
 
-    app.post("/api/tickets/KB-3/go")
+    app.post("/api/tickets/KB-1/go")
         .await
         .assert_ok()
         .assert_json(serde_json::json!({ "ticket": { "stage": "tasks", "status": "in-progress" } }));
 
     assert!(
-        AgentRunRepository.for_ticket("KB-3").await.unwrap().is_empty(),
+        AgentRunRepository.for_ticket("KB-1").await.unwrap().is_empty(),
         "the flag-off Go minted no run"
     );
     let events = app::application::event_log::EventLogService::new()
-        .events_for("KB-3")
+        .events_for("KB-1")
         .await
         .unwrap();
     assert!(events.iter().any(|event| event.kind == "stage_triggered"));
@@ -814,168 +966,132 @@ async fn go_without_the_flag_is_state_machine_only(app: Application) {
     );
 }
 
-/// add-agent-lifecycle-archive task 3 — chain close archives EVERY executed
-/// ticket's owning session (the spec's revision of the brief's singular
-/// phrasing: each stage's Go mints its OWN owning session, and R4 deliberately
-/// preserves predecessor owning agents through stage advance). One
-/// `owning_session_archived` event per archived session on THAT ticket's
-/// History, with the transition's actor; the run is stamped `Completed` (the
-/// D3 local record).
+/// add-agent-lifecycle-archive task 3 (single-ticket lifecycle) — the Done
+/// close archives the ticket's LIFETIME owning session (the one `{ref} KANBYTE`
+/// agent that survives every stage transition). One `owning_session_archived`
+/// event on the ticket's History, with the transition's actor; the run is
+/// stamped `Completed` (the D3 local record).
 #[laravel::test]
-async fn chain_close_archives_every_executed_tickets_owning_session(_app: Application) {
-    let references = chain_of(vec![
-        Stage::Brief,
-        Stage::Spec,
-        Stage::Tasks,
-        Stage::Review,
-        Stage::Test,
-    ])
-    .await;
-    assert_eq!(references, ["KB-1", "KB-2", "KB-3", "KB-4", "KB-5"]);
-    owning_run("KB-3", Some("ses_owner_3")).await;
-    owning_run("KB-4", Some("ses_owner_4")).await;
-    owning_run("KB-5", Some("ses_owner_5")).await;
+async fn done_close_archives_the_tickets_owning_session(_app: Application) {
+    let reference = stage_ticket(Stage::Test, "the closing ticket").await; // KB-1
+    owning_run(&reference, Some("ses_owner")).await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
     let archived = LiveSpawnService::new()
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-5", Actor::OverseerAgent)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::OverseerAgent)
         .await
         .unwrap();
 
-    assert_eq!(archived, 3, "the Tasks + Review + Test owning sessions archive");
-    assert_eq!(
-        driver.archived,
-        [
-            "ses_owner_3".to_string(),
-            "ses_owner_4".to_string(),
-            "ses_owner_5".to_string()
-        ],
-        "chain order — every executed ticket's owning session, not just the last"
-    );
+    assert_eq!(archived, 1, "the lifetime owning session archives");
+    assert_eq!(driver.archived, ["ses_owner".to_string()]);
+    let run = AgentRunRepository
+        .for_ticket(&reference)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|run| run.role.is_none())
+        .unwrap();
+    assert_eq!(run.status, RunStatus::Completed, "the local record stamps the run (D3)");
     let events = app::application::event_log::EventLogService::new();
-    for reference in ["KB-3", "KB-4", "KB-5"] {
-        let run = AgentRunRepository
-            .for_ticket(reference)
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|run| run.role.is_none())
-            .unwrap();
-        assert_eq!(
-            run.status,
-            RunStatus::Completed,
-            "the local record stamps {reference}'s run (D3)"
-        );
-        let recorded = events.events_for(reference).await.unwrap();
-        let owning: Vec<_> = recorded
-            .iter()
-            .filter(|event| event.kind == "owning_session_archived")
-            .collect();
-        assert_eq!(
-            owning.len(),
-            1,
-            "one owning_session_archived event on {reference}'s History"
-        );
-        assert_eq!(
-            owning[0].actor_channel(),
-            Some(Actor::OverseerAgent),
-            "the transition's actor is recorded"
-        );
-        assert!(
-            owning[0].detail.contains(&owning_session_name(reference)),
-            "the detail carries the session identity: {}",
-            owning[0].detail
-        );
-    }
+    let recorded = events.events_for(&reference).await.unwrap();
+    let owning: Vec<_> = recorded
+        .iter()
+        .filter(|event| event.kind == "owning_session_archived")
+        .collect();
+    assert_eq!(
+        owning.len(),
+        1,
+        "one owning_session_archived event on the ticket's History"
+    );
+    assert_eq!(
+        owning[0].actor_channel(),
+        Some(Actor::OverseerAgent),
+        "the transition's actor is recorded"
+    );
+    assert!(
+        owning[0].detail.contains(&owning_session_name(&reference)),
+        "the detail carries the session identity: {}",
+        owning[0].detail
+    );
+    // The ticket's workspace closes with it.
+    assert_eq!(herdr.closed_workspaces, [reference]);
 }
 
-/// No owning runs (the flag-off / unspawned chain): chain close is a no-op —
-/// no driver call, no stamp, no event.
+/// Nothing to archive (the flag-off / unspawned ticket): the Done close's
+/// archival legs are no-ops — no driver call, no stamp, no event.
 #[laravel::test]
-async fn chain_close_without_owning_runs_is_a_noop(_app: Application) {
-    chain_of(vec![
-        Stage::Brief,
-        Stage::Spec,
-        Stage::Tasks,
-        Stage::Review,
-        Stage::Test,
-    ])
-    .await;
+async fn done_close_without_anything_to_archive_is_a_noop(_app: Application) {
+    let reference = stage_ticket(Stage::Test, "nothing spawned").await; // KB-1
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
     let archived = LiveSpawnService::new()
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-5", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
 
     assert_eq!(archived, 0);
     assert!(driver.archived.is_empty());
-    let events = app::application::event_log::EventLogService::new();
-    for reference in ["KB-3", "KB-4", "KB-5"] {
-        assert!(
-            events
-                .events_for(reference)
-                .await
-                .unwrap()
-                .iter()
-                .all(|event| event.kind != "owning_session_archived"),
-            "nothing was archived on {reference}"
-        );
-    }
+    assert!(
+        app::application::event_log::EventLogService::new()
+            .events_for(&reference)
+            .await
+            .unwrap()
+            .iter()
+            .all(|event| event.kind != "owning_session_archived"),
+        "nothing was archived"
+    );
 }
 
-/// D4 per-session fail-soft + D3 idempotency: a failed archive is warned and
-/// the REMAINING sessions are still attempted; the failed run stays un-stamped
-/// (a retry re-attempts it), the archived run is `Completed` (a retry never
+/// D4 per-item fail-soft + D3 idempotency: a failed archive is warned and the
+/// REMAINING items are still attempted; the failed run stays un-stamped (a
+/// retry re-attempts it), the archived run is `Completed` (a retry never
 /// re-archives it), and the events stand exactly once — no failure event.
 #[laravel::test]
-async fn chain_close_is_fail_soft_per_session_and_retries_never_re_archive(_app: Application) {
-    chain_of(vec![Stage::Tasks, Stage::Review, Stage::Test]).await;
-    owning_run("KB-2", Some("ses_a")).await;
-    owning_run("KB-3", Some("ses_b")).await;
+async fn done_close_is_fail_soft_per_item_and_retries_never_re_archive(_app: Application) {
+    let reference = stage_ticket(Stage::Tasks, "fail-soft close").await; // KB-1
+    owning_run(&reference, Some("ses_a")).await;
     let mut driver = SelectiveFailDriver {
         fail_on: vec!["ses_a".to_string()],
         ..Default::default()
     };
     let mut herdr = RecordingHerdr::default();
+    // A live sub-agent rides the same close — leg 1 (the roster) archives
+    // before leg 2 (the owning session), so one failed item can't block the
+    // other's leg.
+    live_sub_agent(
+        &mut herdr,
+        &reference,
+        Stage::Tasks,
+        SubAgentRole::TaskBuilder,
+        "ses_sub",
+    )
+    .await;
     let service = LiveSpawnService::new();
     let events = app::application::event_log::EventLogService::new();
 
+    // First close: the sub-agent's session archives, the owning session's
+    // archive FAILS against the dead double.
     let archived = service
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-3", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
-    assert_eq!(archived, 1, "the failed session doesn't block the rest");
-    assert_eq!(
-        driver.attempts,
-        ["ses_a".to_string(), "ses_b".to_string()],
-        "the remaining session is still attempted"
+    assert_eq!(archived, 0, "the failed owning session doesn't count");
+    assert!(
+        SubAgentRepository.live_for_ticket(&reference).await.unwrap().is_empty(),
+        "the sub-agent leg stands despite the failed owning session"
     );
-    assert_eq!(driver.archived, ["ses_b".to_string()]);
-
-    let runs = AgentRunRepository.for_ticket("KB-2").await.unwrap();
+    let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
+    let owning = runs.iter().find(|run| run.role.is_none()).unwrap();
     assert_eq!(
-        runs[0].status,
+        owning.status,
         RunStatus::Active,
         "the failed archive left the run un-stamped"
     );
-    let runs = AgentRunRepository.for_ticket("KB-3").await.unwrap();
-    assert_eq!(runs[0].status, RunStatus::Completed);
-    assert_eq!(
-        events
-            .events_for("KB-3")
-            .await
-            .unwrap()
-            .iter()
-            .filter(|event| event.kind == "owning_session_archived")
-            .count(),
-        1
-    );
     assert!(
         events
-            .events_for("KB-2")
+            .events_for(&reference)
             .await
             .unwrap()
             .iter()
@@ -983,48 +1099,48 @@ async fn chain_close_is_fail_soft_per_session_and_retries_never_re_archive(_app:
         "no event for the failed archive (D4 — no failure event)"
     );
 
-    // The retried chain close: only the un-stamped run is re-attempted; the
-    // archived one is skipped (D3), and no event duplicates.
+    // The retried close (the server back): only the un-stamped owning run is
+    // re-attempted; the archived sub-agent is skipped (D3), and no event
+    // duplicates.
+    driver.fail_on.clear();
     let archived = service
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-3", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
-    assert_eq!(archived, 0);
+    assert_eq!(archived, 1);
     assert_eq!(
         driver.attempts,
-        ["ses_a".to_string(), "ses_b".to_string(), "ses_a".to_string()],
+        ["ses_sub".to_string(), "ses_a".to_string(), "ses_a".to_string()],
         "the retry re-attempts only the un-stamped run"
     );
-    assert_eq!(
-        events
-            .events_for("KB-3")
-            .await
-            .unwrap()
-            .iter()
-            .filter(|event| event.kind == "owning_session_archived")
-            .count(),
-        1,
-        "no duplicate event"
-    );
+    assert_eq!(driver.archived, ["ses_sub".to_string(), "ses_a".to_string()]);
+    let owning_events: Vec<_> = events
+        .events_for(&reference)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|event| event.kind == "owning_session_archived")
+        .collect();
+    assert_eq!(owning_events.len(), 1, "no duplicate event");
 }
 
 /// A pre-D-part-3b owning run (no session id): skipped quietly — no driver
 /// call, no stamp, no event.
 #[laravel::test]
 async fn an_owning_run_without_a_session_is_skipped_quietly(_app: Application) {
-    chain_of(vec![Stage::Tasks, Stage::Test]).await;
-    owning_run("KB-2", None).await;
+    let reference = stage_ticket(Stage::Tasks, "sessionless").await; // KB-1
+    owning_run(&reference, None).await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
     let archived = LiveSpawnService::new()
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-2", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
 
     assert_eq!(archived, 0);
     assert!(driver.archived.is_empty());
-    let runs = AgentRunRepository.for_ticket("KB-2").await.unwrap();
+    let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
     assert_eq!(
         runs[0].status,
         RunStatus::Active,
@@ -1032,28 +1148,29 @@ async fn an_owning_run_without_a_session_is_skipped_quietly(_app: Application) {
     );
 }
 
-/// Task 4.2 — Done full closure (align-agent-lifecycle D3): chain close removes
-/// EVERY live agent of the chain from tab/group/OpenCode — each live stage
-/// roster chain-wide (TEST-* included: tab closed + handle cleared + session
-/// soft-archived), the lifetime owning agent (tab + handle + session) — and
-/// closes the chain's workspaces AFTER the tabs are gone. A retried chain close
-/// skips the completed work: no re-archive, no duplicate events.
+/// Task 4.2 — Done full closure (align-agent-lifecycle D3; single-ticket
+/// lifecycle): the Done close removes EVERY live agent of the ticket from
+/// tab/group/OpenCode — every live stage roster on the one ticket (the final
+/// stage's included: tab closed + handle cleared + session soft-archived), the
+/// lifetime owning agent (tab + handle + session) — and closes the ticket's
+/// workspace AFTER the tabs are gone. A retried Done close skips the completed
+/// work: no re-archive, no duplicate events.
 #[laravel::test]
 async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Application) {
-    let references = chain_of(vec![Stage::Tasks, Stage::Review, Stage::Test]).await;
-    assert_eq!(references, ["KB-1", "KB-2", "KB-3"]);
+    let reference = stage_ticket(Stage::Test, "the full closure").await; // KB-1
+    assert_eq!(reference, "KB-1");
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
-    // The lifetime owning agent on the chain ROOT (the lifetime model's shape:
-    // one role-`None` run with its tab), plus live rosters on the Tasks and
-    // Test tickets — the Test roster is the stage-advance gap D3.1 closes
-    // (no later trigger ever archives it). KB-2 carries none (the traversal
-    // skips run-less tickets gracefully).
-    lifetime_owning_run(&mut herdr, "KB-1", "ses_lifetime").await;
+    // The lifetime owning agent on the ticket itself (the lifetime model's
+    // shape: one role-`None` run with its tab), plus live rosters across the
+    // ticket's stages — the final stage's roster included (stage advance
+    // archives only the OUTGOING roster, so Done close is what retires the
+    // last one).
+    lifetime_owning_run(&mut herdr, &reference, "ses_lifetime").await;
     live_sub_agent(
         &mut herdr,
-        "KB-1",
+        &reference,
         Stage::Tasks,
         SubAgentRole::TaskBuilder,
         "ses_builder",
@@ -1061,7 +1178,7 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
     .await;
     live_sub_agent(
         &mut herdr,
-        "KB-1",
+        &reference,
         Stage::Tasks,
         SubAgentRole::TaskExecutor,
         "ses_executor",
@@ -1069,7 +1186,7 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
     .await;
     live_sub_agent(
         &mut herdr,
-        "KB-3",
+        &reference,
         Stage::Test,
         SubAgentRole::TestBuilder,
         "ses_test_builder",
@@ -1077,7 +1194,7 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
     .await;
     live_sub_agent(
         &mut herdr,
-        "KB-3",
+        &reference,
         Stage::Test,
         SubAgentRole::TestReviewer,
         "ses_test_reviewer",
@@ -1086,26 +1203,26 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
 
     let service = LiveSpawnService::new();
     let archived = service
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-3", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
 
     // Leg 2 — the lifetime owning agent: session soft-archived (never hard-
-    // deleted), run stamped, one event on the root's History.
+    // deleted), run stamped, one event on the ticket's History.
     assert_eq!(archived, 1, "the lifetime owning session archives");
     assert!(
         driver.archived.contains(&"ses_lifetime".to_string()),
         "the lifetime session soft-archives: {:?}",
         driver.archived
     );
-    let runs = AgentRunRepository.for_ticket("KB-1").await.unwrap();
+    let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
     let owning = runs.iter().find(|run| run.role.is_none()).unwrap();
     assert_eq!(owning.status, RunStatus::Completed, "the local record stamps the run");
     assert!(owning.herdr_tab().is_none(), "the owning tab's handle clears (D3.2)");
     let events = app::application::event_log::EventLogService::new();
     assert_eq!(
         events
-            .events_for("KB-1")
+            .events_for(&reference)
             .await
             .unwrap()
             .iter()
@@ -1114,9 +1231,8 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
         1
     );
 
-    // Leg 1 — every live roster chain-wide (TEST-* included): sessions
-    // soft-archived, sub-agents marked, handles cleared, events on each
-    // ticket's History.
+    // Leg 1 — every live roster on the ticket: sessions soft-archived,
+    // sub-agents marked, handles cleared, events on the ticket's History.
     for session in ["ses_builder", "ses_executor", "ses_test_builder", "ses_test_reviewer"] {
         assert!(
             driver.archived.contains(&session.to_string()),
@@ -1124,43 +1240,39 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
             driver.archived
         );
     }
-    for reference in ["KB-1", "KB-3"] {
-        assert!(
-            SubAgentRepository.live_for_ticket(reference).await.unwrap().is_empty(),
-            "the {reference} roster leaves the live set (D3.1)"
-        );
-        let recorded = events.events_for(reference).await.unwrap();
-        let archived_events: Vec<_> = recorded
+    assert!(
+        SubAgentRepository.live_for_ticket(&reference).await.unwrap().is_empty(),
+        "the ticket's rosters leave the live set (D3.1)"
+    );
+    let recorded = events.events_for(&reference).await.unwrap();
+    let archived_events: Vec<_> = recorded
+        .iter()
+        .filter(|event| event.kind == "sub_agent_archived")
+        .collect();
+    assert_eq!(
+        archived_events.len(),
+        4,
+        "one SubAgentArchived event per sub-agent on the ticket"
+    );
+    assert!(
+        archived_events
             .iter()
-            .filter(|event| event.kind == "sub_agent_archived")
-            .collect();
-        assert_eq!(
-            archived_events.len(),
-            2,
-            "one SubAgentArchived event per sub-agent on {reference}"
-        );
-        assert!(
-            archived_events
-                .iter()
-                .all(|event| event.detail.contains("archived at chain close")),
-            "the detail marks the chain-close archival"
-        );
-    }
-    for reference in ["KB-1", "KB-3"] {
-        for run in AgentRunRepository.for_ticket(reference).await.unwrap() {
-            if run.role.is_some() {
-                assert!(run.herdr_tab().is_none(), "the {reference} roster tab's handle clears");
-            }
+            .all(|event| event.detail.contains("archived at Done close")),
+        "the detail marks the Done-close archival"
+    );
+    for run in AgentRunRepository.for_ticket(&reference).await.unwrap() {
+        if run.role.is_some() {
+            assert!(run.herdr_tab().is_none(), "the roster tab's handle clears");
         }
     }
     // Every agent's herdr tab closed (4 roster tabs + the owning tab).
     assert_eq!(herdr.closed.len(), 5, "every tab closes");
     for session_name in [
-        "KB-1 Brief KANBYTE",
+        "KB-1 KANBYTE",
         "KB-1 Tasks TASK-BUILDER",
         "KB-1 Tasks TASK-EXECUTOR",
-        "KB-3 Test TEST-BUILDER",
-        "KB-3 Test TEST-REVIEWER",
+        "KB-1 Test TEST-BUILDER",
+        "KB-1 Test TEST-REVIEWER",
     ] {
         assert!(
             herdr.archived.contains(&session_name.to_string()),
@@ -1169,12 +1281,12 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
         );
     }
 
-    // Leg 3 — the chain's workspaces close AFTER the tabs are gone
-    // (D3.3), label-resolved per chain ref.
+    // Leg 3 — the ticket's workspace closes AFTER the tabs are gone (D3.3),
+    // label-resolved by the ticket's reference.
     assert_eq!(
         herdr.closed_workspaces,
-        ["KB-1", "KB-2", "KB-3"],
-        "the chain's workspaces close in chain order"
+        ["KB-1"],
+        "the ticket's workspace closes at Done"
     );
     let first_workspace = herdr
         .actions
@@ -1188,58 +1300,55 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
         last_tab_action
             .zip(first_workspace)
             .is_some_and(|(tabs, workspace)| tabs < workspace),
-        "the workspaces close only after every tab is gone: {:?}",
+        "the workspace closes only after every tab is gone: {:?}",
         herdr.actions
     );
 
-    // Idempotency — the retried chain close skips the completed work: no
+    // Idempotency — the retried Done close skips the completed work: no
     // re-archive, no duplicate events (the workspace leg re-runs by contract —
     // the real adapter's label lookup misses and no-ops).
     let archived = service
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-3", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
     assert_eq!(archived, 0, "the Completed run is skipped");
     assert_eq!(driver.archived.len(), 5, "no session re-archives");
-    for reference in ["KB-1", "KB-3"] {
-        assert_eq!(
-            events
-                .events_for(reference)
-                .await
-                .unwrap()
-                .iter()
-                .filter(|event| event.kind == "sub_agent_archived")
-                .count(),
-            2,
-            "no duplicate archival event on {reference}"
-        );
-    }
+    assert_eq!(
+        events
+            .events_for(&reference)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|event| event.kind == "sub_agent_archived")
+            .count(),
+        4,
+        "no duplicate archival event"
+    );
 }
 
-/// Task 4.2 — the workspace leg is scoped to the chain (D3.3): tickets outside
-/// the closing chain keep their workspaces ("a non-Done ticket's workspace
-/// remains untouched" — the spec's scenario; the traversal stops at the chain).
+/// Task 4.2 — the workspace leg is scoped to the ticket (D3.3): tickets
+/// outside the closing one keep their workspaces ("a non-Done ticket's
+/// workspace remains untouched" — the spec's scenario).
 #[laravel::test]
-async fn chain_close_leaves_other_tickets_workspaces_untouched(_app: Application) {
-    // KB-1: a standalone ticket (its own chain, never closing); KB-2..KB-3:
-    // the closing chain.
-    let outside = stage_ticket(Stage::Tasks, "outside the chain").await;
-    assert_eq!(outside, "KB-1");
-    let references = chain_of(vec![Stage::Tasks, Stage::Test]).await;
-    assert_eq!(references, ["KB-2", "KB-3"]);
-    owning_run("KB-3", Some("ses_only")).await;
+async fn done_close_leaves_other_tickets_workspaces_untouched(_app: Application) {
+    // KB-1: the closing ticket; KB-2: a standalone ticket that stays open.
+    let closing = stage_ticket(Stage::Test, "the closer").await;
+    assert_eq!(closing, "KB-1");
+    let outside = stage_ticket(Stage::Tasks, "outside the close").await;
+    assert_eq!(outside, "KB-2");
+    owning_run(&closing, Some("ses_only")).await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
     LiveSpawnService::new()
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-3", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &closing, Actor::Auto)
         .await
         .unwrap();
 
     assert_eq!(
         herdr.closed_workspaces,
-        ["KB-2", "KB-3"],
-        "only the closing chain's workspaces go"
+        ["KB-1"],
+        "only the closing ticket's workspace goes"
     );
     assert!(
         !herdr.closed_workspaces.contains(&outside),
@@ -1252,18 +1361,18 @@ async fn chain_close_leaves_other_tickets_workspaces_untouched(_app: Application
 /// STILL attempted — cleanup of what exists never depends on the organization
 /// surface.
 #[laravel::test]
-async fn chain_close_attempted_when_herdr_is_absent(_app: Application) {
-    chain_of(vec![Stage::Tasks, Stage::Test]).await; // KB-1, KB-2
+async fn done_close_attempted_when_herdr_is_absent(_app: Application) {
+    let reference = stage_ticket(Stage::Test, "absent herdr").await; // KB-1
     let mut driver = RecordingDriver::default();
     let mut herdr = RealHerdr::new("/nonexistent/herdr-binary");
 
-    owning_run("KB-1", Some("ses_own")).await;
+    owning_run(&reference, Some("ses_own")).await;
     // A live sub-agent paired to its run (the roster leg's OpenCode side keys
     // off the run's session id); no tab — the herdr leg degrades anyway.
-    let session_name = StandardRoster::session_name("KB-2", Stage::Test, SubAgentRole::TestBuilder);
+    let session_name = StandardRoster::session_name(&reference, Stage::Test, SubAgentRole::TestBuilder);
     AgentRunRepository
         .create(NewAgentRun {
-            ticket_reference: "KB-2".to_string(),
+            ticket_reference: reference.clone(),
             role: Some(SubAgentRole::TestBuilder),
             session_name: session_name.clone(),
             opencode_session_id: Some("ses_test".to_string()),
@@ -1272,7 +1381,7 @@ async fn chain_close_attempted_when_herdr_is_absent(_app: Application) {
         .unwrap();
     SubAgentRepository
         .create(NewSubAgent {
-            ticket_reference: "KB-2".to_string(),
+            ticket_reference: reference.clone(),
             role: SubAgentRole::TestBuilder,
             name: SubAgentRole::TestBuilder.display_name().to_string(),
             session_name,
@@ -1281,7 +1390,7 @@ async fn chain_close_attempted_when_herdr_is_absent(_app: Application) {
         .unwrap();
 
     let archived = LiveSpawnService::new()
-        .archive_chain_owning_sessions_with(&mut driver, &mut herdr, "KB-2", Actor::Auto)
+        .archive_ticket_owning_sessions_with(&mut driver, &mut herdr, &reference, Actor::Auto)
         .await
         .unwrap();
 
@@ -1297,37 +1406,28 @@ async fn chain_close_attempted_when_herdr_is_absent(_app: Application) {
         driver.archived
     );
     assert!(
-        SubAgentRepository.live_for_ticket("KB-2").await.unwrap().is_empty(),
+        SubAgentRepository.live_for_ticket(&reference).await.unwrap().is_empty(),
         "the KanByte-side roster archival stands"
     );
 }
 
-/// The chain-close glue never fails the committed test-outcome transition
-/// (D4 at the HTTP layer): with the OpenCode server down, the Done ticket is
-/// still born and the request stands — the failure is warned, never raised,
+/// The Done-close glue never fails the committed test-outcome transition
+/// (D4 at the HTTP layer): with the OpenCode server down, the ticket still
+/// lands Done and the request stands — the failure is warned, never raised,
 /// and no failure event is recorded (archival is cleanup, not the
 /// transition's payload).
 #[laravel::test(app = app_live_spawn)]
-async fn test_outcome_advance_stands_when_the_chain_close_archive_fails(app: Application) {
-    let test_ref = TicketRepository
-        .create(NewTicket {
-            title: "final test".to_string(),
-            description: "the chain-close fail-soft test".to_string(),
-            stage: Stage::Test,
-            tags: vec![],
-        })
-        .await
-        .unwrap()
-        .reference;
-    owning_run(&test_ref, Some("ses_dead_port")).await;
+async fn test_outcome_advance_stands_when_the_done_close_archive_fails(app: Application) {
+    let reference = stage_ticket(Stage::Test, "final test").await; // KB-1
+    owning_run(&reference, Some("ses_dead_port")).await;
 
-    app.post(format!("/api/tickets/{test_ref}/test-outcome"))
+    app.post(format!("/api/tickets/{reference}/test-outcome"))
         .json(serde_json::json!({ "outcome": "advance" }))
         .await
         .assert_ok()
         .assert_json(serde_json::json!({ "ticket": { "stage": "done", "status": "done" } }));
 
-    let runs = AgentRunRepository.for_ticket(&test_ref).await.unwrap();
+    let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
     let run = runs.into_iter().find(|run| run.role.is_none()).unwrap();
     assert_eq!(
         run.status,
@@ -1335,7 +1435,7 @@ async fn test_outcome_advance_stands_when_the_chain_close_archive_fails(app: App
         "the failed archive left the run un-stamped (a retry re-attempts it)"
     );
     let events = app::application::event_log::EventLogService::new()
-        .events_for(&test_ref)
+        .events_for(&reference)
         .await
         .unwrap();
     assert!(
@@ -1343,18 +1443,18 @@ async fn test_outcome_advance_stands_when_the_chain_close_archive_fails(app: App
         "no failure event — archival is cleanup, not the transition's payload (D4)"
     );
     assert!(
-        events.iter().any(|event| event.kind == "ticket_closed"),
+        events.iter().any(|event| event.kind == "stage_triggered"),
         "the transition's own events stand"
     );
 }
 
 // --- align-agent-lifecycle: the lifetime ticket agent + all-stage rosters ---
 //
-// The lifetime model (D1/D2): ONE owning agent per CHAIN — created at brief
-// time (or lazily ensured) — surviving every stage transition; every stage
-// trigger spawns the diagram's roster in the stage ticket's workspace and
-// prompts the LIFETIME session. Hermetic: the generic cores are driven with the
-// recording fakes (no live server, no herdr).
+// The lifetime model (D1/D2; single-ticket lifecycle): ONE owning agent per
+// TICKET — created at brief time (or lazily ensured) — surviving every stage
+// transition; every stage trigger spawns the diagram's roster in the ticket's
+// ONE workspace and prompts the LIFETIME session. Hermetic: the generic cores
+// are driven with the recording fakes (no live server, no herdr).
 
 /// A ticket at the given stage with a descriptive title.
 async fn stage_ticket(stage: Stage, title: &str) -> String {
@@ -1370,13 +1470,16 @@ async fn stage_ticket(stage: Stage, title: &str) -> String {
         .reference
 }
 
-/// Task 2.1 — brief creation spawns the chain's LIFETIME owning agent (owning
-/// run on the ROOT + session + tab) alongside the BRIEF roster
-/// (BRIEF-REVIEWER), with NO prompt (the brief is not green-lit yet).
+/// Task 2.1 + task 4.4 routing — brief creation spawns the ticket's LIFETIME
+/// owning agent (owning run on the ticket itself + session + tab) alongside
+/// the BRIEF roster (BRIEF-REVIEWER), with NO prompt (the brief is not
+/// green-lit yet). The 4.4 split: the lifetime agent ({ref} KANBYTE) owns,
+/// coordinates, AND authors the opening Brief — BRIEF-REVIEWER is its
+/// reviewer, so the Brief roster is the reviewer alone (no author pair).
 #[laravel::test]
 async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
-    let brief_ref = stage_ticket(Stage::Brief, "lifetime work").await; // KB-1 (root)
+    let brief_ref = stage_ticket(Stage::Brief, "lifetime work").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
@@ -1386,11 +1489,11 @@ async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Applica
         .await
         .unwrap();
 
-    // The lifetime owning agent: session created + renamed on the root.
+    // The lifetime owning agent: session created + renamed on the ticket.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
-        "the lifetime agent is renamed to the root ref + ' Brief KANBYTE' (add-session-naming)"
+        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        "the lifetime agent is renamed to the ticket ref + ' KANBYTE' (add-session-naming)"
     );
     // The BRIEF roster: BRIEF-REVIEWER spawns under the lifetime session.
     assert_eq!(driver.spawned.len(), 1, "the BRIEF roster is one reviewer");
@@ -1402,31 +1505,30 @@ async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Applica
     assert_eq!(driver.spawned[0].0, "ses_1", "parented by the lifetime session");
     // NO prompt at brief creation (the brief is not green-lit yet).
     assert!(driver.prompted.is_empty(), "brief creation delivers no prompt");
-    // The lifetime run (role None) + the BRIEF-REVIEWER run, both on the root.
+    // The lifetime run (role None) + the BRIEF-REVIEWER run, both on the ticket.
     let runs = AgentRunRepository.for_ticket(&brief_ref).await.unwrap();
     assert_eq!(runs.len(), 2, "the lifetime run + the BRIEF-REVIEWER");
     assert!(
         runs.iter().any(|run| run.role.is_none()),
-        "the lifetime owning run is recorded on the chain root"
+        "the lifetime owning run is recorded on the ticket itself"
     );
-    // Both tabs land in the brief ticket's workspace.
+    // Both tabs land in the ticket's ONE workspace.
     assert_eq!(herdr.opened.len(), 2);
     assert!(
         herdr.opened_in.iter().all(|workspace| *workspace == herdr.opened_in[0]),
-        "the lifetime + BRIEF tabs share the brief workspace: {:?}",
+        "the lifetime + BRIEF tabs share the ticket workspace: {:?}",
         herdr.opened_in
     );
 }
 
 /// Task 2.3 + 3.2 — the create-spec trigger swaps the BRIEF-REVIEWER out
-/// (session archived), spawns the SPEC roster in the SPEC ticket's OWN
-/// workspace, and delivers the versioned SPEC prompt to the LIFETIME session
-/// (not a fresh one).
+/// (session archived), spawns the SPEC roster in the ticket's ONE workspace
+/// (the SAME ticket — the stage advanced in place), and delivers the versioned
+/// SPEC prompt to the LIFETIME session (not a fresh one).
 #[laravel::test]
 async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
-    let refs = chain_of(vec![Stage::Brief, Stage::Spec]).await; // KB-1 brief, KB-2 spec
-    let (brief_ref, spec_ref) = (&refs[0], &refs[1]);
+    let ticket_ref = stage_ticket(Stage::Brief, "spec swap").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
@@ -1434,17 +1536,21 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
     // Brief creation first: the lifetime agent + BRIEF-REVIEWER (the roster the
     // spec trigger must swap out).
     service
-        .spawn_at_brief_with(&mut driver, &mut herdr, brief_ref, Actor::Auto)
+        .spawn_at_brief_with(&mut driver, &mut herdr, &ticket_ref, Actor::Auto)
         .await
         .unwrap();
     let brief_reviewer_session = "ses_2".to_string();
+
+    // The ticket's stage advances in place (what the create-spec trigger does
+    // before this core fires).
+    TicketRepository.set_stage(&ticket_ref, Stage::Spec).await.unwrap();
 
     // The create-spec trigger.
     service
         .spawn_roster_at_trigger_with(
             &mut driver,
             &mut herdr,
-            spec_ref,
+            &ticket_ref,
             RosterKey::Spec,
             Stage::Spec,
             Actor::Auto,
@@ -1452,18 +1558,18 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
         .await
         .unwrap();
 
-    // The BRIEF-REVIEWER's session is archived (swapped out at the next trigger).
+    // The BRIEF-REVIEWER's session is archived (swapped out at the trigger).
     assert!(
         driver.archived.contains(&brief_reviewer_session),
         "the BRIEF-REVIEWER session archives: {:?}",
         driver.archived
     );
     // The SPEC roster: writer + reviewer, parented by the LIFETIME session
-    // (ses_1), landing in the SPEC ticket's workspace.
+    // (ses_1), landing in the ticket's ONE workspace.
     let spec_spawns: Vec<_> = driver
         .spawned
         .iter()
-        .filter(|(_, title, _)| title.starts_with("KB-2 Spec SPEC-"))
+        .filter(|(_, title, _)| title.starts_with("KB-1 Spec SPEC-"))
         .collect();
     assert_eq!(spec_spawns.len(), 2, "SPEC-WRITER + SPEC-REVIEWER");
     assert!(
@@ -1482,30 +1588,39 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
         prompt.ends_with(&spec_prompt.content),
         "the SPEC stage prompt follows the header"
     );
-    // Each roster in its OWN workspace: the brief and spec tickets get distinct
-    // workspaces, and each tab lands in the right one.
-    let brief_ws = herdr.workspaces.iter().find(|(r, _)| r == brief_ref).unwrap().1;
-    let spec_ws = herdr.workspaces.iter().find(|(r, _)| r == spec_ref).unwrap().1;
-    assert_ne!(brief_ws, spec_ws, "the brief and spec tickets get distinct workspaces");
-    for (id, workspace) in herdr.opened_ids.iter().zip(herdr.opened_in.iter()) {
-        let expected = if id == "ses_3" || id == "ses_4" {
-            spec_ws
-        } else {
-            brief_ws
-        };
-        assert_eq!(*workspace, expected, "the {id} tab lands in its stage's workspace");
-    }
+    // Task 4.4 routing — the spec authoring work is briefed to the
+    // SPEC-WRITER specialist (the prompt's routing cell), not performed by
+    // the lifetime agent.
+    assert!(
+        prompt.contains("SPEC-WRITER"),
+        "the spec authoring work is briefed to the SPEC-WRITER specialist (task 4.4): {prompt}"
+    );
+    assert!(
+        prompt.contains("briefs the spec writer agent"),
+        "the prompt's routing passes the spec work to the spec writer (task 4.4): {prompt}"
+    );
+    // ONE workspace for the ticket: every tab — the lifetime agent's, the
+    // archived BRIEF-REVIEWER's, and the SPEC roster's — lands inside it.
+    assert_eq!(herdr.workspaces.len(), 1, "the ticket's ONE workspace");
+    assert!(
+        herdr.opened_in.iter().all(|workspace| *workspace == herdr.opened_in[0]),
+        "every tab lands in the ticket's workspace: {:?}",
+        herdr.opened_in
+    );
 }
 
 /// Task 3.1 — the create-tasks trigger spawns the tasks-AUTHORING roster
 /// (TASK-BUILDER / TASK-REVIEWER — `RosterKey::Tasks`, distinct from the Go
-/// trigger's `ExecuteTasks` pair) in the tasks ticket's workspace, and delivers
-/// the versioned TASKS prompt to the lifetime agent (lazily ensured on the root).
+/// trigger's `ExecuteTasks` pair) in the ticket's ONE workspace, and delivers
+/// the versioned TASKS prompt to the lifetime agent (lazily ensured on the
+/// ticket itself).
 #[laravel::test]
 async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agent(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
-    let refs = chain_of(vec![Stage::Spec, Stage::Tasks]).await; // KB-1 spec (root), KB-2 tasks
-    let (spec_ref, tasks_ref) = (&refs[0], &refs[1]);
+    let ticket_ref = stage_ticket(Stage::Spec, "tasks authoring").await; // KB-1
+    // The ticket's stage advances in place (what the create-tasks trigger does
+    // before this core fires).
+    TicketRepository.set_stage(&ticket_ref, Stage::Tasks).await.unwrap();
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
@@ -1514,7 +1629,7 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
         .spawn_roster_at_trigger_with(
             &mut driver,
             &mut herdr,
-            tasks_ref,
+            &ticket_ref,
             RosterKey::Tasks,
             Stage::Tasks,
             Actor::Auto,
@@ -1522,17 +1637,17 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
         .await
         .unwrap();
 
-    // The lifetime agent is lazily ensured on the ROOT (the spec ticket).
+    // The lifetime agent is lazily ensured on the ticket itself.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
-        "the lifetime agent is minted on the chain root"
+        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        "the lifetime agent is minted on the ticket itself"
     );
-    // The TASKS authoring roster: builder + reviewer on the tasks ticket.
+    // The TASKS authoring roster: builder + reviewer on the ticket.
     let tasks_spawns: Vec<_> = driver
         .spawned
         .iter()
-        .filter(|(_, title, _)| title.starts_with("KB-2 Tasks TASK-"))
+        .filter(|(_, title, _)| title.starts_with("KB-1 Tasks TASK-"))
         .collect();
     assert_eq!(tasks_spawns.len(), 2, "TASK-BUILDER + TASK-REVIEWER");
     assert!(tasks_spawns[0].1.contains("TASK-BUILDER"), "{}", tasks_spawns[0].1);
@@ -1545,16 +1660,26 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
         driver.prompted[0].1.ends_with(&tasks_prompt.content),
         "the TASKS stage prompt follows the header"
     );
-    let _ = spec_ref;
+    // Task 4.4 routing — the task-AUTHORING work is briefed to the
+    // TASK-BUILDER specialist (the authoring pair's author), distinct from
+    // the execute brief Go delivers.
+    assert!(
+        driver.prompted[0].1.contains("TASK-BUILDER"),
+        "the authoring work is briefed to the TASK-BUILDER specialist (task 4.4): {}",
+        driver.prompted[0].1
+    );
 }
 
-/// Task 2.3 — the green-light trigger delivers the versioned BRIEF prompt to
-/// the lifetime session and spawns NO roster (the BRIEF roster already landed
-/// at brief creation).
+/// Task 2.3 + task 4.4 routing — the green-light trigger delivers the
+/// versioned BRIEF prompt to the LIFETIME session and spawns NO roster (the
+/// BRIEF roster already landed at brief creation). The 4.4 routing point:
+/// the opening-Brief authoring work is briefed to the lifetime agent itself
+/// (it authors the Brief; BRIEF-REVIEWER reviews it) — never passed to a
+/// sub-agent.
 #[laravel::test]
 async fn green_light_prompts_the_lifetime_agent_without_a_roster(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
-    let brief_ref = stage_ticket(Stage::Brief, "green work").await; // KB-1 (root)
+    let brief_ref = stage_ticket(Stage::Brief, "green work").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
@@ -1581,45 +1706,53 @@ async fn green_light_prompts_the_lifetime_agent_without_a_roster(_app: Applicati
         driver.prompted[0].1.ends_with(&brief_prompt.content),
         "the BRIEF stage prompt follows the header"
     );
+    // Task 4.4 routing — the prompt IS the opening-Brief authoring work, and
+    // it went to the LIFETIME agent (which authors the Brief; BRIEF-REVIEWER
+    // reviews it), not to a sub-agent.
+    assert!(
+        driver.prompted[0].1.contains("populate the UI required fields"),
+        "the BRIEF prompt is the Brief authoring work briefed to the lifetime agent (task 4.4): {}",
+        driver.prompted[0].1
+    );
     // NO roster spawns at green light.
     assert!(driver.spawned.is_empty(), "green light spawns no roster");
 }
 
-/// Task 2.2 — the Go retarget's lazy-ensure path: a chain with NO lifetime run
-/// (pre-change / gate-off history) gets one ensured on the chain ROOT when Go
-/// fires, and the stage roster + prompt ride that lifetime agent (no fresh
-/// per-stage owning session).
+/// Task 2.2 — the Go retarget's lazy-ensure path: a ticket with NO lifetime run
+/// (pre-change / gate-off history) gets one ensured on ITSELF when Go fires,
+/// and the stage roster + prompt ride that lifetime agent (no fresh per-stage
+/// owning session).
 #[laravel::test]
-async fn go_lazily_ensures_the_lifetime_agent_for_a_chain_without_one(_app: Application) {
+async fn go_lazily_ensures_the_lifetime_agent_on_a_ticket_without_one(_app: Application) {
     StagePromptStore::new().seed_if_empty().await.unwrap();
-    let refs = chain_of(vec![Stage::Brief, Stage::Spec, Stage::Tasks]).await; // KB-1..KB-3
-    let tasks_ref = &refs[2];
+    let tasks_ref = tasks_ticket("lazy ensure").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
 
-    // Go on the Tasks ticket: no lifetime run exists yet → lazily ensure on root.
+    // Go on the Tasks ticket: no lifetime run exists yet → lazily ensure on
+    // the ticket itself.
     service
-        .spawn_for_stage_with(&mut driver, &mut herdr, tasks_ref, Actor::Auto)
+        .spawn_for_stage_with(&mut driver, &mut herdr, &tasks_ref, Actor::Auto)
         .await
         .unwrap();
 
-    // The lifetime agent is minted on the ROOT (KB-1), not the Tasks ticket.
+    // The lifetime agent is minted on the ticket itself.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 Brief KANBYTE".to_string())],
-        "the lifetime agent is ensured on the chain root"
+        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        "the lifetime agent is ensured on the ticket itself"
     );
-    let root_runs = AgentRunRepository.for_ticket(&refs[0]).await.unwrap();
+    let ticket_runs = AgentRunRepository.for_ticket(&tasks_ref).await.unwrap();
     assert!(
-        root_runs.iter().any(|run| run.role.is_none()),
-        "the owning run lands on the chain root"
+        ticket_runs.iter().any(|run| run.role.is_none()),
+        "the owning run lands on the ticket"
     );
-    // The ExecuteTasks roster spawns on the Tasks ticket (KB-3).
+    // The ExecuteTasks roster spawns on the ticket.
     let exec_spawns: Vec<_> = driver
         .spawned
         .iter()
-        .filter(|(_, title, _)| title.starts_with("KB-3 Tasks TASK-EXECUTOR"))
+        .filter(|(_, title, _)| title.starts_with("KB-1 Tasks TASK-EXECUTOR"))
         .collect();
     assert_eq!(exec_spawns.len(), 2, "the TASK-EXECUTOR pair");
     // The stage prompt reaches the lifetime session.

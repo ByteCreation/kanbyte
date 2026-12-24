@@ -5,7 +5,7 @@
 
 export type Stage = 'brief' | 'spec' | 'tasks' | 'review' | 'test' | 'done';
 
-export type TicketStatus = 'pending' | 'green-lit' | 'in-progress' | 'closed' | 'done' | 'inactive';
+export type TicketStatus = 'pending' | 'green-lit' | 'in-progress' | 'done' | 'inactive';
 
 /** A ticket resource — `GET /api/board` / `GET /api/tickets/{reference}`. */
 export interface TicketResource {

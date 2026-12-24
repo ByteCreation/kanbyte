@@ -3,8 +3,8 @@
 //! Every repository write is read back through the domain traits: minted ids,
 //! append-only artifact versions, dependency gating, agent-run lifecycle
 //! (heartbeat / sign-off / error / thinking fallback / herdr tab), the full
-//! 20-kind event log (R1 categories plus the ticket-lifecycle R4 soft-delete /
-//! restore kinds), chain traversal with rework cycles, and the schema-only
+//! 21-kind event log (R1 categories plus the ticket-lifecycle R4 soft-delete /
+//! restore kinds), in-place stage advancement, and the schema-only
 //! stage_prompts / agent_tokens tables (G7 additions; N2 — fake tokens only).
 
 use laravel::Application;
@@ -13,12 +13,10 @@ use laravel::model::create;
 use app::domain::agent::StandardRoster;
 use app::domain::{
     Actor, AgentRun as AgentRunTrait, Artifact as ArtifactTrait, ArtifactVersion, Dependency, DependencyStatuses,
-    DependencyTarget, EdgeKind, EventKind, HerdrTabId, Roster, RunStatus, Stage, SubAgentRole, ThinkingFallback,
-    ThinkingLevel, Ticket as TicketTrait, TicketChain as TicketChainTrait, TicketStatus, Todo as TodoTrait, TodoStatus,
-    owning_session_name,
+    DependencyTarget, EventKind, HerdrTabId, Roster, RunStatus, Stage, SubAgentRole, ThinkingFallback, ThinkingLevel,
+    Ticket as TicketTrait, TicketStatus, Todo as TodoTrait, TodoStatus, owning_session_name,
 };
 use app::infra::sqlite::artifacts::ArtifactRepository;
-use app::infra::sqlite::chain::ChainRepository;
 use app::infra::sqlite::dependencies::DependencyRepository;
 use app::infra::sqlite::events::EventRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
@@ -62,34 +60,27 @@ async fn ticket_create_mints_references_and_round_trips_fields(_app: Application
 }
 
 #[laravel::test]
-async fn chain_traversal_round_trips_with_rework_cycles(_app: Application) {
-    let chains = ChainRepository;
-    // Happy path KB-1 → KB-2 → KB-3, then review gaps spawn rework KB-7
-    // closing KB-3 (pipeline-orchestration R3).
-    chains.link(EdgeKind::Generated, "KB-1", "KB-2").await.unwrap();
-    chains.link(EdgeKind::ClosedBy, "KB-2", "KB-1").await.unwrap();
-    chains.link(EdgeKind::Generated, "KB-2", "KB-3").await.unwrap();
-    chains.link(EdgeKind::ClosedBy, "KB-3", "KB-2").await.unwrap();
-    chains.link(EdgeKind::Generated, "KB-3", "KB-7").await.unwrap();
-    chains.link(EdgeKind::ClosedBy, "KB-7", "KB-3").await.unwrap();
-    chains.link(EdgeKind::Origin, "KB-3", "KB-1").await.unwrap();
-    chains.link(EdgeKind::Origin, "KB-7", "KB-1").await.unwrap();
-
-    let graph = chains.graph().await.unwrap();
-    assert_eq!(graph.traverse("KB-1"), ["KB-1", "KB-2", "KB-3", "KB-7"]);
-    assert_eq!(graph.origin("KB-7"), Some("KB-1".to_string()));
-    assert_eq!(graph.closed_by("KB-3"), Some("KB-7".to_string()));
-    assert_eq!(graph.predecessors("KB-7"), ["KB-3"]);
-
-    // A rework cycle joins back but never hangs traversal.
-    chains.link(EdgeKind::Generated, "TASKS", "REVIEW").await.unwrap();
-    chains.link(EdgeKind::Generated, "REVIEW", "TASKS").await.unwrap();
-    let graph = chains.graph().await.unwrap();
-    assert_eq!(graph.traverse("TASKS"), ["TASKS", "REVIEW"]);
-
-    // edges_for surfaces every edge touching KB-3 at either endpoint.
-    let edges = chains.edges_for("KB-3").await.unwrap();
-    assert_eq!(edges.len(), 5);
+async fn stage_advancement_round_trips_in_place_on_one_ticket(_app: Application) {
+    let tickets = TicketRepository;
+    // Single-ticket lifecycle: ONE ticket walks the stages in place — every
+    // stage write round-trips through the DB on the same reference, and no
+    // second ticket is ever minted.
+    let ticket = tickets
+        .create(NewTicket {
+            title: "auth refactor".to_string(),
+            description: String::new(),
+            stage: Stage::Brief,
+            tags: vec![],
+        })
+        .await
+        .unwrap();
+    for stage in [Stage::Spec, Stage::Tasks, Stage::Review, Stage::Test, Stage::Done] {
+        tickets.set_stage(ticket.reference(), stage).await.unwrap();
+        let reloaded = tickets.find_by_reference(ticket.reference()).await.unwrap().unwrap();
+        assert_eq!(reloaded.stage(), stage, "the stage round-trips in place");
+        assert_eq!(reloaded.reference(), ticket.reference(), "the reference never changes");
+    }
+    assert_eq!(tickets.all().await.unwrap().len(), 1);
 }
 
 #[laravel::test]
@@ -109,7 +100,11 @@ async fn artifact_versions_append_monotonically_and_never_overwrite(_app: Applic
     assert_eq!(with_second.current_version().unwrap().version(), 2);
 
     // Reload from the DB: append-only, monotonic without gaps, content kept.
-    let reloaded = artifacts.find_by_ticket("KB-2").await.unwrap().unwrap();
+    let reloaded = artifacts
+        .find_by_ticket_and_stage("KB-2", Stage::Spec)
+        .await
+        .unwrap()
+        .unwrap();
     let numbers: Vec<u32> = reloaded.versions().iter().map(ArtifactVersion::version).collect();
     assert_eq!(numbers, [1, 2]);
     assert_eq!(reloaded.versions()[0].content(), "draft spec");
@@ -195,7 +190,7 @@ async fn dependencies_gate_on_prerequisites_and_round_trip(_app: Application) {
 
     let mut statuses = DependencyStatuses::default();
     statuses.todos.insert(t2.id().clone(), TodoStatus::Complete);
-    statuses.tickets.insert("KB-2".to_string(), TicketStatus::Closed);
+    statuses.tickets.insert("KB-2".to_string(), TicketStatus::Done);
     assert!(!graph.is_blocked(t1.id(), &statuses));
 
     // Re-linking is idempotent; DB-side queries mirror the graph.
@@ -220,7 +215,7 @@ async fn agent_run_lifecycle_round_trips(_app: Application) {
         .await
         .unwrap();
     assert_eq!(owner.role(), None);
-    assert_eq!(owner.session_name(), "KB-7 Brief KANBYTE");
+    assert_eq!(owner.session_name(), "KB-7 KANBYTE");
     assert_eq!(
         owner.opencode_session_id.as_deref(),
         Some("ses_owner_7"),
@@ -314,10 +309,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         EventKind::SubAgentArchived,
         EventKind::SubAgentRenamed,
         EventKind::ReviewerSignoffIteration,
-        EventKind::TicketClosed,
         EventKind::TicketSoftDeleted,
         EventKind::TicketRestored,
-        EventKind::ReworkTicketCreated,
         EventKind::StallDetected,
         EventKind::StallRecoveryAttempted,
         EventKind::ThinkingFallbackRecorded,
@@ -327,8 +320,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
     ];
     assert_eq!(
         kinds.len(),
-        23,
-        "history-and-event-log R1 (18 recorded kinds) plus the ticket-lifecycle R4 soft-delete/restore kinds, the pipeline-orchestration R2 refusal kind (FLAG D2), the live-spawn fail-soft audit kind (add-live-agent-spawn L7), and the chain-close owning-session archival kind (add-agent-lifecycle-archive D5)"
+        21,
+        "history-and-event-log R1 (18 recorded kinds) plus the ticket-lifecycle R4 soft-delete/restore kinds, the pipeline-orchestration R2 refusal kind (FLAG D2), the live-spawn fail-soft audit kind (add-live-agent-spawn L7), and the Done-close owning-session archival kind (add-agent-lifecycle-archive D5)"
     );
 
     for kind in kinds {
@@ -336,8 +329,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
     }
 
     let all = events.all_events().await.unwrap();
-    assert_eq!(all.len(), 23);
-    assert_eq!(events.count().await.unwrap(), 23);
+    assert_eq!(all.len(), 21);
+    assert_eq!(events.count().await.unwrap(), 21);
 
     // seq is the global append order: strictly increasing from 1.
     for (index, stored) in all.iter().enumerate() {
@@ -360,7 +353,7 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         .await
         .unwrap();
     let for_kb_1 = events.events_for("KB-1").await.unwrap();
-    assert_eq!(for_kb_1.len(), 23);
+    assert_eq!(for_kb_1.len(), 21);
     assert!(for_kb_1.windows(2).all(|pair| pair[0].seq < pair[1].seq));
 }
 

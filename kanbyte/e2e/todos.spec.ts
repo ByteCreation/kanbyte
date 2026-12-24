@@ -24,12 +24,12 @@ test('the todo popup pauses an in-progress todo and the pause icon resumes it (r
     page,
     request,
 }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('todo popup'));
-    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('todo popup'));
+    const { todoIds } = seedTodos(reference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
     const todoId = todoIds[0];
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     const row = card.getByTestId(`todo-row-${todoId}`);
     await expect(row).toBeVisible();
 
@@ -50,13 +50,13 @@ test('the todo popup pauses an in-progress todo and the pause icon resumes it (r
 });
 
 test('the todo popup sends a message to the executing agent (row 24)', async ({ page, request }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('todo message'));
-    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('todo message'));
+    const { todoIds } = seedTodos(reference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
     const todoId = todoIds[0];
     const message = 'please re-check the migration order';
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     const row = card.getByTestId(`todo-row-${todoId}`);
     await expect(row).toBeVisible();
 
@@ -72,7 +72,7 @@ test('the todo popup sends a message to the executing agent (row 24)', async ({ 
     // ...and the prompt is logged as message_injected on the owning ticket.
     const body = await apiGet<{ history: { events: { kind: string; detail: string; actor: string }[] } }>(
         request,
-        `/api/tickets/${tasksReference}/history`,
+        `/api/tickets/${reference}/history`,
     );
     const injected = body.history.events.find((event) => event.kind === 'message_injected');
     expect(injected, 'the todo message logged no message_injected event').toBeDefined();
@@ -83,13 +83,13 @@ test('the todo popup sends a message to the executing agent (row 24)', async ({ 
 test("the todo popup edits an in-progress todo's description (row 30)", async ({ page, request }) => {
     // skipGo: the popup needs no execution start (a pending Tasks card
     // renders identical todo rows) — and no live-spawn attempt.
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('todo description'), undefined, true);
-    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('todo description'), undefined, true);
+    const { todoIds } = seedTodos(reference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
     const todoId = todoIds[0];
     const description = 'blocked on the migration order — needs a re-run';
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     const row = card.getByTestId(`todo-row-${todoId}`);
     await expect(row).toBeVisible();
 
@@ -107,7 +107,7 @@ test("the todo popup edits an in-progress todo's description (row 30)", async ({
     // ticket through the EXISTING endpoint (no new endpoint/scope/event).
     const body = await apiGet<{ history: { events: { kind: string; actor: string }[] } }>(
         request,
-        `/api/tickets/${tasksReference}/history`,
+        `/api/tickets/${reference}/history`,
     );
     const updated = body.history.events.find((event) => event.kind === 'todo_description_updated');
     expect(updated, 'the description edit logged no todo_description_updated event').toBeDefined();
@@ -120,8 +120,8 @@ test('artifact rows expand to full todo details without any network call (row 9 
 }) => {
     // skipGo: the chevron is pure client-side rendering — no execution
     // start needed (and no live-spawn attempt).
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('chevron'), undefined, true);
-    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('chevron'), undefined, true);
+    const { todoIds } = seedTodos(reference, { count: 1, statuses: ['in-progress'], agent: 'Executor One' });
     const todoId = todoIds[0];
     const description =
         'a deliberately long description that the collapsed row truncates — the expanded panel shows it in full, untruncated';
@@ -131,7 +131,7 @@ test('artifact rows expand to full todo details without any network call (row 9 
     await apiPatch(request, `/api/todos/${todoId}`, { description });
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     const row = card.getByTestId(`todo-row-${todoId}`);
     await expect(row).toBeVisible();
 
@@ -159,13 +159,13 @@ test('resuming a dependency-blocked todo is refused and the refusal toasts (rows
     page,
     request,
 }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('blocked resume'));
-    const { todoIds } = seedTodos(tasksReference, { count: 2, statuses: ['in-progress', 'paused'] });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('blocked resume'));
+    const { todoIds } = seedTodos(reference, { count: 2, statuses: ['in-progress', 'paused'] });
     const [blockerId, blockedId] = todoIds;
     seedDependency(blockedId, 'todo', blockerId);
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     const row = card.getByTestId(`todo-row-${blockedId}`);
     await expect(row).toBeVisible();
 
@@ -186,11 +186,11 @@ test('record-only and future rows carry no triggers; complete rows stay display-
     page,
     request,
 }) => {
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('display-only rows'));
-    const { todoIds } = seedTodos(tasksReference, { count: 3, statuses: ['record-only', 'future', 'complete'] });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('display-only rows'));
+    const { todoIds } = seedTodos(reference, { count: 3, statuses: ['record-only', 'future', 'complete'] });
 
     await page.goto('/');
-    const card = page.getByTestId(`card-${tasksReference}`);
+    const card = page.getByTestId(`card-${reference}`);
     for (const todoId of todoIds) {
         const row = card.getByTestId(`todo-row-${todoId}`);
         await expect(row).toBeVisible();
@@ -214,12 +214,12 @@ test('a status transition through the API is visible on the board (agent-path fi
     // The executing agents drive todo lifecycle through PATCH status (the
     // agent-API-only endpoint); the UI must show the result on reload — the
     // dual-channel visibility api-parity R4 pins (agent write visible to UI).
-    const { tasksReference } = await driveToStartedTasks(request, uniqueTitle('status visibility'));
-    const { todoIds } = seedTodos(tasksReference, { count: 1, statuses: ['future'] });
+    const { reference } = await driveToStartedTasks(request, uniqueTitle('status visibility'));
+    const { todoIds } = seedTodos(reference, { count: 1, statuses: ['future'] });
     const todoId = todoIds[0];
 
     await page.goto('/');
-    const row = page.getByTestId(`card-${tasksReference}`).getByTestId(`todo-row-${todoId}`);
+    const row = page.getByTestId(`card-${reference}`).getByTestId(`todo-row-${todoId}`);
     await expect(row).toBeVisible();
     // future: display-only — no edit trigger; the only button is the
     // client-only expand chevron (fix-board-control-gaps).

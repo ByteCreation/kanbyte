@@ -34,26 +34,30 @@ impl Actor {
 /// Every captured event type, enumerated individually per history-and-event-log
 /// R1. Mapping from the R1 categories: ticket creation → `TicketCreated`; human
 /// green light → `HumanGreenLight`; every stage trigger with actor channel →
-/// `StageTriggered(Stage)` (the stage is carried per trigger); artifact version
-/// append → `ArtifactVersionAppended`; stage prompt version append →
-/// `StagePromptVersionAppended`; todo status change → `TodoStatusChanged`;
-/// pause/resume → `Paused` and `Resumed` (separate events); injected message →
-/// `MessageInjected`; sub-agent spawn/archive/rename → `SubAgentSpawned`,
-/// `SubAgentArchived`, `SubAgentRenamed` (separate events); reviewer sign-off
-/// iteration → `ReviewerSignoffIteration`; ticket close → `TicketClosed`;
-/// rework-ticket creation → `ReworkTicketCreated`; stall detection →
-/// `StallDetected`; stall-recovery attempt (nudge/retry/regenerate) →
-/// `StallRecoveryAttempted`. `ThinkingFallbackRecorded` covers the fallback
-/// event agent-integration R2 requires. `TicketSoftDeleted` and `TicketRestored`
-/// are beyond R1: they satisfy ticket-lifecycle R4 (both transitions logged).
+/// `StageTriggered(Stage)` (the stage is carried per trigger — including
+/// in-place stage advancement and a step-back-to-Tasks rework on the same
+/// ticket); artifact version append → `ArtifactVersionAppended`; stage prompt
+/// version append → `StagePromptVersionAppended`; todo status change →
+/// `TodoStatusChanged`; pause/resume → `Paused` and `Resumed` (separate
+/// events); injected message → `MessageInjected`; sub-agent
+/// spawn/archive/rename → `SubAgentSpawned`, `SubAgentArchived`,
+/// `SubAgentRenamed` (separate events); reviewer sign-off iteration →
+/// `ReviewerSignoffIteration`; stall detection → `StallDetected`;
+/// stall-recovery attempt (nudge/retry/regenerate) →
+/// `StallRecoveryAttempted`. The single-ticket lifecycle never mints successor
+/// tickets and never closes a ticket mid-lifecycle, so the chain model's
+/// ticket-close / rework-ticket-creation events are retired with it.
+/// `ThinkingFallbackRecorded` covers the fallback event agent-integration R2
+/// requires. `TicketSoftDeleted` and `TicketRestored` are beyond R1: they
+/// satisfy the soft-delete lifecycle (both transitions logged).
 /// `StageActionRefused` is also beyond R1: it satisfies the pipeline-
-/// orchestration R2 green-light gate (a refused spec generation logs a
-/// refusal event) and the engine's auto-advance precondition refusals.
+/// orchestration green-light gate (a refused spec generation logs a refusal
+/// event) and the engine's auto-advance precondition refusals.
 /// `AgentSpawnFailed` is beyond R1 too: the live-spawn fail-soft audit
 /// (add-live-agent-spawn L7) — it audits an attempted spawn effect.
 /// `OwningSessionArchived` is beyond R1 as well (add-agent-lifecycle-
-/// archive): the chain-close terminal archival — one event per owning
-/// agent session soft-archived when the chain reaches Done.
+/// archive): the Done-close terminal archival — one event per owning agent
+/// session soft-archived when the ticket reaches Done.
 /// `TodoCreated` and `TodoDescriptionUpdated` are beyond R1 as well
 /// (add-todo-creation): todo creation and description edits are distinct
 /// logged events, so History separates a todo being minted, an edit being
@@ -89,12 +93,10 @@ pub enum EventKind {
     SubAgentArchived,
     SubAgentRenamed,
     ReviewerSignoffIteration,
-    TicketClosed,
     /// Ticket soft delete (ticket-lifecycle R4; FLAG A) — deletion is status-only.
     TicketSoftDeleted,
     /// Ticket restore (ticket-lifecycle R4; FLAG A) — an inactive ticket returns to active.
     TicketRestored,
-    ReworkTicketCreated,
     StallDetected,
     StallRecoveryAttempted,
     ThinkingFallbackRecorded,
@@ -118,14 +120,13 @@ pub enum EventKind {
     /// old_source, new_source}` in the detail. Beyond history-and-event-log
     /// R1: configuration history is settings-scoped, not ticket history.
     ConfigChanged,
-    /// Chain-close owning-session archival (add-agent-lifecycle-archive D5) —
-    /// logged on the History of each ticket whose OWNING agent's OpenCode
-    /// session was soft-archived when the chain closed (the Done ticket born
-    /// terminal), carrying the session identity + ticket reference in the
-    /// detail with the transition's actor. Beyond history-and-event-log R1:
-    /// it audits the terminal archival effect on the OpenCode server. The
-    /// previous-stage sub-agent archival keeps using `SubAgentArchived` —
-    /// one act, one kind.
+    /// Done-close owning-session archival (add-agent-lifecycle-archive D5) —
+    /// logged on the ticket's History when its LIFETIME owning agent's
+    /// OpenCode session was soft-archived at the Done close, carrying the
+    /// session identity in the detail with the transition's actor. Beyond
+    /// history-and-event-log R1: it audits the terminal archival effect on
+    /// the OpenCode server. The sub-agent archival (stage rosters + the
+    /// final roster) keeps using `SubAgentArchived` — one act, one kind.
     OwningSessionArchived,
     /// Agent registry audit (add-agent-registry D2) — every create/update/
     /// remove of a registry entry, ticketless (system-scoped, like
@@ -303,8 +304,6 @@ mod tests {
             EventKind::SubAgentArchived,
             EventKind::SubAgentRenamed,
             EventKind::ReviewerSignoffIteration,
-            EventKind::TicketClosed,
-            EventKind::ReworkTicketCreated,
             EventKind::StallDetected,
             EventKind::StallRecoveryAttempted,
             EventKind::ThinkingFallbackRecorded,
@@ -348,7 +347,12 @@ mod tests {
         log.append(NewEvent::new("KB-1", EventKind::TicketCreated, Actor::KanByteAgent, ""));
         log.append(NewEvent::new("KB-2", EventKind::TicketCreated, Actor::KanByteAgent, ""));
         log.append(NewEvent::new("KB-1", EventKind::HumanGreenLight, Actor::HumanUi, ""));
-        log.append(NewEvent::new("KB-1", EventKind::TicketClosed, Actor::Auto, ""));
+        log.append(NewEvent::new(
+            "KB-1",
+            EventKind::StageTriggered(Stage::Spec),
+            Actor::Auto,
+            "",
+        ));
 
         let kb1: Vec<EventKind> = log.events_for("KB-1").iter().map(|event| event.kind()).collect();
         assert_eq!(
@@ -356,7 +360,7 @@ mod tests {
             [
                 EventKind::TicketCreated,
                 EventKind::HumanGreenLight,
-                EventKind::TicketClosed,
+                EventKind::StageTriggered(Stage::Spec),
             ]
         );
         assert_eq!(log.events_for("KB-9").len(), 0);
@@ -374,7 +378,7 @@ mod tests {
 
         let stored_kinds: Vec<EventKind> = log.all_events().iter().map(|event| event.kind()).collect();
         assert_eq!(stored_kinds, all_r1_event_kinds());
-        assert_eq!(stored_kinds.len(), 23);
+        assert_eq!(stored_kinds.len(), 21);
     }
 
     #[test]
@@ -466,10 +470,10 @@ mod tests {
 
     #[test]
     fn ticket_soft_delete_and_restore_are_distinct_recordable_events() {
-        // FLAG A: ticket-lifecycle R4 requires both transitions logged, and
+        // FLAG A: ticket-lifecycle requires both transitions logged, and
         // they are distinct events (a restore is not a soft delete).
         assert_ne!(EventKind::TicketSoftDeleted, EventKind::TicketRestored);
-        assert_ne!(EventKind::TicketSoftDeleted, EventKind::TicketClosed);
+        assert_ne!(EventKind::TicketSoftDeleted, EventKind::StageTriggered(Stage::Done));
 
         let mut log = InMemoryEventLog::new();
         let deleted = log.append(NewEvent::new("KB-1", EventKind::TicketSoftDeleted, Actor::HumanUi, ""));
@@ -493,11 +497,10 @@ mod tests {
 
     #[test]
     fn stage_action_refusal_is_a_distinct_recordable_event() {
-        // FLAG D2: pipeline-orchestration R2 requires a refusal event when
+        // FLAG D2: pipeline-orchestration requires a refusal event when
         // spec generation is attempted without the human green light. The
         // refusal is distinct from every state-change event and carries the
         // actor channel of the refused attempt.
-        assert_ne!(EventKind::StageActionRefused, EventKind::TicketClosed);
         assert_ne!(EventKind::StageActionRefused, EventKind::StageTriggered(Stage::Spec));
         assert_ne!(EventKind::StageActionRefused, EventKind::HumanGreenLight);
 

@@ -29,10 +29,11 @@ path (api-parity R4).
 
 - **`KB-{n}` — the unique reference**: the stable, human-readable ticket
   identifier (GLOSSARY "unique reference"). Used in every ticket URL path,
-  in agent session names (`{ref} {ticket type} {session identifier}` —
-  GLOSSARY "Session naming"), and in event details.
+  in agent session names (the lifetime agent `{ref} KANBYTE`, a stage agent
+  `{ref} {stage} {ROLE}` — GLOSSARY "Session naming"), and in event details.
   Minted by the persistence layer at ticket creation — never supplied by the
-  caller.
+  caller, and unchanged across the ticket's whole life (the ticket never
+  changes reference — every stage advances on the one reference).
 - **`db_id` — the database integer**: always present on the ticket resource.
   Shown on the Done card and at the bottom of the History dropdown for direct
   database lookup (ticket-lifecycle R6; history-and-event-log R2). Agent-run
@@ -50,9 +51,9 @@ already-completed result without duplicating tickets, artifacts, or events:
 - `green-light` on a green-lit ticket: no-op, the gate event is not
   duplicated.
 - `create-spec` / `create-tasks` / `go` after success: return the
-  already-generated successor / already-started ticket.
+  already-advanced / already-started ticket.
 - `DELETE /api/tickets/{reference}` on an `inactive` ticket: idempotent.
-- `execution-complete` after the Review ticket generated: idempotent.
+- `execution-complete` after the ticket advanced to Review: idempotent.
 - Token revocation: idempotent (the first revocation time is kept).
 - Refused attempts (gate or precondition) log ONE refusal event per attempt
   and never change state.
@@ -208,7 +209,7 @@ Every endpoint below is a parity endpoint unless marked agent-API-only (the
 trigger mapping is in [`parity-matrix.md`](parity-matrix.md) § Reverse
 coverage). Shapes: a ticket is `{db_id, reference, title, description, stage,
 status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
-`status`: `pending|green-lit|in-progress|closed|done|inactive`;
+`status`: `pending|green-lit|in-progress|done|inactive`;
 `assigned_agent`: a registry agent name or `null`); the compact todo is
 `{db_id, id, status}` (`status`: `future|in-progress|complete|paused|record-only`).
 
@@ -217,7 +218,7 @@ status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
 | | |
 | --- | --- |
 | `GET /api/tickets` | **tickets:read** — every ticket (inactive included; the board filters). → `{tickets: [...]}` |
-| `POST /api/tickets` | **tickets:write** — creates the opening Brief through the pipeline engine (the chain root; ticket-lifecycle R1). Body `{title (required, ≤255), description (required), tags (default [])}`. → **201** `{ticket}` (stage `brief`, status `pending`). The reference is minted, never supplied. With `KANBYTE_LIVE_SPAWN=on`, also spawns the chain's **lifetime owning agent** (owning `AgentRun` on the root + session + herdr tab in the brief ticket's workspace) alongside the BRIEF roster (BRIEF-REVIEWER) — align-agent-lifecycle; gated, fail-soft, never affects this response (§3.2). |
+| `POST /api/tickets` | **tickets:write** — creates the opening Brief through the pipeline engine (the ticket's first stage; ticket-lifecycle R1). Body `{title (required, ≤255), description (required), tags (default [])}`. → **201** `{ticket}` (stage `brief`, status `pending`). The reference is minted, never supplied. With `KANBYTE_LIVE_SPAWN=on`, also spawns the ticket's **lifetime owning agent** (`{ref} KANBYTE` — owning `AgentRun` + session + herdr tab in the ticket's ONE workspace) alongside the BRIEF roster (BRIEF-REVIEWER) — align-agent-lifecycle; gated, fail-soft, never affects this response (§3.2). |
 | `GET /api/tickets/{reference}` | **tickets:read** — one ticket. → `{ticket}`. 404 unknown. |
 | `PATCH /api/tickets/{reference}` | **tickets:write** — content update. Body: every field optional (`title`, `description`, `tags`), at least one required. → `{ticket}`. 422 empty update / inactive ticket (restore first); 409 Done. |
 | `DELETE /api/tickets/{reference}` | **tickets:write** — the CONFIRMED soft delete (ticket-lifecycle R4): status → `inactive` + `ticket_soft_deleted` event; never hard-deletes. The UI confirm popup is client-side — dismissing it never calls this endpoint. Idempotent on `inactive`. → `{ticket}`. 409 Done. |
@@ -233,13 +234,13 @@ status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
 | | |
 | --- | --- |
 | `POST /api/tickets/{reference}/green-light` | **tickets:write** — the human green-light gate (board-ui R5; pipeline-orchestration R2). Pre: Pending Brief. → `{ticket}` (status `green-lit`); logs `human_green_light`; idempotent. 409 non-Pending-Brief; 422 non-Brief. |
-| `POST /api/tickets/{reference}/create-spec` | **pipeline:trigger** — generates the Spec ticket, closes the Brief. GATED: without the green light ⇒ **422 + `stage_action_refused` event** (gated stops are never auto-recovered). → `{ticket}` (the Spec). 409 Done; 422 non-Brief. Idempotent. |
-| `POST /api/tickets/{reference}/create-tasks` | **pipeline:trigger** — generates the Tasks ticket, closes the Spec (ungated). → `{ticket}` (the Tasks). 409 Done; 422 non-Spec. Idempotent. |
-| `POST /api/tickets/{reference}/go` | **pipeline:trigger** — starts the current stage's execution (board-ui R3): marks the ticket `in-progress` until its successor is generated. Tasks/Review/Test only. → `{ticket}`; logs `stage_triggered`. 422 non-executable stage; 409 non-Pending. Idempotent while in-progress. With `KANBYTE_LIVE_SPAWN=on`, also triggers the live agent spawn below — fail-soft, never affects this response. |
-| `POST /api/tickets/{reference}/brief-restart` | **pipeline:trigger** — the Brief action (ticket-lifecycle R7): generates a NEW Brief ticket seeded with the learnings + the full chain inventory, preserving every existing ticket. Body `{learnings (required)}`. → **201** `{ticket}` (the new Brief, `Restart from {reference}`). 409 Done. |
-| `POST /api/tickets/{reference}/review-outcome` | **pipeline:trigger** — agent-API-only: the Review-stage decision (pipeline-orchestration R3). Body `{outcome (required: "advance" \| "rework"), summary?, findings? (todo ids)}`. `advance` ⇒ the Test ticket generates, the Review ticket closes; `rework` ⇒ a rework Tasks ticket (artifact seeded with `summary`; every finding todo gains a lineage-linked todo; `findings` non-empty required). → `{ticket}` (the successor). 409 Done; 422 wrong stage / unknown outcome / rework without summary or findings. |
-| `POST /api/tickets/{reference}/test-outcome` | **pipeline:trigger** — agent-API-only: the Test-stage decision. Same body. `advance` ⇒ the **Done ticket — born terminal** (ticket-lifecycle R5); `rework` ⇒ the rework Tasks ticket carrying the failed-test findings. 409 Done; 422 wrong stage / invalid outcome. |
-| `POST /api/tickets/{reference}/execution-complete` | **pipeline:trigger** — agent-API-only: the auto-advance driver (pipeline-orchestration R4). Reports the Tasks-stage execution complete; refused (**422 + `stage_action_refused`**) while any actionable todo is incomplete or the ticket has no artifact. On success the Review ticket generates with actor `auto` (the whole transition carries the auto channel). → `{ticket}` (the Review). 409 Done; 422 non-Tasks. Idempotent. |
+| `POST /api/tickets/{reference}/create-spec` | **pipeline:trigger** — advances the ticket to the Spec stage IN PLACE (no successor ticket, no close). GATED: without the green light ⇒ **422 + `stage_action_refused` event** (gated stops are never auto-recovered). → `{ticket}` (the same ticket, stage `spec`, status `pending`). 409 Done; 422 non-Brief. Idempotent. |
+| `POST /api/tickets/{reference}/create-tasks` | **pipeline:trigger** — advances the ticket to the Tasks stage IN PLACE (ungated). → `{ticket}` (the same ticket, stage `tasks`, status `pending`). 409 Done; 422 non-Spec. Idempotent. |
+| `POST /api/tickets/{reference}/go` | **pipeline:trigger** — starts the current stage's execution (board-ui R3): marks the ticket `in-progress` while its stage's execution runs. Tasks/Review/Test only. → `{ticket}`; logs `stage_triggered`. 422 non-executable stage; 409 non-Pending. Idempotent while in-progress. With `KANBYTE_LIVE_SPAWN=on`, also triggers the live agent spawn below — fail-soft, never affects this response. |
+| `POST /api/tickets/{reference}/brief-restart` | **pipeline:trigger** — the Brief action (ticket-lifecycle R7): RESETS the SAME ticket to the Brief stage (status `pending`), preserving its full history — the event log and every versioned artifact stay intact — and appending a fresh Brief artifact version seeded with the learnings. No new ticket. Body `{learnings (required)}`. → **201** `{ticket}` (the same ticket, stage `brief`). 409 Done. |
+| `POST /api/tickets/{reference}/review-outcome` | **pipeline:trigger** — agent-API-only: the Review-stage decision (pipeline-orchestration R3). Body `{outcome (required: "advance" \| "rework"), summary?, findings? (todo ids)}`. `advance` ⇒ the ticket advances to the Test stage IN PLACE; `rework` ⇒ the ticket steps BACK to Tasks IN PLACE on the same reference (the Tasks artifact gains a version seeded with `summary`; every finding todo gains a lineage-linked todo; `findings` non-empty required; the ticket lands `in-progress`). → `{ticket}` (the same ticket). 409 Done; 422 wrong stage / unknown outcome / rework without summary or findings. |
+| `POST /api/tickets/{reference}/test-outcome` | **pipeline:trigger** — agent-API-only: the Test-stage decision. Same body. `advance` ⇒ the ticket lands the **Done stage — born terminal** (ticket-lifecycle R5; there is no separate "Done ticket"); `rework` ⇒ the ticket steps BACK to Tasks IN PLACE carrying the failed-test findings (a stepped-back ticket re-runs the full forward path — a test failure does not skip Review). 409 Done; 422 wrong stage / invalid outcome. |
+| `POST /api/tickets/{reference}/execution-complete` | **pipeline:trigger** — agent-API-only: the auto-advance driver (pipeline-orchestration R4). Reports the Tasks-stage execution complete; refused (**422 + `stage_action_refused`**) while any actionable todo is incomplete or the ticket has no artifact. On success the ticket advances to the Review stage IN PLACE with actor `auto` (the whole transition carries the auto channel). → `{ticket}` (the same ticket, stage `review`). 409 Done; 422 non-Tasks. Idempotent. |
 
 **Live agent spawn** (add-live-agent-spawn, retargeted by align-agent-lifecycle).
 With `KANBYTE_LIVE_SPAWN=on` (off by default — a spawned agent is real LLM work
@@ -248,16 +249,19 @@ commits and are **fail-soft by contract**: any adapter failure (OpenCode
 unreachable, herdr absent, unseeded stage prompt) is audited as an
 `agent_spawn_failed` event on the ticket + warned — the response never changes.
 
-The chain has ONE **lifetime owning agent** (align-agent-lifecycle): the owning
-OpenCode session (`{root ref} Brief KANBYTE` — `<root ref>` = the chain ROOT;
-the name is fixed at acceptance, no per-stage churn), its herdr
-tab in the brief ticket's workspace, and the owning `AgentRun` (role `None`) —
+The ticket has ONE **lifetime owning agent** (align-agent-lifecycle): the owning
+OpenCode session (`{ref} KANBYTE` — the ticket's one reference + the KANBYTE
+role; the name is fixed at acceptance, no per-stage churn), its herdr
+tab in the ticket's ONE workspace, and the owning `AgentRun` (role `None`) —
 spawned at **brief creation** (§3.1) alongside the BRIEF roster. It survives
-EVERY stage transition; a chain without one (pre-change / gate-off history)
+EVERY stage transition; a ticket without one (pre-change / gate-off history)
 gets one lazily ensured at the first gated trigger. Every stage trigger
-delivers the versioned stage prompt to THAT session behind a **connection
+delivers its versioned prompt to THAT session behind a **connection
 header**: green light (BRIEF prompt), create-spec (SPEC), create-tasks
-(TASKS), and Go (the ticket's stage prompt) — the header carries the API base
+(TASKS), and Go (the executed work's execution brief — keyed to the stage
+the work produces, so the work reaches its designated specialist: Go on Tasks
+delivers the TASK-EXECUTOR brief, Review the REVIEWER-BUILDER brief, Test the
+TEST-BUILDER brief) — the header carries the API base
 (`KANBYTE_API_BASE`), the `Authorization: Bearer` line the spawned agent
 authenticates with when `KANBYTE_SEED_TOKEN` is set (§2.4), and the
 **heartbeat guidance** for the runs the spawn minted (the lifetime run's id +
@@ -266,33 +270,36 @@ agent-integration R6: the supervisor sweep marks silent runs stalled, so the
 agent must be told how to keep its runs alive).
 
 Each trigger also spawns the stage's **roster** on its own tabs, parented by
-the lifetime session and landing in the stage ticket's herdr workspace
+the lifetime session and landing in the ticket's ONE herdr workspace
 (`sub_agent_spawned` per sub-agent): create-spec → SPEC-WRITER/SPEC-REVIEWER
-(swapping out the BRIEF-REVIEWER — the predecessor's sub-agents archive first,
-herdr tabs close + sessions soft-archive), create-tasks → TASK-BUILDER/
+(swapping out the BRIEF-REVIEWER — the outgoing roster's sub-agents archive
+first, herdr tabs close + sessions soft-archive), create-tasks → TASK-BUILDER/
 TASK-REVIEWER (authoring), Go → the stage's execute roster (Tasks →
 TASK-EXECUTOR/TASK-EXECUTOR-REVIEWER, Review → REVIEWER-BUILDER/REVIEWER-
 REVIEWER, Test → TEST-BUILDER/TEST-REVIEWER). The model pin resolves through
 the **pin chain** (§3.8): the ticket's assigned agent's pin →
 `agent.default_assigned`'s pin → the global `opencode_model` → the server
-default. Spawns are **idempotent** (a ticket that already has runs skips its
-roster — a retried trigger never duplicates it; the lifetime run is minted
-once per chain).
+default. Spawns are **idempotent** (a ticket that already has a live roster
+for the stage skips it — a retried trigger never duplicates it; the lifetime
+run is minted once per ticket).
 
-**Chain close at Done** (align-agent-lifecycle). When the Done ticket is born
-(`test-outcome` `advance` — the only Done-generation site), chain close
-removes every live agent of the chain from tab/group/OpenCode, in order: every
-live stage roster chain-wide (tab closed + handle cleared + session
-soft-archived — TEST-* included, via the same archival mechanism as stage
-advance), the lifetime owning agent (tab + handle + session — old chains'
-per-stage owning runs archive exactly as before), and the chain's herdr
-workspaces AFTER the tabs are gone (label-resolved per the chain's ticket
-references — this supersedes the never-close-workspaces reading, scoped to
-Done; every non-Done ticket's workspace stays open as the organization
-surface). Fail-soft per item (warned, the rest still attempted — the
-transition's own response and events stand either way) and idempotent (a
-retried chain close skips completed work; archived sessions are never hard-
-deleted). No new scope or endpoint — it rides the existing `test-outcome`.
+**Ticket close at Done** (align-agent-lifecycle). When the ticket lands Done
+(`test-outcome` `advance` — the only Done site), the Done close removes every
+live agent of the ticket from tab/group/OpenCode, in order: every live stage
+roster — the final stage's included (stage advance archives the OUTGOING
+roster, never the stage's own) — each sub-agent's herdr tab closed + handle
+cleared + OpenCode session soft-archived (the same archival mechanism as
+stage advance), then the lifetime owning agent (its owning run's session
+soft-archived + tab closed + handle cleared, logged as one
+`owning_session_archived` event), and the ticket's herdr workspace AFTER the
+tabs are gone (label-resolved by the ticket's reference — this supersedes the
+never-close-workspaces reading, scoped to Done; every non-Done ticket's
+workspace stays open as the organization surface). Fail-soft per item (warned,
+the rest still attempted — the transition's own response and events stand
+either way) and idempotent (an archived run is stamped `Completed` and
+archived sub-agents leave the ticket's live roster, so a retried Done close
+skips completed work; archived sessions are never hard-deleted). No new scope
+or endpoint — it rides the existing `test-outcome`.
 
 ### 3.3 Artifacts (read-only)
 
@@ -417,7 +424,7 @@ by the SSE stream and the History timeline). Stored `kind` strings
 
 | Stored kind | Captures |
 | --- | --- |
-| `ticket_created` | a ticket born (Brief creation, generated successor, rework successor via the rework kind below) |
+| `ticket_created` | a ticket born (the opening Brief's creation — the single-ticket lifecycle mints no other tickets) |
 | `human_green_light` | the human green-light gate event |
 | `stage_triggered` | every stage trigger — the `stage` column carries the stage (brief/spec/tasks/review/test/done) |
 | `artifact_version_appended` | an artifact version append (immutable, append-only) |
@@ -429,9 +436,8 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `message_injected` | an injected message (review prompt, todo message) |
 | `sub_agent_spawned` / `sub_agent_archived` / `sub_agent_renamed` | sub-agent lifecycle (distinct events) |
 | `reviewer_signoff_iteration` | a reviewer sign-off iteration |
-| `ticket_closed` | a ticket closed by its successor's generation |
 | `ticket_soft_deleted` / `ticket_restored` | soft delete / restore (ticket-lifecycle R4) |
-| `rework_ticket_created` | a rework Tasks ticket creation (pipeline-orchestration R3) |
+| `owning_session_archived` | the ticket's LIFETIME owning agent's OpenCode session soft-archived at the Done close (the ticket's terminal archival effect; the sub-agent archival keeps using `sub_agent_archived`) |
 | `stall_detected` / `stall_recovery_attempted` | stall detection / recovery attempt (nudge/retry/regenerate) |
 | `thinking_fallback_recorded` | the reviewer's high-thinking fallback (agent-integration R2) |
 | `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
@@ -474,22 +480,24 @@ curl -s -X POST "$API/tickets/KB-1/green-light" -H "$AUTH"
 ```
 
 **3. Create Spec** (pipeline:trigger — gated: without step 2 this is 422 +
-a `stage_action_refused` event) → `KB-2` Spec, `KB-1` closed:
+a `stage_action_refused` event) → `KB-1` advances to the Spec stage IN PLACE
+(status `pending`; no successor ticket, no close):
 
 ```sh
 curl -s -X POST "$API/tickets/KB-1/create-spec" -H "$AUTH"
 ```
 
-**4. Create Tasks** (pipeline:trigger) → `KB-3` Tasks, `KB-2` closed:
+**4. Create Tasks** (pipeline:trigger) → `KB-1` advances to the Tasks stage
+IN PLACE (status `pending`):
 
 ```sh
-curl -s -X POST "$API/tickets/KB-2/create-tasks" -H "$AUTH"
+curl -s -X POST "$API/tickets/KB-1/create-tasks" -H "$AUTH"
 ```
 
-**5. Go — start execution** (pipeline:trigger) → `KB-3` in-progress:
+**5. Go — start execution** (pipeline:trigger) → `KB-1` in-progress:
 
 ```sh
-curl -s -X POST "$API/tickets/KB-3/go" -H "$AUTH"
+curl -s -X POST "$API/tickets/KB-1/go" -H "$AUTH"
 ```
 
 **6. Drive the todos** (todos:read/todos:write — the executing agents' work;
@@ -500,7 +508,7 @@ each todo:
 ```sh
 # task out the spec — each call mints a NEW todo (creation is not
 # idempotent; description/assigned_agent/status are optional):
-curl -s -X POST "$API/tickets/KB-3/todos" -H "$AUTH" -H "$JSON" -d '{"description":"Implement the ingest endpoint"}'
+curl -s -X POST "$API/tickets/KB-1/todos" -H "$AUTH" -H "$JSON" -d '{"description":"Implement the ingest endpoint"}'
 curl -s "$API/todos" -H "$AUTH"
 curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":"in-progress"}'
 curl -s -X PATCH "$API/todos/todo-1/status" -H "$AUTH" -H "$JSON" -d '{"status":"complete"}'
@@ -513,59 +521,62 @@ curl -s -X POST "$API/todos/todo-1/resume" -H "$AUTH"
 curl -s -X POST "$API/todos/todo-1/message" -H "$AUTH" -H "$JSON" -d '{"message":"keep the migrations reversible"}'
 # or prompt the agent executing the TICKET itself (the board-ui R3 Update
 # control's endpoint — the event detail distinguishes it from a review request):
-curl -s -X POST "$API/tickets/KB-3/update-prompt" -H "$AUTH" -H "$JSON" -d '{"message":"wrap the migration in a transaction"}'
+curl -s -X POST "$API/tickets/KB-1/update-prompt" -H "$AUTH" -H "$JSON" -d '{"message":"wrap the migration in a transaction"}'
 ```
 
 **7. Report execution complete** (pipeline:trigger — the auto-advance
 driver): refused 422 while any actionable todo is incomplete; on success the
-Review ticket `KB-4` generates with actor `auto`:
+ticket advances IN PLACE to the Review stage with actor `auto`:
 
 ```sh
-curl -s -X POST "$API/tickets/KB-3/execution-complete" -H "$AUTH"
+curl -s -X POST "$API/tickets/KB-1/execution-complete" -H "$AUTH"
 ```
 
 **8. Review outcome** (pipeline:trigger — agent-API-only): `advance` ⇒ the
-Test ticket `KB-5` generates, `KB-4` closes:
+ticket advances IN PLACE to the Test stage:
 
 ```sh
-curl -s -X POST "$API/tickets/KB-4/review-outcome" -H "$AUTH" -H "$JSON" \
+curl -s -X POST "$API/tickets/KB-1/review-outcome" -H "$AUTH" -H "$JSON" \
   -d '{"outcome":"advance"}'
 ```
 
-**9. Test outcome** (pipeline:trigger): `advance` ⇒ the **Done ticket
-`KB-6` — born terminal** (no further action is ever accepted on it):
+**9. Test outcome** (pipeline:trigger): `advance` ⇒ the ticket lands the
+**Done stage — born terminal** (no further action is ever accepted on it):
 
 ```sh
-curl -s -X POST "$API/tickets/KB-5/test-outcome" -H "$AUTH" -H "$JSON" \
+curl -s -X POST "$API/tickets/KB-1/test-outcome" -H "$AUTH" -H "$JSON" \
   -d '{"outcome":"advance"}'
 ```
 
 **The Done card**: no controls; its `db_id` (from
-`GET /api/tickets/KB-6`) is the database reference for history lookup.
-`GET /api/tickets/KB-6/history` stays fully queryable.
+`GET /api/tickets/KB-1`) is the database reference for history lookup.
+`GET /api/tickets/KB-1/history` stays fully queryable.
 
 ### 5.1 The rework branch
 
-A review/test failure spawns a rework Tasks ticket carrying the findings
-(record-only todos on the Review/Test ticket):
+A review/test failure steps the SAME ticket back to the Tasks stage carrying
+the findings (record-only todos recorded on the ticket at the failed stage):
 
 ```sh
 # findings = the record-only finding todo ids (GET /api/todos)
-curl -s -X POST "$API/tickets/KB-4/review-outcome" -H "$AUTH" -H "$JSON" \
+curl -s -X POST "$API/tickets/KB-1/review-outcome" -H "$AUTH" -H "$JSON" \
   -d '{"outcome":"rework","summary":"the spec gaps found in review","findings":["todo-7"]}'
 ```
 
-→ a new Tasks ticket (artifact seeded with the summary; every finding todo
-gains a lineage-linked todo — `rework_ticket_created` event). The chain is a
-graph: stage types may recur, cycles are cycle-safe.
+→ the ticket steps back to Tasks IN PLACE (the Tasks artifact gains a version
+seeded with the summary; every finding todo gains a lineage-linked todo; the
+`stage_triggered` (tasks) event records the deciding actor). A stepped-back
+ticket re-runs the FULL forward path — a test failure does not skip Review
+(Tasks → Review → Test → Done on the one reference).
 
 ### 5.2 Restart from learnings
 
-The Brief action on any non-Done card seeds a NEW Brief with everything
-learned (all existing tickets preserved):
+The Brief action on any non-Done card RESETS the same ticket to the Brief
+stage (status `pending`), preserving its full history and appending a fresh
+Brief artifact version seeded with the learnings:
 
 ```sh
-curl -s -X POST "$API/tickets/KB-3/brief-restart" -H "$AUTH" -H "$JSON" \
+curl -s -X POST "$API/tickets/KB-1/brief-restart" -H "$AUTH" -H "$JSON" \
   -d '{"learnings":"the auth flow needs refresh tokens"}'
 ```
 

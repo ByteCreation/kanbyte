@@ -49,9 +49,10 @@ impl domain::Artifact for ArtifactView {
 pub struct ArtifactRepository;
 
 impl ArtifactRepository {
-    /// Creates the artifact owned by a stage ticket. The unique index on
-    /// `ticket_reference` enforces one artifact per ticket (R1): creating a
-    /// second artifact for the same ticket fails.
+    /// Creates the artifact a ticket owns for one stage. The unique index on
+    /// `(ticket_reference, stage)` enforces one artifact per stage per ticket
+    /// (single-ticket lifecycle): a ticket accumulates up to six artifacts as
+    /// it advances, and creating a second artifact for the same stage fails.
     pub async fn create(&self, ticket_reference: &str, stage: domain::Stage) -> laravel::Result<ArtifactView> {
         let row = create!(ArtifactModel {
             ticket_reference: ticket_reference.to_string(),
@@ -73,11 +74,16 @@ impl ArtifactRepository {
         }
     }
 
-    /// The artifact for a stage ticket with all its versions, or `None` when
-    /// the ticket has no artifact yet.
-    pub async fn find_by_ticket(&self, ticket_reference: &str) -> laravel::Result<Option<ArtifactView>> {
+    /// The artifact a ticket owns for `stage` with all its versions, or `None`
+    /// when that stage's artifact does not exist yet.
+    pub async fn find_by_ticket_and_stage(
+        &self,
+        ticket_reference: &str,
+        stage: domain::Stage,
+    ) -> laravel::Result<Option<ArtifactView>> {
         match ArtifactModel::query()
             .filter(ArtifactModel::ticket_reference.eq(ticket_reference))
+            .filter(ArtifactModel::stage.eq(mapping::stage_to_db(stage)))
             .first()
             .await?
         {

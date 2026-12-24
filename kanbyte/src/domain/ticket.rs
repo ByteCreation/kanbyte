@@ -1,9 +1,12 @@
 //! Ticket aggregate: identity, lifecycle status, tags, and stage placement.
 //!
 //! Pure domain: no framework, database, or HTTP types (design decision 13).
-//! Spec sources: ticket-lifecycle R1–R6; design decisions 5 and 6.
+//! Spec sources: ticket-lifecycle (single-ticket lifecycle); the one ticket
+//! keeps its reference across every stage it advances through in place.
 
-/// Pipeline stage a ticket belongs to (GLOSSARY "Stage").
+/// Pipeline stage a ticket belongs to (GLOSSARY "Stage"). A ticket advances
+/// its stage IN PLACE (Brief→Spec→Tasks→Review→Test→Done) on its one
+/// reference — the board column moves with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Stage {
     Brief,
@@ -15,8 +18,8 @@ pub enum Stage {
 }
 
 impl Stage {
-    /// The ticket type the session naming uses: the stage in title case —
-    /// the board-column vocabulary (GLOSSARY "Ticket type"; add-session-naming).
+    /// The stage vocabulary the session naming uses: the stage in title case —
+    /// the board-column vocabulary (GLOSSARY "Ticket type").
     pub fn ticket_type(self) -> &'static str {
         match self {
             Stage::Brief => "Brief",
@@ -29,14 +32,15 @@ impl Stage {
     }
 }
 
-/// Ticket lifecycle status (ticket-lifecycle R2). `Inactive` is the soft-deleted
-/// state: deletion is status-only and a ticket is never hard-deleted (R4).
+/// Ticket lifecycle status (single-ticket lifecycle). The `closed` status is
+/// retired: a ticket advances its stage in place and is never closed by a
+/// successor. `Inactive` is the soft-deleted state (orthogonal to the stage
+/// walk): deletion is status-only and a ticket is never hard-deleted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TicketStatus {
     Pending,
     GreenLit,
     InProgress,
-    Closed,
     Done,
     Inactive,
 }
@@ -47,9 +51,10 @@ pub trait Ticket {
     fn db_id(&self) -> i64;
 
     /// Stable human-readable reference (`<REF>`), unique across all tickets and
-    /// preserved across the chain (design decision 6; ticket-lifecycle R1).
-    /// Uniqueness enforcement lives in the persistence layer (phase C); the
-    /// trait contract is that the reference identifies exactly one ticket.
+    /// preserved across every stage of the ticket's lifecycle — the one
+    /// reference never changes (single-ticket lifecycle). Uniqueness
+    /// enforcement lives in the persistence layer (phase C); the trait contract
+    /// is that the reference identifies exactly one ticket.
     fn reference(&self) -> &str;
 
     fn stage(&self) -> Stage;
@@ -70,7 +75,9 @@ pub trait Ticket {
     }
 
     /// Done is terminal: no further action is accepted on the ticket, but all
-    /// of its data remains queryable (ticket-lifecycle R5).
+    /// of its data remains queryable (ticket-lifecycle "Done is terminal and
+    /// preserved"). Done is the final stage of the one ticket — there is no
+    /// separate "Done ticket".
     fn is_terminal(&self) -> bool {
         self.status() == TicketStatus::Done
     }
@@ -187,9 +194,9 @@ mod tests {
         assert_eq!(ticket.status(), TicketStatus::Pending);
         ticket.set_status(TicketStatus::GreenLit);
         ticket.set_status(TicketStatus::InProgress);
-        ticket.set_status(TicketStatus::Closed);
         ticket.set_status(TicketStatus::Done);
         assert_eq!(ticket.status(), TicketStatus::Done);
+        assert!(ticket.is_terminal());
     }
 
     #[test]

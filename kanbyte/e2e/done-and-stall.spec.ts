@@ -5,8 +5,8 @@
 // (seeded stalled run ⇒ amber pill; heartbeat recovery clears it on the next
 // board load).
 // Against the app AS SERVED, no mocked backend; the Done fixture drives the
-// real chain to its terminal state (the todos it needs are agent-minted —
-// seeded through e2e/seed.mjs, fixture tooling not mocks).
+// real ticket to its terminal Done stage (the todos it needs are agent-minted
+// — seeded through e2e/seed.mjs, fixture tooling not mocks).
 import { expect, test } from '@playwright/test';
 
 import { apiGet, apiPost, type EventRow, type TicketResource } from './helpers/api';
@@ -31,15 +31,19 @@ test('the Done card shows the database id and NO controls; it renders no Review 
     // NO Review control — the Review button IS a footer control, so R7's
     // prohibition covers it (fix-board-control-gaps supersedes the "Review
     // link stays on Done" reading; the endpoint's 409 refusal stays
-    // API-side defense — no UI leg to toast). The only button left is the
-    // read/query affordance that stays on Done cards (History; Done stays
-    // queryable) — the Done card carries no todo rows of its own.
+    // API-side defense — no UI leg to toast). The only buttons left are the
+    // read/query affordances that stay on Done cards: History (Done stays
+    // queryable) and the ticket's OWN todo rows' expand chevrons — the
+    // single-ticket lifecycle keeps the Done ticket's todo list visible,
+    // READ-ONLY (no Edit/Resume: the fixture seeded two complete todos, so
+    // the count is History + the two expands).
     await expect(card.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
     await expect(card.locator('[data-slot="card-header-controls"]')).toHaveCount(0);
     await expect(card.locator('[data-slot="card-footer-controls"]')).toHaveCount(0);
     await expect(card.getByRole('button', { name: /Edit todo|Resume todo/ })).toHaveCount(0);
-    await expect(card.getByRole('button')).toHaveCount(1); // History only
+    await expect(card.getByRole('button', { name: /^Expand todo/ })).toHaveCount(2);
+    await expect(card.getByRole('button')).toHaveCount(3); // History + the two todo expands
     await expect(card.getByRole('button', { name: 'History', exact: true })).toBeVisible();
 });
 

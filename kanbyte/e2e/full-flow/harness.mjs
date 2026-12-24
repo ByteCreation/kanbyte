@@ -14,12 +14,13 @@
 // spirit). NO LLM logic lives here: scripted control flow + assertions only.
 //
 // Two modes:
-//   --mode a   the Leg A flow walk (design D4 phases 1–7): Brief → Done
-//              through the parity API with live-spawn mechanics on, both
-//              rework branches walked, the D5 artifact contract delivered and
-//              verified, chain close + Done-terminal asserted, the chain
-//              inventory + event vocabulary + session naming + repo-clean
-//              re-asserted independently.
+//   --mode a   the Leg A flow walk (design D4 phases 1–7): ONE ticket Brief →
+//              Done on a single unchanging reference through the parity API
+//              with live-spawn mechanics on, both rework branches walked (each
+//              stepping the SAME ticket back to Tasks), the D5 artifact
+//              contract delivered and verified, the Done close + Done-terminal
+//              asserted, the single-ticket inventory + event vocabulary +
+//              session naming + repo-clean re-asserted independently.
 //   --mode b   the Leg B settings coverage (design D9): all 11 registry keys
 //              through the parity API (enterable + validated + resolved; the
 //              secret locked) + the behavioral-effect probes — each probe
@@ -307,7 +308,7 @@ function verifyArtifact(tag) {
  *  "know" the deliverable). */
 function briefDescription(reference) {
     return [
-        `E2E proof-of-delivery chain for ${reference}.`,
+        `E2E proof-of-delivery for ${reference}.`,
         `Deliverable contract (pinned): write ${proofPath} with the exact bytes`,
         `${CONTRACT.proofBytes} (single line, exact bytes), and ${runScriptPath}`,
         `(executable) whose stdout equals exactly ${CONTRACT.runOutput}.`,
@@ -354,12 +355,22 @@ async function setTodoStatus(todoId, status) {
 // LEG A — the flow walk (design D4 phases 1–7)
 // ===========================================================================
 
+// The canonical session naming (single-ticket lifecycle): the LIFETIME owning
+// agent `{ref} KANBYTE` (no stage word — fixed across the ticket's whole life)
+// + each stage roster `{ref} {Stage} {ROLE}` (the ticket's CURRENT stage at
+// spawn time).
 const SESSION_NAMING =
-    /^KB-\d+ (Brief|Spec|Tasks|Review|Test|Done) (KANBYTE|BRIEF-REVIEWER|SPEC-WRITER|SPEC-REVIEWER|TASK-BUILDER|TASK-REVIEWER|TASK-EXECUTOR|TASK-EXECUTOR-REVIEWER|REVIEWER-BUILDER|REVIEWER-REVIEWER|TEST-BUILDER|TEST-REVIEWER)$/;
+    /^KB-\d+ (KANBYTE|(Brief|Spec|Tasks|Review|Test) (BRIEF-REVIEWER|SPEC-WRITER|SPEC-REVIEWER|TASK-BUILDER|TASK-REVIEWER|TASK-EXECUTOR|TASK-EXECUTOR-REVIEWER|REVIEWER-BUILDER|REVIEWER-REVIEWER|TEST-BUILDER|TEST-REVIEWER))$/;
+
+/** Every recorded create carrying the title (a stepped-back ticket RESPAWNS
+ *  its rosters — the count is the respawn proof; `createByTitle` takes the
+ *  FIRST). */
+function createsByTitle(title) {
+    return recording().creates.filter((event) => event.title === title);
+}
 
 async function walkLegA() {
     const expectedApiBase = `${ctx.baseUrl}/api`;
-    const t = {}; // the chain's references, KB-1 … KB-11
 
     // -- Phase 0 — environment -------------------------------------------------
     phase('phase 0 — environment (boot assertions)');
@@ -394,31 +405,31 @@ async function walkLegA() {
         );
     }
 
-    // -- Phase 1 — Generate Brief Ticket ---------------------------------------
-    phase('phase 1 — Generate Brief Ticket');
+    // -- Phase 1 — the opening Brief ---------------------------------------------
+    phase('phase 1 — the opening Brief');
     const created = await createTicket('E2E proof-of-delivery', 'generic seed description');
     check('POST /api/tickets mints the Brief (201)', created.status === 201);
-    t.brief = created.body.ticket.reference;
-    assertEq('the reference is KB-1', t.brief, 'KB-1');
+    const ref = created.body.ticket.reference;
+    assertEq('the reference is KB-1', ref, 'KB-1');
 
     // The content update embeds the MINTED reference + the pinned contract.
-    const patched = await api('PATCH', `/api/tickets/${t.brief}`, { body: { description: briefDescription(t.brief) } });
+    const patched = await api('PATCH', `/api/tickets/${ref}`, { body: { description: briefDescription(ref) } });
     check('PATCH embeds the minted reference + the D5 contract', patched.status === 200);
-    const briefAfter = await api('GET', `/api/tickets/${t.brief}`);
+    const briefAfter = await api('GET', `/api/tickets/${ref}`);
     check(
         'the description carries the reference + the contract path',
-        (briefAfter.body.ticket.description ?? '').includes(t.brief) &&
+        (briefAfter.body.ticket.description ?? '').includes(ref) &&
             briefAfter.body.ticket.description.includes(CONTRACT.proofRelPath),
     );
 
-    // The brief-time spawn: the lifetime owning agent + the BRIEF roster.
-    const owningSession = createByTitle(`${t.brief} Brief KANBYTE`);
-    const briefReviewerSession = createByTitle(`${t.brief} Brief BRIEF-REVIEWER`);
+    // The brief-time spawn: the LIFETIME owning agent + the BRIEF roster.
+    const owningSession = createByTitle(`${ref} KANBYTE`);
+    const briefReviewerSession = createByTitle(`${ref} Brief BRIEF-REVIEWER`);
     check('the owning session was created', owningSession !== null);
     check('the BRIEF-REVIEWER session was created', briefReviewerSession !== null);
     check('the BRIEF-REVIEWER is parented by the owning session', briefReviewerSession?.parentID === owningSession?.id);
-    let events = await eventsFor(t.brief);
-    assertEq('ticket_created on the Brief', countKind(events, 'ticket_created'), 1);
+    let events = await eventsFor(ref);
+    assertEq('ticket_created on the ticket', countKind(events, 'ticket_created'), 1);
     let createdEvent = events.find((event) => event.kind === 'ticket_created');
     assertEq('ticket_created actor = Overseer-Agent', createdEvent?.actor, 'Overseer-Agent');
     // The LIFETIME owning agent does NOT log sub_agent_spawned — it is ensured
@@ -431,42 +442,43 @@ async function walkLegA() {
         1,
     );
 
-    // The owning run on the root (the board payload's run summaries).
+    // The owning run on the ticket (the board payload's run summaries).
     let props = await boardProps();
-    const rootRuns = props?.runs?.[t.brief] ?? [];
+    const briefRuns = props?.runs?.[ref] ?? [];
     check(
-        'the owning AgentRun is on the root',
-        rootRuns.some((run) => run.owning === true),
+        'the owning AgentRun is on the ticket',
+        briefRuns.some((run) => run.owning === true),
     );
 
     // The GATE leg (negative, before the green light).
-    const gateRefusal = await api('POST', `/api/tickets/${t.brief}/create-spec`, { body: {} });
+    const gateRefusal = await api('POST', `/api/tickets/${ref}/create-spec`, { body: {} });
     assertEq('create-spec before the green light refuses (422)', gateRefusal.status, 422);
-    events = await eventsFor(t.brief);
+    events = await eventsFor(ref);
     const refused = events.find((event) => event.kind === 'stage_action_refused');
     check(
         'the gate refusal logged stage_action_refused',
         refused !== undefined && (refused.detail ?? '').includes('no human green light'),
         refused ? refused.detail : 'no event',
     );
-    const briefState = await api('GET', `/api/tickets/${t.brief}`);
+    const briefState = await api('GET', `/api/tickets/${ref}`);
     assertEq('the gated state is unchanged (still pending)', briefState.body.ticket.status, 'pending');
     const ticketsAfterGate = await api('GET', '/api/tickets');
-    assertEq('no Spec ticket was generated', ticketsAfterGate.body.tickets.length, 1);
+    assertEq('the gate minted no second ticket', ticketsAfterGate.body.tickets.length, 1);
+    assertEq('the ticket still stands at Brief', ticketsAfterGate.body.tickets[0]?.stage, 'brief');
 
     // The human green light (NO token — the HumanUi channel).
-    const greenLit = await api('POST', `/api/tickets/${t.brief}/green-light`, { token: false, body: {} });
+    const greenLit = await api('POST', `/api/tickets/${ref}/green-light`, { token: false, body: {} });
     assertEq('the human green light lands (200)', greenLit.status, 200);
-    assertEq('the Brief is green-lit', greenLit.body.ticket.status, 'green-lit');
-    events = await eventsFor(t.brief);
+    assertEq('the ticket is green-lit', greenLit.body.ticket.status, 'green-lit');
+    events = await eventsFor(ref);
     const greenEvents = events.filter((event) => event.kind === 'human_green_light');
     assertEq('human_green_light ×1', greenEvents.length, 1);
     assertEq('human_green_light actor = human-UI', greenEvents[0]?.actor, 'human-UI');
 
     // Idempotent retry: no duplicate gate event.
-    const retry = await api('POST', `/api/tickets/${t.brief}/green-light`, { token: false, body: {} });
+    const retry = await api('POST', `/api/tickets/${ref}/green-light`, { token: false, body: {} });
     assertEq('the green-light retry succeeds (200)', retry.status, 200);
-    events = await eventsFor(t.brief);
+    events = await eventsFor(ref);
     assertEq('the retry never duplicates the gate event', countKind(events, 'human_green_light'), 1);
 
     // The green light delivers the BRIEF prompt to the owning session.
@@ -478,24 +490,22 @@ async function walkLegA() {
     check('the header carries the auth line (presence only)', briefMarker.hasAuthLine === true);
     check('the header carries the heartbeat guidance', briefMarker.heartbeatRunId !== null);
 
-    // -- Phase 2 — Generate Spec Ticket -----------------------------------------
-    phase('phase 2 — Generate Spec Ticket');
-    const specCreated = await api('POST', `/api/tickets/${t.brief}/create-spec`, { body: {} });
-    check('create-spec generates the Spec (200)', specCreated.status === 200);
-    t.spec = specCreated.body.ticket.reference;
-    assertEq('the Spec reference is KB-2', t.spec, 'KB-2');
-    assertEq('the Spec is pending', specCreated.body.ticket.status, 'pending');
-    events = await eventsFor(t.brief);
+    // -- Phase 2 — the Spec stage (the ticket advances IN PLACE) ------------------
+    phase('phase 2 — advance to the Spec stage');
+    const specCreated = await api('POST', `/api/tickets/${ref}/create-spec`, { body: {} });
+    check('create-spec advances the ticket in place (200)', specCreated.status === 200);
+    assertEq('the reference never changes', specCreated.body.ticket.reference, ref);
+    assertEq('the ticket is at the Spec stage', specCreated.body.ticket.stage, 'spec');
+    assertEq('the Spec stage is pending', specCreated.body.ticket.status, 'pending');
+    events = await eventsFor(ref);
     const specTrigger = events.find((event) => event.kind === 'stage_triggered' && event.stage === 'spec');
-    check('stage_triggered(spec) on the Brief', specTrigger !== undefined);
+    check('stage_triggered(spec) on the ticket', specTrigger !== undefined);
     assertEq('stage_triggered(spec) actor = Overseer-Agent', specTrigger?.actor, 'Overseer-Agent');
-    assertEq('ticket_closed on the Brief', countKind(events, 'ticket_closed'), 1);
-    const briefStateAfter = await api('GET', `/api/tickets/${t.brief}`);
-    assertEq('the Brief is closed', briefStateAfter.body.ticket.status, 'closed');
+    assertEq('no ticket ever closes (single-ticket lifecycle)', countKind(events, 'ticket_closed'), 0);
 
     // The roster swap: SPEC-WRITER + SPEC-REVIEWER; BRIEF-REVIEWER archived.
-    const specWriter = createByTitle(`${t.spec} Spec SPEC-WRITER`);
-    const specReviewer = createByTitle(`${t.spec} Spec SPEC-REVIEWER`);
+    const specWriter = createByTitle(`${ref} Spec SPEC-WRITER`);
+    const specReviewer = createByTitle(`${ref} Spec SPEC-REVIEWER`);
     check('the SPEC-WRITER session was created', specWriter !== null);
     check('the SPEC-REVIEWER session was created', specReviewer !== null);
     check('the SPEC roster is parented by the owning session', specWriter?.parentID === owningSession?.id);
@@ -503,11 +513,13 @@ async function walkLegA() {
         'the BRIEF-REVIEWER session carries an archive record',
         recording().archives.some((event) => event.id === briefReviewerSession?.id),
     );
-    events = await eventsFor(t.brief);
+    events = await eventsFor(ref);
     const archivedBriefReviewer = events.find(
         (event) => event.kind === 'sub_agent_archived' && (event.detail ?? '').includes('BRIEF-REVIEWER'),
     );
     check('sub_agent_archived for the BRIEF-REVIEWER', archivedBriefReviewer !== undefined);
+    assertEq('sub_agent_spawned ×3 (the BRIEF + SPEC rosters)', countKind(events, 'sub_agent_spawned'), 3);
+    assertEq('sub_agent_archived ×1 (the BRIEF roster)', countKind(events, 'sub_agent_archived'), 1);
 
     // The SPEC prompt delivered to the OWNING session (header markers).
     const promptsAfterSpec = recording().prompts.filter((event) => event.id === owningSession?.id);
@@ -516,36 +528,35 @@ async function walkLegA() {
     check('the SPEC prompt carries the connection header', specMarker.owning === true);
 
     // The scripted SPEC-WRITER: two spec-content todos, completed.
-    const specTodo1 = await mintTodo(t.spec, 'spec content item 1');
-    const specTodo2 = await mintTodo(t.spec, 'spec content item 2');
-    // Todo creation ENSURES the artifact row (find-or-create); the version LOG
-    // only fills on an append (the rework seed is the flow's appender), so the
-    // CURRENT-version endpoint 404s until then — the versions endpoint is the
-    // truth surface here (200 once the ticket exists).
-    const specArtifact = await api('GET', `/api/tickets/${t.spec}/artifact/versions`);
+    const specTodo1 = await mintTodo(ref, 'spec content item 1');
+    const specTodo2 = await mintTodo(ref, 'spec content item 2');
+    // Todo creation ENSURES the ticket's current-stage (Spec) artifact row; the
+    // version LOG only fills on an append (the rework seed is the flow's
+    // appender), so the CURRENT-version endpoint 404s until then — the versions
+    // endpoint is the truth surface here (200 once the artifact row exists).
+    const specArtifact = await api('GET', `/api/tickets/${ref}/artifact/versions`);
     check(
-        'the Spec ticket answers the artifact surface (todo creation ensured the artifact row)',
+        'the ticket answers the artifact surface (todo creation ensured the Spec artifact)',
         specArtifact.status === 200,
     );
     await setTodoStatus(specTodo1.id, 'in-progress');
     await setTodoStatus(specTodo1.id, 'complete');
     await setTodoStatus(specTodo2.id, 'in-progress');
     await setTodoStatus(specTodo2.id, 'complete');
-    events = await eventsFor(t.spec);
-    assertEq('todo_created ×2 on the Spec', countKind(events, 'todo_created'), 2);
-    assertEq('todo_status_changed ×4 on the Spec', countKind(events, 'todo_status_changed'), 4);
+    events = await eventsFor(ref);
+    assertEq('todo_created ×2 on the ticket', countKind(events, 'todo_created'), 2);
+    assertEq('todo_status_changed ×4 on the ticket', countKind(events, 'todo_status_changed'), 4);
 
-    // -- Phase 3 — Generate Tasks Ticket (the full todo lifecycle) --------------
-    phase('phase 3 — Generate Tasks Ticket + the full todo lifecycle');
-    const tasksCreated = await api('POST', `/api/tickets/${t.spec}/create-tasks`, { body: {} });
-    check('create-tasks generates the Tasks ticket (200)', tasksCreated.status === 200);
-    t.tasks = tasksCreated.body.ticket.reference;
-    assertEq('the Tasks reference is KB-3', t.tasks, 'KB-3');
-    events = await eventsFor(t.spec);
-    assertEq('ticket_closed on the Spec', countKind(events, 'ticket_closed'), 1);
+    // -- Phase 3 — the Tasks stage (the full todo lifecycle) ----------------------
+    phase('phase 3 — advance to the Tasks stage + the full todo lifecycle');
+    const tasksCreated = await api('POST', `/api/tickets/${ref}/create-tasks`, { body: {} });
+    check('create-tasks advances the ticket in place (200)', tasksCreated.status === 200);
+    assertEq('the reference never changes', tasksCreated.body.ticket.reference, ref);
+    assertEq('the ticket is at the Tasks stage', tasksCreated.body.ticket.stage, 'tasks');
+    events = await eventsFor(ref);
 
-    const taskBuilder = createByTitle(`${t.tasks} Tasks TASK-BUILDER`);
-    const taskReviewer = createByTitle(`${t.tasks} Tasks TASK-REVIEWER`);
+    const taskBuilder = createByTitle(`${ref} Tasks TASK-BUILDER`);
+    const taskReviewer = createByTitle(`${ref} Tasks TASK-REVIEWER`);
     check('the TASK-BUILDER session was created', taskBuilder !== null);
     check('the TASK-REVIEWER session was created', taskReviewer !== null);
     check(
@@ -556,12 +567,13 @@ async function walkLegA() {
         'the SPEC-REVIEWER session carries an archive record',
         recording().archives.some((event) => event.id === specReviewer?.id),
     );
-    events = await eventsFor(t.spec);
-    assertEq('sub_agent_archived ×2 (the SPEC roster)', countKind(events, 'sub_agent_archived'), 2);
+    events = await eventsFor(ref);
+    assertEq('sub_agent_archived ×3 (the SPEC roster)', countKind(events, 'sub_agent_archived'), 3);
+    assertEq('sub_agent_spawned ×5 (three rosters so far)', countKind(events, 'sub_agent_spawned'), 5);
 
     // The scripted TASK-BUILDER tasks out the spec — the FULL todo lifecycle:
     // todo A: future → in-progress → PAUSE → RESUME → complete.
-    const todoA = await mintTodo(t.tasks, 'lifecycle A: pause/resume', 'future');
+    const todoA = await mintTodo(ref, 'lifecycle A: pause/resume', 'future');
     await setTodoStatus(todoA.id, 'in-progress');
     const paused = await api('POST', `/api/todos/${todoA.id}/pause`, { body: {} });
     assertEq('pause lands on the in-progress todo (200)', paused.status, 200);
@@ -571,14 +583,14 @@ async function walkLegA() {
 
     // todo B: in-progress → BLOCKER NOTE (description edit) → complete; the
     // artifact versions are untouched by the edit.
-    const todoB = await mintTodo(t.tasks, 'lifecycle B: blocker note', 'in-progress');
-    const versionsBefore = await api('GET', `/api/tickets/${t.tasks}/artifact/versions`);
+    const todoB = await mintTodo(ref, 'lifecycle B: blocker note', 'in-progress');
+    const versionsBefore = await api('GET', `/api/tickets/${ref}/artifact/versions`);
     const versionsBeforeCount = versionsBefore.body.versions.length;
     const descriptionEdit = await api('PATCH', `/api/todos/${todoB.id}`, {
         body: { description: 'blocked: waiting on the proof artifact contract (blocker note)' },
     });
     assertEq('the blocker description edit lands (200)', descriptionEdit.status, 200);
-    const versionsAfter = await api('GET', `/api/tickets/${t.tasks}/artifact/versions`);
+    const versionsAfter = await api('GET', `/api/tickets/${ref}/artifact/versions`);
     assertEq(
         'the description edit never forks the artifact versions',
         versionsAfter.body.versions.length,
@@ -587,25 +599,27 @@ async function walkLegA() {
     await setTodoStatus(todoB.id, 'complete');
 
     // todo C: future → in-progress → complete.
-    const todoC = await mintTodo(t.tasks, 'lifecycle C: straight path', 'future');
+    const todoC = await mintTodo(ref, 'lifecycle C: straight path', 'future');
     await setTodoStatus(todoC.id, 'in-progress');
     await setTodoStatus(todoC.id, 'complete');
 
-    events = await eventsFor(t.tasks);
+    events = await eventsFor(ref);
     assertEq('paused ×1', countKind(events, 'paused'), 1);
     assertEq('resumed ×1', countKind(events, 'resumed'), 1);
     assertEq('todo_description_updated ×1', countKind(events, 'todo_description_updated'), 1);
+    assertEq('todo_created ×5 (spec ×2 + tasks lifecycle ×3)', countKind(events, 'todo_created'), 5);
     // The status-change vocabulary: creation and pause/resume carry their own
-    // events; TodoStatusChanged covers the five explicit transitions (A:
-    // future→in-progress, in-progress→complete; B: →complete; C: ×2).
-    assertEq('todo_status_changed covers the lifecycle', countKind(events, 'todo_status_changed'), 5);
+    // events; TodoStatusChanged covers the explicit transitions (A:
+    // future→in-progress, in-progress→complete; B: →complete; C: ×2 — plus
+    // the Spec stage's ×4).
+    assertEq('todo_status_changed covers the lifecycle', countKind(events, 'todo_status_changed'), 9);
 
     // The update-prompt leg (the Update control's channel).
-    const updatePrompt = await api('POST', `/api/tickets/${t.tasks}/update-prompt`, {
+    const updatePrompt = await api('POST', `/api/tickets/${ref}/update-prompt`, {
         body: { message: 'e2e update note — keep the contract bytes exact' },
     });
     assertEq('update-prompt lands (200)', updatePrompt.status, 200);
-    events = await eventsFor(t.tasks);
+    events = await eventsFor(ref);
     const injected = events.find((event) => event.kind === 'message_injected');
     check(
         'message_injected with the update-specific detail',
@@ -613,47 +627,53 @@ async function walkLegA() {
         injected?.detail,
     );
 
-    // -- Phase 4 — Execute Tasks + the generated code + Review ------------------
-    phase('phase 4 — Execute Tasks Ticket & Generate Review Ticket');
-    const goTasks = await api('POST', `/api/tickets/${t.tasks}/go`, { body: {} });
-    assertEq('go on the Tasks ticket lands (200)', goTasks.status, 200);
-    assertEq('the Tasks ticket is in-progress', goTasks.body.ticket.status, 'in-progress');
-    events = await eventsFor(t.tasks);
-    const tasksTrigger = events.find((event) => event.kind === 'stage_triggered' && event.stage === 'tasks');
+    // -- Phase 4 — execute the Tasks stage + the auto-advance to Review -----------
+    phase('phase 4 — execute the Tasks stage & auto-advance to Review');
+    const goTasks = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
+    assertEq('go on the Tasks stage lands (200)', goTasks.status, 200);
+    assertEq('the ticket is in-progress', goTasks.body.ticket.status, 'in-progress');
+    events = await eventsFor(ref);
+    const tasksTrigger = events.find(
+        (event) => event.kind === 'stage_triggered' && event.stage === 'tasks' && event.actor === 'Overseer-Agent',
+    );
     check('stage_triggered(tasks) on Go', tasksTrigger !== undefined);
-    assertEq('stage_triggered(tasks) actor = Overseer-Agent', tasksTrigger?.actor, 'Overseer-Agent');
+    assertEq('stage_triggered ×3 (spec + tasks ×2)', countKind(events, 'stage_triggered'), 3);
 
-    // The roster-context guard (close-e2e-flow-divergences D2): Go on a Tasks
-    // ticket that went through create-tasks SPAWNS the ExecuteTasks roster —
-    // the authoring runs no longer block it — and the outgoing authoring pair
-    // archives as the incoming pair lands (the intra-ticket roster swap, the
-    // analogue of R4's predecessor archival).
-    const executorSession = createByTitle(`${t.tasks} Tasks TASK-EXECUTOR`);
-    const executorReviewerSession = createByTitle(`${t.tasks} Tasks TASK-EXECUTOR-REVIEWER`);
+    // The roster-context guard (close-e2e-flow-divergences D2): Go on the Tasks
+    // stage SPAWNS the ExecuteTasks roster — the authoring runs no longer block
+    // it — and the outgoing authoring pair archives as the incoming pair lands
+    // (the outgoing-roster pass, task 4.3: no two live sessions share a name).
+    const executorSession = createByTitle(`${ref} Tasks TASK-EXECUTOR`);
+    const executorReviewerSession = createByTitle(`${ref} Tasks TASK-EXECUTOR-REVIEWER`);
     check('the TASK-EXECUTOR session was created', executorSession !== null);
     check('the TASK-EXECUTOR-REVIEWER session was created', executorReviewerSession !== null);
     check('the ExecuteTasks roster is parented by the owning session', executorSession?.parentID === owningSession?.id);
-    events = await eventsFor(t.tasks);
+    events = await eventsFor(ref);
     const swapArchives = events.filter(
-        (event) => event.kind === 'sub_agent_archived' && (event.detail ?? '').includes('archived on the roster swap'),
+        (event) => event.kind === 'sub_agent_archived' && (event.detail ?? '').includes('archived on stage advance'),
     );
-    assertEq('the authoring pair archived on the roster swap', swapArchives.length, 2);
     check(
         'the swap archives name the authoring roles',
-        swapArchives.some((event) => (event.detail ?? '').includes('TASK-BUILDER archived on the roster swap')) &&
-            swapArchives.some((event) => (event.detail ?? '').includes('TASK-REVIEWER archived on the roster swap')),
+        swapArchives.some((event) => (event.detail ?? '').includes('TASK-BUILDER archived on stage advance')) &&
+            swapArchives.some((event) => (event.detail ?? '').includes('TASK-REVIEWER archived on stage advance')),
         swapArchives.map((event) => event.detail).join(' | '),
     );
+    assertEq('sub_agent_spawned ×7 (four rosters)', countKind(events, 'sub_agent_spawned'), 7);
+    assertEq('sub_agent_archived ×5 (BRIEF + SPEC + authoring)', countKind(events, 'sub_agent_archived'), 5);
 
     // The synthetic-handle rung (hermetic herdr) + the swap's handle clearing:
     // the execute pair's runs carry tab handles recorded against the DEAD herdr
     // bin (the spawn never fails); the authoring pair's tabs were CLOSED by the
     // roster swap (has_tab false — the runs stay Active, the handles gone).
     props = await boardProps();
-    const tasksRuns = props?.runs?.[t.tasks] ?? [];
-    check('the authoring + execute runs are on the board payload', tasksRuns.length === 4);
-    const authoringRuns = tasksRuns.filter((run) => ['TASK-BUILDER', 'TASK-REVIEWER'].includes(run.role));
-    const executeRuns = tasksRuns.filter((run) => ['TASK-EXECUTOR', 'TASK-EXECUTOR-REVIEWER'].includes(run.role));
+    const ticketRuns = props?.runs?.[ref] ?? [];
+    check(
+        'the ticket accumulates every run on its one reference',
+        ticketRuns.length === 8,
+        `expected 8 runs (owning + BRIEF + SPEC ×2 + authoring ×2 + execute ×2), got ${ticketRuns.length}`,
+    );
+    const authoringRuns = ticketRuns.filter((run) => ['TASK-BUILDER', 'TASK-REVIEWER'].includes(run.role));
+    const executeRuns = ticketRuns.filter((run) => ['TASK-EXECUTOR', 'TASK-EXECUTOR-REVIEWER'].includes(run.role));
     check('the authoring pair is on the board payload', authoringRuns.length === 2);
     check('the execute pair is on the board payload', executeRuns.length === 2);
     check(
@@ -667,19 +687,20 @@ async function walkLegA() {
     );
 
     // The scripted TASK-EXECUTOR does the work — the D5 delivery.
-    const todoD = await mintTodo(t.tasks, 'write the D5 proof artifact', 'in-progress');
-    const todoE = await mintTodo(t.tasks, 'verify the proof artifact runs', 'future');
+    const todoD = await mintTodo(ref, 'write the D5 proof artifact', 'in-progress');
+    const todoE = await mintTodo(ref, 'verify the proof artifact runs', 'future');
 
     // The PRECONDITION leg (negative): incomplete actionable todos refuse.
-    const preconditionRefusal = await api('POST', `/api/tickets/${t.tasks}/execution-complete`, { body: {} });
+    const preconditionRefusal = await api('POST', `/api/tickets/${ref}/execution-complete`, { body: {} });
     assertEq('execution-complete with an incomplete todo refuses (422)', preconditionRefusal.status, 422);
-    events = await eventsFor(t.tasks);
+    events = await eventsFor(ref);
     const preconditionEvent = events
         .filter((event) => event.kind === 'stage_action_refused')
         .find((event) => (event.detail ?? '').includes('not complete'));
     check('the precondition refusal logged stage_action_refused', preconditionEvent !== undefined);
-    const tasksState = await api('GET', `/api/tickets/${t.tasks}`);
+    const tasksState = await api('GET', `/api/tickets/${ref}`);
     assertEq('the refused state is unchanged (in-progress)', tasksState.body.ticket.status, 'in-progress');
+    assertEq('stage_action_refused ×2 (the gate + the precondition)', countKind(events, 'stage_action_refused'), 2);
 
     // The generated code lands in the workspace — exact bytes + executable.
     writeArtifact();
@@ -690,20 +711,21 @@ async function walkLegA() {
     await setTodoStatus(todoE.id, 'in-progress');
     await setTodoStatus(todoE.id, 'complete');
 
-    const reviewCreated = await api('POST', `/api/tickets/${t.tasks}/execution-complete`, { body: {} });
-    check('execution-complete generates the Review (200)', reviewCreated.status === 200);
-    t.review1 = reviewCreated.body.ticket.reference;
-    assertEq('the Review reference is KB-4', t.review1, 'KB-4');
-    assertEq('the Review is pending', reviewCreated.body.ticket.status, 'pending');
-    events = await eventsFor(t.tasks);
+    const reviewAdvanced = await api('POST', `/api/tickets/${ref}/execution-complete`, { body: {} });
+    check('execution-complete auto-advances to Review IN PLACE (200)', reviewAdvanced.status === 200);
+    assertEq('the reference never changes', reviewAdvanced.body.ticket.reference, ref);
+    assertEq('the ticket is at the Review stage', reviewAdvanced.body.ticket.stage, 'review');
+    assertEq('the Review stage is pending', reviewAdvanced.body.ticket.status, 'pending');
+    events = await eventsFor(ref);
     const reviewTrigger = events.find((event) => event.kind === 'stage_triggered' && event.stage === 'review');
     check('stage_triggered(review) on auto-advance', reviewTrigger !== undefined);
     assertEq('auto-advance actor = auto', reviewTrigger?.actor, 'auto');
-    assertEq('ticket_closed on the Tasks ticket', countKind(events, 'ticket_closed'), 1);
+    assertEq('todo_created ×7 (spec ×2 + lifecycle ×3 + execute ×2)', countKind(events, 'todo_created'), 7);
+    assertEq('todo_status_changed ×12', countKind(events, 'todo_status_changed'), 12);
 
     // The best-effort heartbeat leg: the first Active run on the ticket.
     props = await boardProps();
-    const heartbeatRun = (props?.runs?.[t.tasks] ?? []).find((run) => run.status === 'active');
+    const heartbeatRun = (props?.runs?.[ref] ?? []).find((run) => run.status === 'active');
     if (heartbeatRun) {
         const heartbeat = await api('POST', `/api/agent-runs/${heartbeatRun.db_id}/heartbeat`, { body: {} });
         assertEq('the heartbeat lands (200)', heartbeat.status, 200);
@@ -712,136 +734,157 @@ async function walkLegA() {
         check('a live run exists to heartbeat', false, 'no active run on the board payload');
     }
 
-    // -- Phase 5 — Execute Review + the rework branch ----------------------------
-    phase('phase 5 — Execute Review Ticket & the rework branch');
-    const goReview1 = await api('POST', `/api/tickets/${t.review1}/go`, { body: {} });
-    assertEq('go on Review#1 lands (200)', goReview1.status, 200);
-    const reviewerBuilder1 = createByTitle(`${t.review1} Review REVIEWER-BUILDER`);
-    const reviewerReviewer1 = createByTitle(`${t.review1} Review REVIEWER-REVIEWER`);
+    // -- Phase 5 — execute the Review stage + the rework branch -------------------
+    phase('phase 5 — execute the Review stage & the rework branch');
+    const goReview1 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
+    assertEq('go on the Review stage lands (200)', goReview1.status, 200);
+    const reviewerBuilder1 = createByTitle(`${ref} Review REVIEWER-BUILDER`);
+    const reviewerReviewer1 = createByTitle(`${ref} Review REVIEWER-REVIEWER`);
     check('the REVIEWER-BUILDER session was created', reviewerBuilder1 !== null);
     check('the REVIEWER-REVIEWER session was created', reviewerReviewer1 !== null);
-    // The Tasks ticket's roster lifecycle (close-e2e-flow-divergences D2):
-    // the authoring pair archived at Go(KB-3) (the roster swap — phase 4),
-    // and the EXECUTE pair archives NOW, on the Review's spawn (the
-    // predecessor's live sub-agents — R4). KB-3's archives total ×4.
-    events = await eventsFor(t.tasks);
+    // The roster lifecycle (single-ticket): the Tasks stage's EXECUTE pair
+    // archives NOW, on the Review's spawn (the outgoing roster — every live
+    // sub-agent whose role is not the incoming roster's; task 4.3).
+    events = await eventsFor(ref);
     const tasksArchived = events.filter((event) => event.kind === 'sub_agent_archived');
-    assertEq('KB-3 sub_agent_archived ×4 (swap ×2 + the execute pair on the Review spawn)', tasksArchived.length, 4);
+    assertEq('sub_agent_archived ×7 (the execute pair on the Review spawn)', tasksArchived.length, 7);
     const executeArchived = tasksArchived.filter((event) => (event.detail ?? '').includes('TASK-EXECUTOR'));
     assertEq('the execute pair archived on the Review spawn', executeArchived.length, 2);
+    assertEq('sub_agent_spawned ×9 (five rosters)', countKind(events, 'sub_agent_spawned'), 9);
 
     // The scripted reviewer records a FINDING (record-only).
-    const finding1 = await mintFinding(t.review1, 'finding: the proof artifact is not verified end-to-end yet');
-    events = await eventsFor(t.review1);
-    assertEq('the finding todo is on the Review ticket', countKind(events, 'todo_created'), 1);
+    const finding1 = await mintFinding(ref, 'finding: the proof artifact is not verified end-to-end yet');
+    events = await eventsFor(ref);
+    assertEq('todo_created ×8 (the finding rides the one ticket)', countKind(events, 'todo_created'), 8);
 
     // The validation leg (negative): rework without findings refuses — AND
     // the refusal is audited (close-e2e-flow-divergences D1: every engine
     // refusal logs stage_action_refused; the bare 422 is gone).
-    const reworkNoFindings = await api('POST', `/api/tickets/${t.review1}/review-outcome`, {
+    const reworkNoFindings = await api('POST', `/api/tickets/${ref}/review-outcome`, {
         body: { outcome: 'rework', summary: 'review gaps' },
     });
     assertEq('review rework without findings refuses (422)', reworkNoFindings.status, 422);
-    events = await eventsFor(t.review1);
+    events = await eventsFor(ref);
     const reviewReworkRefused = events.find(
         (event) =>
             event.kind === 'stage_action_refused' &&
             (event.detail ?? '').includes('requires at least one finding todo'),
     );
     check('the review-rework refusal logged stage_action_refused', reviewReworkRefused !== undefined);
+    assertEq('stage_action_refused ×3', countKind(events, 'stage_action_refused'), 3);
 
-    // The rework: a Tasks ticket carrying the findings (lineage-linked).
-    const rework1 = await api('POST', `/api/tickets/${t.review1}/review-outcome`, {
+    // The rework: the SAME ticket steps back to Tasks carrying the findings.
+    const rework1 = await api('POST', `/api/tickets/${ref}/review-outcome`, {
         body: {
             outcome: 'rework',
             summary: 'Rework: close the review gap — verify the proof end-to-end',
             findings: [finding1.id],
         },
     });
-    check('review rework with findings generates the rework (200)', rework1.status === 200);
-    t.rework1 = rework1.body.ticket.reference;
-    assertEq('the rework reference is KB-5', t.rework1, 'KB-5');
-    assertEq('the rework ticket is a Tasks ticket', rework1.body.ticket.stage, 'tasks');
-    check(
-        'the rework title carries the source title',
-        (rework1.body.ticket.title ?? '').startsWith('Rework — '),
-        rework1.body.ticket.title,
+    check('review rework steps the ticket back to Tasks (200)', rework1.status === 200);
+    assertEq('the reference never changes', rework1.body.ticket.reference, ref);
+    assertEq('the ticket stepped back to Tasks', rework1.body.ticket.stage, 'tasks');
+    assertEq('the stepped-back ticket is in-progress', rework1.body.ticket.status, 'in-progress');
+    events = await eventsFor(ref);
+    const reworkEvent = events.find(
+        (event) =>
+            event.kind === 'stage_triggered' &&
+            event.stage === 'tasks' &&
+            (event.detail ?? '').includes('stepped back'),
     );
-    events = await eventsFor(t.review1);
-    assertEq('ticket_closed on Review#1', countKind(events, 'ticket_closed'), 1);
-    events = await eventsFor(t.rework1);
-    const reworkEvent = events.find((event) => event.kind === 'rework_ticket_created');
-    check('rework_ticket_created on the rework ticket', reworkEvent !== undefined);
-    assertEq('rework_ticket_created actor = Overseer-Agent', reworkEvent?.actor, 'Overseer-Agent');
-    const reworkArtifact = await api('GET', `/api/tickets/${t.rework1}/artifact`);
+    check('stage_triggered(tasks) records the rework step-back', reworkEvent !== undefined);
+    assertEq('stage_triggered(tasks) actor = Overseer-Agent', reworkEvent?.actor, 'Overseer-Agent');
+    const reworkArtifact = await api('GET', `/api/tickets/${ref}/artifact`);
     assertEq(
-        'the rework artifact is seeded with the summary',
+        'the Tasks artifact gained a version seeded with the summary',
         reworkArtifact.body.artifact?.content,
         'Rework: close the review gap — verify the proof end-to-end',
     );
     const allTodos = await api('GET', '/api/todos');
     const lineageTodo = allTodos.body.todos.find(
-        (todo) => todo.ticket_reference === t.rework1 && todo.lineage_todo_id === finding1.id,
+        (todo) => todo.ticket_reference === ref && todo.lineage_todo_id === finding1.id,
     );
-    check('the finding gained a lineage-linked todo on the rework ticket', lineageTodo !== undefined);
+    check('the finding gained a lineage-linked todo on the ticket', lineageTodo !== undefined);
+    // The finding logs todo_created; the lineage todo does NOT — the rework
+    // engine mints it through the repository (create_with_lineage), which
+    // carries no event (artifacts-and-todos: lineage is a plain pointer).
+    assertEq('todo_created ×8 (the finding; the lineage todo is event-less)', countKind(events, 'todo_created'), 8);
 
-    // The rework Tasks ticket is executed: go → roster → todos → Review#2.
-    const goRework1 = await api('POST', `/api/tickets/${t.rework1}/go`, { body: {} });
-    assertEq('go on the rework ticket lands (200)', goRework1.status, 200);
-    const executorRework1 = createByTitle(`${t.rework1} Tasks TASK-EXECUTOR`);
-    const executorReviewerRework1 = createByTitle(`${t.rework1} Tasks TASK-EXECUTOR-REVIEWER`);
-    check(
-        'the ExecuteTasks roster spawns on the rework ticket (Go on a ticket without runs)',
-        executorRework1 !== null && executorReviewerRework1 !== null,
+    // The rework re-entry: Go respawns the execute roster — the liveness-aware
+    // guard (audit H3) sees the FIRST execute pair archived, so the stepped-back
+    // ticket respawns instead of no-oping (no two live sessions share a name).
+    const goRework1 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
+    assertEq('go on the stepped-back ticket lands (200)', goRework1.status, 200);
+    const executeRespawns = createsByTitle(`${ref} Tasks TASK-EXECUTOR`);
+    assertEq('the execute roster respawned on the rework Go', executeRespawns.length, 2);
+    check('the respawn is parented by the owning session', executeRespawns[1]?.parentID === owningSession?.id);
+    events = await eventsFor(ref);
+    assertEq('sub_agent_spawned ×11 (the respawned execute pair)', countKind(events, 'sub_agent_spawned'), 11);
+    assertEq(
+        'sub_agent_archived ×9 (the Review#1 roster archived on the rework spawn)',
+        countKind(events, 'sub_agent_archived'),
+        9,
     );
-    events = await eventsFor(t.review1);
-    assertEq('the Review#1 roster archived on the rework spawn', countKind(events, 'sub_agent_archived'), 2);
+
+    // The rework execution: the lineage todo + the fix todo → Review#2 (auto).
     await setTodoStatus(lineageTodo.id, 'in-progress');
     await setTodoStatus(lineageTodo.id, 'complete');
-    const fixTodo1 = await mintTodo(t.rework1, 'fix: re-verify the proof artifact', 'in-progress');
+    const fixTodo1 = await mintTodo(ref, 'fix: re-verify the proof artifact', 'in-progress');
     verifyArtifact('rework execution (phase 5)');
     await setTodoStatus(fixTodo1.id, 'complete');
-    const review2 = await api('POST', `/api/tickets/${t.rework1}/execution-complete`, { body: {} });
-    check('the rework execution-complete generates Review#2 (200)', review2.status === 200);
-    t.review2 = review2.body.ticket.reference;
-    assertEq('Review#2 reference is KB-6', t.review2, 'KB-6');
-    events = await eventsFor(t.rework1);
-    const reworkReviewTrigger = events.find((event) => event.kind === 'stage_triggered' && event.stage === 'review');
-    assertEq('Review#2 auto-advance actor = auto', reworkReviewTrigger?.actor, 'auto');
+    const review2 = await api('POST', `/api/tickets/${ref}/execution-complete`, { body: {} });
+    check('the rework execution-complete auto-advances to Review#2 (200)', review2.status === 200);
+    assertEq('the reference never changes', review2.body.ticket.reference, ref);
+    assertEq('the ticket is at the Review stage again', review2.body.ticket.stage, 'review');
+    events = await eventsFor(ref);
+    const reworkReviewTriggers = events.filter(
+        (event) => event.kind === 'stage_triggered' && event.stage === 'review' && event.actor === 'auto',
+    );
+    assertEq('Review#2 auto-advance actor = auto', reworkReviewTriggers.length, 2);
+    assertEq('todo_created ×9 (the fix todo)', countKind(events, 'todo_created'), 9);
+    // The status vocabulary: finding1 future→record-only, the lineage todo
+    // future→in-progress→complete, fixTodo1 →complete (×4 past phase 4's 12).
+    assertEq('todo_status_changed ×16', countKind(events, 'todo_status_changed'), 16);
 
-    // Review#2: go → roster → ADVANCE → the Test ticket.
-    const goReview2 = await api('POST', `/api/tickets/${t.review2}/go`, { body: {} });
+    // Review#2: go → roster respawn → ADVANCE → the Test stage.
+    const goReview2 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
     assertEq('go on Review#2 lands (200)', goReview2.status, 200);
-    check('the Review#2 roster spawned', createByTitle(`${t.review2} Review REVIEWER-BUILDER`) !== null);
-    const test1 = await api('POST', `/api/tickets/${t.review2}/review-outcome`, { body: { outcome: 'advance' } });
-    check('Review#2 advance generates the Test ticket (200)', test1.status === 200);
-    t.test1 = test1.body.ticket.reference;
-    assertEq('Test#1 reference is KB-7', t.test1, 'KB-7');
-    events = await eventsFor(t.review2);
-    assertEq('ticket_closed on Review#2', countKind(events, 'ticket_closed'), 1);
+    assertEq('the Review#2 roster respawned', createsByTitle(`${ref} Review REVIEWER-BUILDER`).length, 2);
+    const testAdvanced = await api('POST', `/api/tickets/${ref}/review-outcome`, { body: { outcome: 'advance' } });
+    check('Review#2 advance moves the ticket to Test IN PLACE (200)', testAdvanced.status === 200);
+    assertEq('the reference never changes', testAdvanced.body.ticket.reference, ref);
+    assertEq('the ticket is at the Test stage', testAdvanced.body.ticket.stage, 'test');
+    events = await eventsFor(ref);
+    assertEq('sub_agent_spawned ×13', countKind(events, 'sub_agent_spawned'), 13);
+    assertEq('sub_agent_archived ×11', countKind(events, 'sub_agent_archived'), 11);
 
-    // -- Phase 6 — Test#1, the test-failure branch, Done --------------------------
-    phase('phase 6 — Test#1, the test-failure rework branch, and Done');
-    const goTest1 = await api('POST', `/api/tickets/${t.test1}/go`, { body: {} });
+    // -- Phase 6 — the Test stage, the test-failure branch, Done -------------------
+    phase('phase 6 — the Test stage, the test-failure rework branch, and Done');
+    const goTest1 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
     assertEq('go on Test#1 lands (200)', goTest1.status, 200);
-    const testBuilder1 = createByTitle(`${t.test1} Test TEST-BUILDER`);
-    const testReviewer1 = createByTitle(`${t.test1} Test TEST-REVIEWER`);
+    const testBuilder1 = createByTitle(`${ref} Test TEST-BUILDER`);
+    const testReviewer1 = createByTitle(`${ref} Test TEST-REVIEWER`);
     check('the TEST-BUILDER session was created', testBuilder1 !== null);
     check('the TEST-REVIEWER session was created', testReviewer1 !== null);
-    events = await eventsFor(t.review2);
-    assertEq('the Review#2 roster archived on the Test spawn', countKind(events, 'sub_agent_archived'), 2);
+    events = await eventsFor(ref);
+    assertEq('sub_agent_spawned ×15', countKind(events, 'sub_agent_spawned'), 15);
+    assertEq(
+        'sub_agent_archived ×13 (the Review#2 roster archived on the Test spawn)',
+        countKind(events, 'sub_agent_archived'),
+        13,
+    );
 
     // The scripted TEST-BUILDER runs the flow's test set (unit + integration +
     // UI) — each a todo, each verified by the harness (the (c) guarantee).
-    const contentTodo = await mintTodo(t.test1, 'unit test: the proof artifact content check', 'in-progress');
+    const contentTodo = await mintTodo(ref, 'unit test: the proof artifact content check', 'in-progress');
     verifyArtifact('test#1 content');
     await setTodoStatus(contentTodo.id, 'complete');
 
-    const runnerTodo = await mintTodo(t.test1, 'integration test: the proof runner output check', 'in-progress');
+    const runnerTodo = await mintTodo(ref, 'integration test: the proof runner output check', 'in-progress');
     verifyArtifact('test#1 runner');
     await setTodoStatus(runnerTodo.id, 'complete');
 
-    const uiTodo = await mintTodo(t.test1, 'UI test: the board endpoint renders the stage columns', 'in-progress');
+    const uiTodo = await mintTodo(ref, 'UI test: the board endpoint renders the stage columns', 'in-progress');
     const board = await api('GET', '/api/board');
     const boardStages = (board.body.board ?? []).map((column) => column.stage);
     check(
@@ -855,115 +898,140 @@ async function walkLegA() {
     // suite controls the test outcome): one test of Test#1's set fails; the
     // finding is recorded record-only (the flow: findings are record-only).
     const failingTodo = await mintTodo(
-        t.test1,
+        ref,
         'release probe: the scripted failure walking the test-failure branch',
         'in-progress',
     );
-    const finding2 = await mintFinding(
-        t.test1,
-        'failed test: the release probe — scripted failure (test-failure branch)',
-    );
+    const finding2 = await mintFinding(ref, 'failed test: the release probe — scripted failure (test-failure branch)');
     check('the failing todo stays incomplete (the agent work failed)', failingTodo.status === 'in-progress');
+    events = await eventsFor(ref);
+    assertEq('todo_created ×14 (test set ×4 + the failed-test finding)', countKind(events, 'todo_created'), 14);
+    // The failing todo never transitions (it stays in-progress — the scripted
+    // failure); finding2's future→record-only is the branch's only transition.
+    assertEq('todo_status_changed ×20', countKind(events, 'todo_status_changed'), 20);
 
     // The validation leg (negative): rework without findings refuses — AND the
     // refusal is audited (close-e2e-flow-divergences D1: the single choke
     // point covers the test branch too).
-    const testReworkNoFindings = await api('POST', `/api/tickets/${t.test1}/test-outcome`, {
+    const testReworkNoFindings = await api('POST', `/api/tickets/${ref}/test-outcome`, {
         body: { outcome: 'rework', summary: 'failed tests' },
     });
     assertEq('test rework without findings refuses (422)', testReworkNoFindings.status, 422);
-    events = await eventsFor(t.test1);
+    events = await eventsFor(ref);
     const testReworkRefused = events.find(
         (event) =>
             event.kind === 'stage_action_refused' &&
             (event.detail ?? '').includes('requires at least one finding todo'),
     );
     check('the test-rework refusal logged stage_action_refused', testReworkRefused !== undefined);
+    assertEq('stage_action_refused ×4', countKind(events, 'stage_action_refused'), 4);
 
-    // The failure branch: the rework Tasks ticket KB-8.
-    const rework2 = await api('POST', `/api/tickets/${t.test1}/test-outcome`, {
+    // The failure branch: the SAME ticket steps back to Tasks.
+    const rework2 = await api('POST', `/api/tickets/${ref}/test-outcome`, {
         body: {
             outcome: 'rework',
             summary: 'Rework: fix the failed release probe',
             findings: [finding2.id],
         },
     });
-    check('test rework with findings generates the rework (200)', rework2.status === 200);
-    t.rework2 = rework2.body.ticket.reference;
-    assertEq('the rework reference is KB-8', t.rework2, 'KB-8');
-    events = await eventsFor(t.test1);
-    assertEq('ticket_closed on Test#1', countKind(events, 'ticket_closed'), 1);
-    events = await eventsFor(t.rework2);
-    assertEq('rework_ticket_created on KB-8', countKind(events, 'rework_ticket_created'), 1);
+    check('test rework steps the ticket back to Tasks (200)', rework2.status === 200);
+    assertEq('the reference never changes', rework2.body.ticket.reference, ref);
+    assertEq('the ticket stepped back to Tasks', rework2.body.ticket.stage, 'tasks');
+    assertEq('the stepped-back ticket is in-progress', rework2.body.ticket.status, 'in-progress');
+    events = await eventsFor(ref);
+    assertEq('artifact_version_appended ×2 (both rework seeds)', countKind(events, 'artifact_version_appended'), 2);
     const allTodos2 = await api('GET', '/api/todos');
     const lineageTodo2 = allTodos2.body.todos.find(
-        (todo) => todo.ticket_reference === t.rework2 && todo.lineage_todo_id === finding2.id,
+        (todo) => todo.ticket_reference === ref && todo.lineage_todo_id === finding2.id,
     );
     check('the failed-test finding gained a lineage-linked todo', lineageTodo2 !== undefined);
+    // The lineage todo is event-less (the rework engine mints it repository-
+    // side) — the count stands at the test set's 14.
+    assertEq('todo_created ×14 (the lineage todo is event-less)', countKind(events, 'todo_created'), 14);
 
-    // KB-8 is executed: go → roster → the executor fixes the contract bytes →
-    // todos complete → Review#3 (actor auto).
-    const goRework2 = await api('POST', `/api/tickets/${t.rework2}/go`, { body: {} });
-    assertEq('go on the KB-8 rework lands (200)', goRework2.status, 200);
-    check('the ExecuteTasks roster spawns on KB-8', createByTitle(`${t.rework2} Tasks TASK-EXECUTOR`) !== null);
-    events = await eventsFor(t.test1);
-    assertEq('the Test#1 roster archived on the KB-8 spawn', countKind(events, 'sub_agent_archived'), 2);
+    // The fix re-entry: Go → the execute roster respawns (third time) → todos
+    // complete → Review#3 (actor auto).
+    const goRework2 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
+    assertEq('go on the rework#2 lands (200)', goRework2.status, 200);
+    assertEq('the execute roster respawned a third time', createsByTitle(`${ref} Tasks TASK-EXECUTOR`).length, 3);
+    events = await eventsFor(ref);
+    assertEq('sub_agent_spawned ×17', countKind(events, 'sub_agent_spawned'), 17);
+    assertEq(
+        'sub_agent_archived ×15 (the Test#1 roster archived on the rework#2 spawn)',
+        countKind(events, 'sub_agent_archived'),
+        15,
+    );
     writeArtifact(); // the scripted executor fixes the artifact contract bytes
     verifyArtifact('post-fix (phase 6)');
     await setTodoStatus(lineageTodo2.id, 'in-progress');
     await setTodoStatus(lineageTodo2.id, 'complete');
-    const fixTodo2 = await mintTodo(t.rework2, 'fix: correct the proof bytes + re-verify', 'in-progress');
+    const fixTodo2 = await mintTodo(ref, 'fix: correct the proof bytes + re-verify', 'in-progress');
     await setTodoStatus(fixTodo2.id, 'complete');
-    const review3 = await api('POST', `/api/tickets/${t.rework2}/execution-complete`, { body: {} });
-    check('KB-8 execution-complete generates Review#3 (200)', review3.status === 200);
-    t.review3 = review3.body.ticket.reference;
-    assertEq('Review#3 reference is KB-9', t.review3, 'KB-9');
-    events = await eventsFor(t.rework2);
-    const rework2ReviewTrigger = events.find((event) => event.kind === 'stage_triggered' && event.stage === 'review');
-    assertEq('Review#3 auto-advance actor = auto', rework2ReviewTrigger?.actor, 'auto');
+    const review3 = await api('POST', `/api/tickets/${ref}/execution-complete`, { body: {} });
+    check('the rework#2 execution-complete auto-advances to Review#3 (200)', review3.status === 200);
+    assertEq('the reference never changes', review3.body.ticket.reference, ref);
+    assertEq('the ticket is at the Review stage a third time', review3.body.ticket.stage, 'review');
+    events = await eventsFor(ref);
+    const rework3Triggers = events.filter(
+        (event) => event.kind === 'stage_triggered' && event.stage === 'review' && event.actor === 'auto',
+    );
+    assertEq('Review#3 auto-advance actor = auto', rework3Triggers.length, 3);
+    assertEq('todo_created ×15 (the fix todo)', countKind(events, 'todo_created'), 15);
+    // lineageTodo2 ×2 + fixTodo2 ×1 past the branch's 20.
+    assertEq('todo_status_changed ×23', countKind(events, 'todo_status_changed'), 23);
 
-    // Review#3: go → roster → advance → Test#2.
-    const goReview3 = await api('POST', `/api/tickets/${t.review3}/go`, { body: {} });
+    // Review#3: go → roster respawn → advance → Test#2.
+    const goReview3 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
     assertEq('go on Review#3 lands (200)', goReview3.status, 200);
-    const test2 = await api('POST', `/api/tickets/${t.review3}/review-outcome`, { body: { outcome: 'advance' } });
-    check('Review#3 advance generates Test#2 (200)', test2.status === 200);
-    t.test2 = test2.body.ticket.reference;
-    assertEq('Test#2 reference is KB-10', t.test2, 'KB-10');
+    assertEq('the Review#3 roster respawned', createsByTitle(`${ref} Review REVIEWER-BUILDER`).length, 3);
+    const test2 = await api('POST', `/api/tickets/${ref}/review-outcome`, { body: { outcome: 'advance' } });
+    check('Review#3 advance moves the ticket to Test#2 (200)', test2.status === 200);
+    assertEq('the reference never changes', test2.body.ticket.reference, ref);
+    assertEq('the ticket is at the Test stage a second time', test2.body.ticket.stage, 'test');
+    events = await eventsFor(ref);
+    assertEq('sub_agent_spawned ×19', countKind(events, 'sub_agent_spawned'), 19);
+    assertEq('sub_agent_archived ×17', countKind(events, 'sub_agent_archived'), 17);
 
     // The pass leg: Test#2 re-runs the FULL set — ALL pass (the fix verified).
-    const goTest2 = await api('POST', `/api/tickets/${t.test2}/go`, { body: {} });
+    const goTest2 = await api('POST', `/api/tickets/${ref}/go`, { body: {} });
     assertEq('go on Test#2 lands (200)', goTest2.status, 200);
-    check('the Test#2 roster spawned', createByTitle(`${t.test2} Test TEST-BUILDER`) !== null);
-    const passContent = await mintTodo(t.test2, 'unit test (re-run): the proof artifact content check', 'in-progress');
+    assertEq('the Test#2 roster respawned', createsByTitle(`${ref} Test TEST-BUILDER`).length, 2);
+    const passContent = await mintTodo(ref, 'unit test (re-run): the proof artifact content check', 'in-progress');
     verifyArtifact('test#2 content');
     await setTodoStatus(passContent.id, 'complete');
-    const passRunner = await mintTodo(
-        t.test2,
-        'integration test (re-run): the proof runner output check',
-        'in-progress',
-    );
+    const passRunner = await mintTodo(ref, 'integration test (re-run): the proof runner output check', 'in-progress');
     verifyArtifact('test#2 runner');
     await setTodoStatus(passRunner.id, 'complete');
-    const passBoard = await mintTodo(t.test2, 'UI test (re-run): the board columns render', 'in-progress');
+    const passBoard = await mintTodo(ref, 'UI test (re-run): the board columns render', 'in-progress');
     const board2 = await api('GET', '/api/board');
     check('the board columns render (re-run)', (board2.body.board ?? []).length === 6);
     await setTodoStatus(passBoard.id, 'complete');
-    const passProbe = await mintTodo(t.test2, 'release probe (re-run): the fix verified', 'in-progress');
+    const passProbe = await mintTodo(ref, 'release probe (re-run): the fix verified', 'in-progress');
     await setTodoStatus(passProbe.id, 'complete');
+    events = await eventsFor(ref);
+    assertEq('sub_agent_spawned ×21 (eleven roster spawns)', countKind(events, 'sub_agent_spawned'), 21);
+    assertEq('sub_agent_archived ×19', countKind(events, 'sub_agent_archived'), 19);
+    assertEq('todo_created ×19 (the pass set ×4)', countKind(events, 'todo_created'), 19);
+    assertEq('todo_status_changed ×27 (the pass set ×4)', countKind(events, 'todo_status_changed'), 27);
 
-    // Advance → the Done ticket KB-11, BORN TERMINAL.
-    const done = await api('POST', `/api/tickets/${t.test2}/test-outcome`, { body: { outcome: 'advance' } });
-    check('Test#2 advance generates the Done ticket (200)', done.status === 200);
-    t.done = done.body.ticket.reference;
+    // Advance → the ticket lands its born-terminal Done stage.
+    const done = await api('POST', `/api/tickets/${ref}/test-outcome`, { body: { outcome: 'advance' } });
+    check('Test#2 advance lands the Done stage (200)', done.status === 200);
     const doneDbId = done.body.ticket.db_id;
-    assertEq('the Done reference is KB-11', t.done, 'KB-11');
-    assertEq('the Done ticket is born terminal', done.body.ticket.status, 'done');
-    assertEq('the Done ticket stage is done', done.body.ticket.stage, 'done');
-    events = await eventsFor(t.test2);
-    assertEq('ticket_closed on Test#2', countKind(events, 'ticket_closed'), 1);
+    assertEq('the reference never changed across the whole walk', done.body.ticket.reference, ref);
+    assertEq('the ticket is born terminal', done.body.ticket.status, 'done');
+    assertEq('the ticket is at the Done stage', done.body.ticket.stage, 'done');
+    events = await eventsFor(ref);
+    // ×16, NOT 18: the two rework Go legs log no stage_triggered — step_back
+    // lands the ticket InProgress, so start_execution is the idempotent no-op
+    // (the roster still respawns via the liveness-aware guard; only the EVENT
+    // is skipped). The 16 by stage: spec ×1; tasks ×4 (create-tasks, the
+    // first Go, both step-backs); review ×6 (3 auto-advances + 3 Gos);
+    // test ×4 (2 review-advances + 2 Gos); done ×1.
+    assertEq('stage_triggered ×16 (the whole walk on one reference)', countKind(events, 'stage_triggered'), 16);
 
-    // -- Chain close ---------------------------------------------------------------
-    phase('phase 6b — chain close at Done');
+    // -- The Done close ----------------------------------------------------------------
+    phase('phase 6b — the Done close');
     const rec = recording();
     const archivedIds = new Set(rec.archives.map((event) => event.id));
     const unarchived = rec.creates.filter((event) => !archivedIds.has(event.id));
@@ -973,19 +1041,22 @@ async function walkLegA() {
         unarchived.map((event) => event.title).join(', '),
     );
     check(
-        'the Test#2 roster (TEST-*) archived at chain close',
+        'the Test#2 roster (TEST-*) archived at the Done close',
         rec.archives.some((event) => {
-            const create = rec.creates.find((candidate) => candidate.id === event.id);
-            return create?.title === `${t.test2} Test TEST-BUILDER`;
+            const testBuilderCreates = rec.creates.filter(
+                (candidate) => candidate.title === `${ref} Test TEST-BUILDER`,
+            );
+            const test2Create = testBuilderCreates[testBuilderCreates.length - 1];
+            return event.id === test2Create?.id;
         }),
     );
-    events = await eventsFor(t.brief);
+    events = await eventsFor(ref);
     const owningArchived = events.find((event) => event.kind === 'owning_session_archived');
-    check('the lifetime owning agent archived at chain close', owningArchived !== undefined);
+    check('the lifetime owning agent archived at the Done close', owningArchived !== undefined);
     assertEq('owning_session_archived actor = Overseer-Agent', owningArchived?.actor, 'Overseer-Agent');
 
     // The hermetic handle-clearing mechanism (reviewer note): the run summaries'
-    // has_tab flag — every run's handle cleared after chain close.
+    // has_tab flag — every run's handle cleared after the Done close.
     props = await boardProps();
     const runsAfterClose = Object.values(props?.runs ?? {}).flat();
     check('the board payload carries run summaries', runsAfterClose.length > 0);
@@ -1001,17 +1072,19 @@ async function walkLegA() {
     // -- Done-terminal legs -----------------------------------------------------------
     phase('phase 6c — the Done ticket is terminal');
     const doneActions = [
-        ['green-light', 'POST', `/api/tickets/${t.done}/green-light`],
-        ['create-spec', 'POST', `/api/tickets/${t.done}/create-spec`],
-        ['go', 'POST', `/api/tickets/${t.done}/go`],
-        ['review-outcome', 'POST', `/api/tickets/${t.done}/review-outcome`],
-        ['test-outcome', 'POST', `/api/tickets/${t.done}/test-outcome`],
-        ['execution-complete', 'POST', `/api/tickets/${t.done}/execution-complete`],
-        ['PATCH', 'PATCH', `/api/tickets/${t.done}`],
-        ['DELETE', 'DELETE', `/api/tickets/${t.done}`],
-        ['assign-agent', 'POST', `/api/tickets/${t.done}/assign-agent`],
-        ['reconnect-session', 'POST', `/api/tickets/${t.done}/reconnect-session`],
-        ['restart-session', 'POST', `/api/tickets/${t.done}/restart-session`],
+        ['green-light', 'POST', `/api/tickets/${ref}/green-light`],
+        ['create-spec', 'POST', `/api/tickets/${ref}/create-spec`],
+        ['create-tasks', 'POST', `/api/tickets/${ref}/create-tasks`],
+        ['brief-restart', 'POST', `/api/tickets/${ref}/brief-restart`],
+        ['go', 'POST', `/api/tickets/${ref}/go`],
+        ['review-outcome', 'POST', `/api/tickets/${ref}/review-outcome`],
+        ['test-outcome', 'POST', `/api/tickets/${ref}/test-outcome`],
+        ['execution-complete', 'POST', `/api/tickets/${ref}/execution-complete`],
+        ['PATCH', 'PATCH', `/api/tickets/${ref}`],
+        ['DELETE', 'DELETE', `/api/tickets/${ref}`],
+        ['assign-agent', 'POST', `/api/tickets/${ref}/assign-agent`],
+        ['reconnect-session', 'POST', `/api/tickets/${ref}/reconnect-session`],
+        ['restart-session', 'POST', `/api/tickets/${ref}/restart-session`],
     ];
     for (const [name, method, path] of doneActions) {
         const body =
@@ -1021,14 +1094,15 @@ async function walkLegA() {
                   ? { outcome: 'advance' }
                   : name === 'assign-agent'
                     ? { agent: '' }
-                    : {};
+                    : name === 'brief-restart'
+                      ? { learnings: 'a late learning' }
+                      : {};
         const response = await api(method, path, { body });
         assertEq(`every action on the Done ticket refuses 409 (${name})`, response.status, 409);
     }
-    const doneHistory = await api('GET', `/api/tickets/${t.done}/history`);
+    const doneHistory = await api('GET', `/api/tickets/${ref}/history`);
     assertEq('the Done history stays queryable (200)', doneHistory.status, 200);
-    // The history frame carries the ticket's OWN database reference (the Done
-    // ticket's db_id — not the chain root's).
+    // The history frame carries the ticket's OWN database reference.
     assertEq('the Done history carries the database reference', doneHistory.body.history.database_id, doneDbId);
 
     // -- Phase 7 — verification & evidence (independent of the phases) ---------------
@@ -1069,39 +1143,18 @@ async function walkLegA() {
     // The artifact snapshot in the evidence bundle.
     cpSync(join(ctx.ws, 'work', 'proof'), join(evidenceDir, 'artifact-snapshot'), { recursive: true });
 
-    // The chain inventory: eleven tickets, the pinned stage sequence.
+    // The single-ticket inventory: ONE ticket, born and advanced through every
+    // stage on its one reference, terminal Done.
     const inventory = await api('GET', '/api/tickets');
     const tickets = inventory.body.tickets ?? [];
-    assertEq('the chain holds eleven tickets', tickets.length, 11);
-    const expectedSequence = [
-        ['KB-1', 'brief'],
-        ['KB-2', 'spec'],
-        ['KB-3', 'tasks'],
-        ['KB-4', 'review'],
-        ['KB-5', 'tasks'],
-        ['KB-6', 'review'],
-        ['KB-7', 'test'],
-        ['KB-8', 'tasks'],
-        ['KB-9', 'review'],
-        ['KB-10', 'test'],
-        ['KB-11', 'done'],
-    ];
-    for (const [reference, stage] of expectedSequence) {
-        const ticket = tickets.find((candidate) => candidate.reference === reference);
-        check(`chain inventory: ${reference} is a ${stage} ticket`, ticket?.stage === stage, ticket?.stage);
-    }
-    for (const [reference] of expectedSequence.slice(0, 10)) {
-        const ticket = tickets.find((candidate) => candidate.reference === reference);
-        check(`chain inventory: ${reference} is closed`, ticket?.status === 'closed', ticket?.status);
-    }
-    const doneTicket = tickets.find((ticket) => ticket.reference === 'KB-11');
-    assertEq('chain inventory: KB-11 is done', doneTicket?.status, 'done');
+    assertEq('the walk minted exactly ONE ticket', tickets.length, 1);
+    assertEq('the one ticket is KB-1', tickets[0]?.reference, 'KB-1');
+    assertEq('the one ticket is at the Done stage', tickets[0]?.stage, 'done');
+    assertEq('the one ticket is done (terminal)', tickets[0]?.status, 'done');
 
-    // The event-log completeness: the full exercised vocabulary + the counts.
-    const chainEvents = [];
-    for (const [reference] of expectedSequence) {
-        chainEvents.push(...(await eventsFor(reference)));
-    }
+    // The event-log completeness: the full exercised vocabulary + the counts —
+    // ALL on the one reference (the whole walk's history lives there).
+    const allEvents = await eventsFor(ref);
     const vocabulary = [
         'ticket_created',
         'human_green_light',
@@ -1115,35 +1168,29 @@ async function walkLegA() {
         'message_injected',
         'sub_agent_spawned',
         'sub_agent_archived',
-        'ticket_closed',
-        'rework_ticket_created',
         'owning_session_archived',
         'sub_agent_renamed',
         'artifact_version_appended',
     ];
     for (const kind of vocabulary) {
-        check(`event vocabulary: ${kind} present`, countKind(chainEvents, kind) >= 1);
+        check(`event vocabulary: ${kind} present`, countKind(allEvents, kind) >= 1);
     }
+    // The retired chain vocabulary is GONE (single-ticket lifecycle: no closes,
+    // no rework tickets).
+    assertEq('ticket_closed never fires', countKind(allEvents, 'ticket_closed'), 0);
+    assertEq('rework_ticket_created never fires', countKind(allEvents, 'rework_ticket_created'), 0);
     assertEq(
         'stage_action_refused ×4 (the gate + the precondition + both rework branches — every refusal audited, close-e2e-flow-divergences D1)',
-        countKind(chainEvents, 'stage_action_refused'),
+        countKind(allEvents, 'stage_action_refused'),
         4,
     );
-    assertEq('rework_ticket_created ×2 (both branches)', countKind(chainEvents, 'rework_ticket_created'), 2);
-    assertEq('owning_session_archived ×1', countKind(chainEvents, 'owning_session_archived'), 1);
-    // The rework tickets (KB-5/KB-8) log rework_ticket_created INSTEAD of
-    // ticket_created — so the nine non-rework tickets carry ticket_created.
-    assertEq(
-        'ticket_created ×9 (the rework tickets log rework_ticket_created instead)',
-        countKind(chainEvents, 'ticket_created'),
-        9,
-    );
-    assertEq('ticket_closed ×10', countKind(chainEvents, 'ticket_closed'), 10);
-    assertEq('human_green_light ×1', countKind(chainEvents, 'human_green_light'), 1);
+    assertEq('owning_session_archived ×1', countKind(allEvents, 'owning_session_archived'), 1);
+    assertEq('ticket_created ×1 (the one ticket, one creation)', countKind(allEvents, 'ticket_created'), 1);
+    assertEq('human_green_light ×1', countKind(allEvents, 'human_green_light'), 1);
     const rosterCreates = rec.creates.filter((event) => event.parentID !== null);
     assertEq(
         'sub_agent_spawned matches the roster creates',
-        countKind(chainEvents, 'sub_agent_spawned'),
+        countKind(allEvents, 'sub_agent_spawned'),
         rosterCreates.length,
     );
     // The sub-agent archives match the ROSTER creates (the LIFETIME owning
@@ -1153,26 +1200,25 @@ async function walkLegA() {
     // 6b's (rec.archives covers rec.creates).
     assertEq(
         'sub_agent_archived matches the roster creates (sub-agents only)',
-        countKind(chainEvents, 'sub_agent_archived'),
+        countKind(allEvents, 'sub_agent_archived'),
         rosterCreates.length,
     );
 
     // Actor attribution per leg.
-    const greenEvent = chainEvents.find((event) => event.kind === 'human_green_light');
+    const greenEvent = allEvents.find((event) => event.kind === 'human_green_light');
     assertEq('actor attribution: the green light is human-UI', greenEvent?.actor, 'human-UI');
     // The stage_triggered(review) events come from TWO doors: the auto-advance
-    // (execution-complete → trigger_review(Actor::Auto), logged on the TASKS
-    // ticket, actor `auto`) AND `go` on the Review ticket itself (the request's
-    // Overseer channel, logged on the REVIEW ticket). The auto-advance legs are
-    // the `auto` ones — one per execution-complete that generated a Review
-    // (KB-3→KB-4, KB-5→KB-6, KB-8→KB-9).
-    const autoReviewTriggers = chainEvents.filter(
+    // (execution-complete → trigger_review(Actor::Auto), actor `auto`) AND
+    // `go` on the Review stage (the request's Overseer channel). The
+    // auto-advance legs are the `auto` ones — one per execution-complete that
+    // advanced the ticket to Review (×3 across the two rework branches).
+    const autoReviewTriggers = allEvents.filter(
         (event) => event.kind === 'stage_triggered' && event.stage === 'review' && event.actor === 'auto',
     );
     assertEq('actor attribution: the three auto-advance review triggers are auto', autoReviewTriggers.length, 3);
-    const overseasEvents = chainEvents.filter((event) => event.actor === 'Overseer-Agent');
+    const overseasEvents = allEvents.filter((event) => event.actor === 'Overseer-Agent');
     check('actor attribution: the Overseer legs recorded', overseasEvents.length >= 10);
-    const actors = new Set(chainEvents.map((event) => event.actor));
+    const actors = new Set(allEvents.map((event) => event.actor));
     check(
         'actor attribution: only the three expected channels appear',
         [...actors].every((actor) => ['human-UI', 'Overseer-Agent', 'auto'].includes(actor)),
@@ -1407,7 +1453,7 @@ async function legB() {
     const pinnedTicket = await createTicket('probe: default_assigned pin', 'pin expected');
     const pinnedOwn = recording()
         .creates.slice(createsBefore)
-        .find((event) => event.title === `${pinnedTicket.body.ticket.reference} Brief KANBYTE`);
+        .find((event) => event.title === `${pinnedTicket.body.ticket.reference} KANBYTE`);
     check(
         'the default-assigned pin reaches the create body',
         JSON.stringify(pinnedOwn?.model) === JSON.stringify({ providerID: 'llama-local', id: 'probe-model' }),
@@ -1420,7 +1466,7 @@ async function legB() {
     const globalTicket = await createTicket('probe: global model tier', 'pin expected');
     const globalOwn = recording()
         .creates.slice(createsBefore)
-        .find((event) => event.title === `${globalTicket.body.ticket.reference} Brief KANBYTE`);
+        .find((event) => event.title === `${globalTicket.body.ticket.reference} KANBYTE`);
     check(
         'the global opencode_model tier reaches the create body',
         JSON.stringify(globalOwn?.model) === JSON.stringify({ providerID: 'llama-local', id: 'global-model' }),
@@ -1434,7 +1480,7 @@ async function legB() {
     const headerTicket = await createTicket('probe: connection header', 'header marker expected');
     const headerRef = headerTicket.body.ticket.reference;
     await api('POST', `/api/tickets/${headerRef}/green-light`, { token: false, body: {} });
-    const headerOwn = recording().creates.find((event) => event.title === `${headerRef} Brief KANBYTE`);
+    const headerOwn = recording().creates.find((event) => event.title === `${headerRef} KANBYTE`);
     const headerPrompt = recording().prompts.find((event) => event.id === headerOwn?.id);
     assertEq(
         'the connection header carries the overridden base',
@@ -1459,14 +1505,10 @@ async function legB() {
     const highRef = highTicket.body.ticket.reference;
     await api('POST', `/api/tickets/${highRef}/green-light`, { token: false, body: {} });
     const highSpecCreated = await api('POST', `/api/tickets/${highRef}/create-spec`, { body: {} });
-    check('the probe brief generated its Spec ticket', highSpecCreated.status === 200);
-    const specTicket = highSpecCreated.body.ticket;
-    const specReviewerCreate = recording().creates.find(
-        (event) => event.title === `${specTicket?.reference} Spec SPEC-REVIEWER`,
-    );
-    const specWriterCreate = recording().creates.find(
-        (event) => event.title === `${specTicket?.reference} Spec SPEC-WRITER`,
-    );
+    check('the probe brief advanced to the Spec stage in place', highSpecCreated.status === 200);
+    assertEq('the Spec stage advanced on the SAME reference', highSpecCreated.body.ticket.reference, highRef);
+    const specReviewerCreate = recording().creates.find((event) => event.title === `${highRef} Spec SPEC-REVIEWER`);
+    const specWriterCreate = recording().creates.find((event) => event.title === `${highRef} Spec SPEC-WRITER`);
     assertEq('the reviewer spawns on high thinking', specReviewerCreate?.thinking, 'high');
     assertEq('the builder spawns on default thinking', specWriterCreate?.thinking, 'default');
     // The restore: PUT the seeded false back (the file tier — a DELETE would
@@ -1474,14 +1516,13 @@ async function legB() {
     await api('PUT', '/api/settings/high_thinking', { body: { value: 'false' } });
     // Restored: the file tier is false → the next reviewer spawns on default.
     const lowTicket = await createTicket('probe: thinking restored', 'default metadata expected');
-    await api('POST', `/api/tickets/${lowTicket.body.ticket.reference}/green-light`, { token: false, body: {} });
-    const lowSpecCreated = await api('POST', `/api/tickets/${lowTicket.body.ticket.reference}/create-spec`, {
+    const lowRef = lowTicket.body.ticket.reference;
+    await api('POST', `/api/tickets/${lowRef}/green-light`, { token: false, body: {} });
+    const lowSpecCreated = await api('POST', `/api/tickets/${lowRef}/create-spec`, {
         body: {},
     });
-    check('the second probe brief generated its Spec ticket', lowSpecCreated.status === 200);
-    const specReviewerCreate2 = recording().creates.find(
-        (event) => event.title === `${lowSpecCreated.body.ticket.reference} Spec SPEC-REVIEWER`,
-    );
+    check('the second probe brief advanced to the Spec stage in place', lowSpecCreated.status === 200);
+    const specReviewerCreate2 = recording().creates.find((event) => event.title === `${lowRef} Spec SPEC-REVIEWER`);
     assertEq('the reviewer falls back to default with the file tier', specReviewerCreate2?.thinking, 'default');
 
     // (6) herdr_bin: the dead path degrades to synthetic tab handles (has_tab).
@@ -1591,23 +1632,24 @@ async function liveSupervisor() {
     await api('POST', `/api/tickets/${briefRef}/green-light`, { token: false, body: {} });
     check('the human green light landed', true);
 
-    phase('phase L2 — the chain triggers (the harness drives; the agents work)');
+    phase('phase L2 — the stage triggers (the harness drives; the agents work)');
     // The triggers fire in the flow's order; between them the harness POLLS to
     // settled (the agents' work) instead of scripting it. Where an outcome
-    // decision is due, the harness polls for the agent's decision (a rework
-    // ticket appearing) and drives `advance` on a timeout — logged as an
-    // adjudication note, never silently passed.
+    // decision is due, the harness polls for the agent's decision (the ticket
+    // stepping back to Tasks on a rework) and drives `advance` on a timeout —
+    // logged as an adjudication note, never silently passed.
     const triggers = [['create-spec', `/api/tickets/${briefRef}/create-spec`]];
     for (const [, path] of triggers) {
         const response = await api('POST', path, { body: {} });
         check(`the trigger ${path} landed`, response.status === 200);
     }
-    // Poll for the chain to progress (the agents mint the todos + artifacts).
+    // Poll for the ticket to progress (the agents mint the todos + artifacts).
     await pollUntil(
-        'the chain progressed past the Spec stage',
+        'the ticket progressed past the Spec stage',
         async () => {
             const tickets = (await api('GET', '/api/tickets')).body.tickets ?? [];
-            return tickets.some((ticket) => ticket.stage === 'tasks');
+            const ticket = tickets.find((candidate) => candidate.reference === briefRef);
+            return ['tasks', 'review', 'test', 'done'].includes(ticket?.stage);
         },
         timeoutMs * 2,
     );
@@ -1617,7 +1659,7 @@ async function liveSupervisor() {
     // the harness checks them against the SAME contract. A mismatch is
     // reported for adjudication (the live leg never silently passes).
     verifyArtifact('live (final)');
-    log("live mode: the chain walk above is the supervisor's view — per-phase verdicts are adjudicated, non-gating");
+    log("live mode: the ticket walk above is the supervisor's view — per-phase verdicts are adjudicated, non-gating");
 }
 
 // --- main ---------------------------------------------------------------------

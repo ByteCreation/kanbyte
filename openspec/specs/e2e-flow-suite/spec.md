@@ -116,7 +116,7 @@ The suite SHALL support an optional live mode: a dedicated real OpenCode instanc
 #### Scenario: The live evidence run
 
 - **WHEN** the suite runs with live mode enabled
-- **THEN** real agents execute the chain in the isolated workspace, the harness supervises and verifies the same artifact contract, and the verdict is reported for adjudication rather than blocking the gate
+- **THEN** real agents execute the ticket's stages in the isolated workspace, the harness supervises and verifies the same artifact contract, and the verdict is reported for adjudication rather than blocking the gate
 
 ### Requirement: E2E covers onboarding + cache flush
 
