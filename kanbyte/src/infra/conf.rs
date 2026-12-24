@@ -12,7 +12,7 @@
 //!
 //! Discovery (D2): the CWD-relative `kanbyte.env` — active-dev runs from
 //! `kanbyte/` (app root), the in-project wrapper cds to `.kanbyte/`, so one
-//! rule serves both layouts with no mode flag. The `KANBYTE_CONF` env override
+//! rule serves both layouts with no mode flag. The `KANBYTE_ENV` env override
 //! wins (the hermetic-test escape hatch + exotic launches); a missing file =
 //! first start (D6), never an error.
 //!
@@ -25,7 +25,7 @@
 //! empty, nothing here panics or bricks the app.
 //!
 //! The cache is keyed by RESOLVED PATH (not a single global slot): parallel
-//! test apps each carry their own `KANBYTE_CONF` scratch file and never share
+//! test apps each carry their own `KANBYTE_ENV` scratch file and never share
 //! entries; the single-process serve (+ in-process sweep) assumption means one
 //! cache serves all consumers (D3).
 
@@ -37,7 +37,7 @@ use std::sync::{OnceLock, RwLock};
 pub const DEFAULT_FILE: &str = "kanbyte.env";
 
 /// The discovery override env var (D2).
-pub const OVERRIDE_ENV: &str = "KANBYTE_CONF";
+pub const OVERRIDE_ENV: &str = "KANBYTE_ENV";
 
 /// The header a brand-new kanbyte.env carries (the migration/wizard creation
 /// path — an existing file is never re-headered).
@@ -92,7 +92,7 @@ pub fn parse(text: &str) -> (BTreeMap<String, String>, Vec<String>) {
     (values, warnings)
 }
 
-/// Discovery (D2): the `KANBYTE_CONF` override wins (trimmed, empty counts as
+/// Discovery (D2): the `KANBYTE_ENV` override wins (trimmed, empty counts as
 /// unset), else the CWD-relative `kanbyte.env`. Pure — the live override is
 /// read by [`override_from_env`].
 pub fn discover(override_path: Option<&str>) -> PathBuf {
@@ -263,7 +263,7 @@ fn cache() -> &'static RwLock<BTreeMap<PathBuf, Entry>> {
     CACHE.get_or_init(Default::default)
 }
 
-/// The live `KANBYTE_CONF` override (D2): the APP's config wins — per-test
+/// The live `KANBYTE_ENV` override (D2): the APP's config wins — per-test
 /// scratch paths ride the app Env, not the process env — guarded by
 /// `Context::current()` (laravel::config() panics outside the app) so pure
 /// unit tests and early bootstrap fall through to the process env. Outside the
@@ -272,7 +272,7 @@ fn cache() -> &'static RwLock<BTreeMap<PathBuf, Entry>> {
 fn override_from_env() -> Option<String> {
     if laravel::context::Context::current().is_some() {
         let path = laravel::config()
-            .section::<crate::config::services::KanbyteConf>()
+            .section::<crate::config::services::KanbyteEnv>()
             .path
             .clone();
         if let Some(path) = path.filter(|value| !value.trim().is_empty()) {

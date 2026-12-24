@@ -8,7 +8,7 @@ Makes kanbyte's config FILE-DRIVEN: `kanbyte.env` becomes the single source of t
 
 ### Requirement: kanbyte.env — the single source of truth
 
-kanbyte SHALL store every setting in a `kanbyte.env` file — `.kanbyte/kanbyte.env` (in-project) or `kanbyte/kanbyte.env` (active-dev, app root) — discovered relative to the CWD, with a `KANBYTE_CONF` env override. Flat `key = value` format (`#` comments, first-`=` split, raw trimmed values), gitignored, with a committed `kanbyte.env.example` documenting the shape. The Settings UI, the parity API, the wizard, and the CLI all read and write this file — it IS the settings storage.
+kanbyte SHALL store every setting in a `kanbyte.env` file — `.kanbyte/kanbyte.env` (in-project) or `kanbyte/kanbyte.env` (active-dev, app root) — discovered relative to the CWD, with a `KANBYTE_ENV` env override. Flat `key = value` format (`#` comments, first-`=` split, raw trimmed values), gitignored, with a committed `kanbyte.env.example` documenting the shape. The Settings UI, the parity API, the wizard, and the CLI all read and write this file — it IS the settings storage.
 
 #### Scenario: A project carries its kanbyte config
 

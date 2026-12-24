@@ -57,7 +57,7 @@ pub fn configure_without_conf() -> ApplicationBuilder {
 }
 
 /// The shared test-app builder: per-app Env (the isolated test database, the
-/// retired-tier guard) + the unique scratch kanbyte.env via `KANBYTE_CONF`.
+/// retired-tier guard) + the unique scratch kanbyte.env via `KANBYTE_ENV`.
 fn configure_at(conf: &std::path::Path) -> ApplicationBuilder {
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -87,6 +87,6 @@ fn configure_at(conf: &std::path::Path) -> ApplicationBuilder {
         // per-app Env, so parallel tests stay isolated (the conf cache keys by
         // path). Live spawn stays OFF by registry default (the cost gate); the
         // retired env tier no longer carries it.
-        .with_env("KANBYTE_CONF", conf.to_string_lossy())
+        .with_env("KANBYTE_ENV", conf.to_string_lossy())
         .refresh_database()
 }

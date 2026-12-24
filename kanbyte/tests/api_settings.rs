@@ -295,7 +295,7 @@ async fn the_settings_endpoints_follow_the_auth_contract(app: Application) {
 /// from the reloaded cache (source `file`).
 #[laravel::test]
 async fn the_flush_cache_endpoint_rereads_a_hand_edited_kanbyte_env(app: Application) {
-    // The scratch kanbyte.env this app reads (KANBYTE_CONF) — hand-edit it.
+    // The scratch kanbyte.env this app reads (KANBYTE_ENV) — hand-edit it.
     let conf_path = app::infra::conf::path();
     std::fs::write(&conf_path, "theme = dark\n").expect("the scratch kanbyte.env is writable");
 

@@ -70,7 +70,7 @@ export DATABASE_URL="sqlite://${WS}/db.sqlite?mode=rwc&journal_mode=wal&synchron
 # below (the env exports KEEP WORKING via that seeding — the boot's hermetic
 # overrides + the live-spawn opt-in ride the migration, never a tier).
 rm -f "$WS/kanbyte.env"
-export KANBYTE_CONF="$WS/kanbyte.env"
+export KANBYTE_ENV="$WS/kanbyte.env"
 
 # Migrate before serving (serve does not auto-migrate; --force skips the
 # production confirmation prompt).

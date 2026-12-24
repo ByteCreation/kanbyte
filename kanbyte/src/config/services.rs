@@ -49,15 +49,15 @@ pub struct Herdr {
     pub bin: String,
 }
 
-/// The kanbyte.env discovery override (add-file-driven-config D2): `KANBYTE_CONF`
+/// The kanbyte.env discovery override (add-file-driven-config D2): `KANBYTE_ENV`
 /// — the path of the settings file, winning over the CWD-relative `kanbyte.env`.
 /// Production leaves it unset (the CWD rule serves both layouts); tests point
 /// each app at a unique scratch file (the hermetic escape hatch). Read by
 /// `infra::conf` through the app context — per-app Env, so parallel tests never
 /// share a settings file.
 #[derive(Debug, Clone, Section)]
-pub struct KanbyteConf {
-    #[env("KANBYTE_CONF")]
+pub struct KanbyteEnv {
+    #[env("KANBYTE_ENV")]
     pub path: Option<String>,
 }
 

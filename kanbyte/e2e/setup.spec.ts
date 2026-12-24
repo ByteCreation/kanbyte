@@ -36,7 +36,7 @@ interface FlushBody {
 /** The scratch kanbyte.env (playwright.config.ts exports it; the webserver
  *  deletes + reseeds it on every boot). */
 function confPath(): string {
-    return process.env['E2E_KANBYTE_CONF'] ?? 'storage/app/e2e-kanbyte.env';
+    return process.env['E2E_KANBYTE_ENV'] ?? 'storage/app/e2e-kanbyte.env';
 }
 
 /** The hermetic OpenCode shim's URL (the wizard's entered endpoint). */

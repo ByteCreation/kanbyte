@@ -83,7 +83,7 @@ Every run gets a per-run root `<WS>` outside the repo tree:
 ├── evidence/      # plan.log, opencode-recording.jsonl, assertions.json, server.log,
 │                  #   shim.pid, artifact-snapshot/
 ├── db.sqlite      # the throwaway app database (DATABASE_URL env → here)
-└── kanbyte.env    # the scratch settings file (KANBYTE_CONF env → here; the
+└── kanbyte.env    # the scratch settings file (KANBYTE_ENV env → here; the
                    #   first-load migration seeds it from the boot's env keys —
                    #   add-file-driven-config D2/D4)
 ```
@@ -94,7 +94,7 @@ Every run gets a per-run root `<WS>` outside the repo tree:
   and the trap teardown removes it with everything else. The git-clean assertion
   (`git status --porcelain` vs the phase-0 baseline, before AND after the walk) is
   the enforcement backstop, not the primary mechanism. The settings file rides the
-  same pattern (`KANBYTE_CONF` → `<WS>/kanbyte.env`, deleted on every boot): the
+  same pattern (`KANBYTE_ENV` → `<WS>/kanbyte.env`, deleted on every boot): the
   first web request's ensure_first_start seeds it from the process-env settings
   keys the boot exports — the hermetic overrides + the live-spawn opt-in never
   touch the repo either.

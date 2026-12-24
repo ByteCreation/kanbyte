@@ -39,11 +39,11 @@ const DB_FILE = process.env['E2E_DB_FILE'] ?? 'storage/app/e2e.sqlite';
 process.env['KANBYTE_LIVE_SPAWN'] ??= 'false';
 
 // The settings file tier (add-file-driven-config D2/D4): the scratch
-// kanbyte.env both the webserver (KANBYTE_CONF) and the wizard spec
+// kanbyte.env both the webserver (KANBYTE_ENV) and the wizard spec
 // (e2e/setup.spec.ts — it deletes + rebuilds the file mid-suite) need.
 // storage/app/ is gitignored; webserver.sh deletes it on every boot (CI always
 // starts fresh — the first web request seeds it from the boot's env keys).
-process.env['E2E_KANBYTE_CONF'] ??= 'storage/app/e2e-kanbyte.env';
+process.env['E2E_KANBYTE_ENV'] ??= 'storage/app/e2e-kanbyte.env';
 
 export default defineConfig({
     testDir: './e2e',
@@ -67,7 +67,7 @@ export default defineConfig({
         env: {
             E2E_PORT: String(PORT),
             E2E_DB_FILE: DB_FILE,
-            E2E_KANBYTE_CONF: process.env['E2E_KANBYTE_CONF'],
+            E2E_KANBYTE_ENV: process.env['E2E_KANBYTE_ENV'],
             // The app reads DATABASE_URL from the process environment (it
             // wins over .env); APP_URL must match the incoming Host header.
             DATABASE_URL:

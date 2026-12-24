@@ -1038,7 +1038,7 @@ async function walkLegA() {
     verifyArtifact('phase 7 (independent, post-Done)');
 
     // The workspace tree snapshot + the containment assertion (D1). The
-    // settings file (kanbyte.env — the boot's KANBYTE_CONF scratch, test
+    // settings file (kanbyte.env — the boot's KANBYTE_ENV scratch, test
     // infra state like db.sqlite) joins the allowed top-level entries.
     const tree = spawnSync('find', [ctx.ws, '-type', 'f'], { encoding: 'utf8' });
     const treeLines = (tree.stdout ?? '')

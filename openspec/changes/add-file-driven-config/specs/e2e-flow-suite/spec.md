@@ -22,7 +22,7 @@ The e2e suite SHALL cover: the first-start wizard (fresh instance → `/setup` �
 
 ### Requirement: E2E config-override mechanisms move to the file tier
 
-The e2e suite's config-override mechanisms SHALL move to the file tier: per-run `KANBYTE_CONF` scratch kanbyte.env for BOTH webservers, the LIVE leg's spawn enablement via a migration-seeded or harness-written kanbyte.env, probe source assertions db→file, the Leg B post-clear fallback reworked (DELETE falls file→default), and the settings-page db-override premise reworked to the file tier. The full-flow webserver's env exports KEEP WORKING via first-load env seeding — NOT ripped out.
+The e2e suite's config-override mechanisms SHALL move to the file tier: per-run `KANBYTE_ENV` scratch kanbyte.env for BOTH webservers, the LIVE leg's spawn enablement via a migration-seeded or harness-written kanbyte.env, probe source assertions db→file, the Leg B post-clear fallback reworked (DELETE falls file→default), and the settings-page db-override premise reworked to the file tier. The full-flow webserver's env exports KEEP WORKING via first-load env seeding — NOT ripped out.
 
 #### Scenario: The LIVE leg enables spawn through kanbyte.env
 

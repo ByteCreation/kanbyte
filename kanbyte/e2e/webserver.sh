@@ -37,7 +37,7 @@
 #   services — the shim stands in for the EXTERNAL OpenCode server the suite
 #   never drove before (no existing spec reaches it; live spawn is off),
 #   exactly like the Rust suite's shim (tests/session_recovery/support.rs).
-# - SETTINGS FILE TIER (add-file-driven-config D2/D4): KANBYTE_CONF points at
+# - SETTINGS FILE TIER (add-file-driven-config D2/D4): KANBYTE_ENV points at
 #   a scratch kanbyte.env (storage/app/e2e-kanbyte.env by default — gitignored,
 #   deleted on every boot). MISSING at boot = first start; the first web
 #   request's ensure_first_start seeds it from the process-env settings keys
@@ -70,9 +70,9 @@ rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"
 # overrides ride the migration — the settings env tier itself retired). The
 # wizard spec (e2e/setup.spec.ts) deletes + rebuilds it mid-suite and restores
 # the baseline; CI always starts fresh.
-KANBYTE_CONF="${E2E_KANBYTE_CONF:-storage/app/e2e-kanbyte.env}"
-rm -f "$KANBYTE_CONF"
-export KANBYTE_CONF
+KANBYTE_ENV="${E2E_KANBYTE_ENV:-storage/app/e2e-kanbyte.env}"
+rm -f "$KANBYTE_ENV"
+export KANBYTE_ENV
 
 # Migrate before serving (serve does not auto-migrate).
 "$BIN" migrate --force
