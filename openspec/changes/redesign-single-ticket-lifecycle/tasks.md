@@ -72,4 +72,4 @@ Single-ticket lifecycle replacement. Order: domain → engine → migrations →
 - [x] 8.4 `openspec validate --all --strict` green.
 - [x] 8.5 Playwright e2e green; strays 0/0.
 - [x] 8.6 Rebuild + redeploy dev :8000 (`pgrep -x kanbyte` → `kill` → `setsid nohup env SERVER_HOST=0.0.0.0 ./target/debug/kanbyte serve`); scheduler sweep stays OFF.
-- [ ] 8.7 Commit + push (parent reviews the uncommitted change first).
+- [x] 8.7 Commit + push (parent reviews the uncommitted change first).

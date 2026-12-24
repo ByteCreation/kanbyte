@@ -1,19 +1,25 @@
 # HANDOFF — kanbyte state snapshot + next-session TODO
 
-**Recorded 2026-12-24 at session close.** Read this first in any future kanbyte
-session. Everything below is committed + pushed; the dev board is in a fully
-landed, deployed, verified state.
+**Recorded 2026-12-24 at session close; REFRESHED 2026-12-24 after the
+redesign-single-ticket-lifecycle landing (`868136c`).** Read this first in any
+future kanbyte session. Everything below is committed + pushed; the dev board is
+in a fully landed, deployed, verified state.
 
-## Current state (all verified at close)
+## Current state (all verified at refresh)
 
-- **Head**: `d11d89e` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `868136c` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). This HANDOFF refresh
   follows as the next docs commit (the `6f2c5ad` pattern: the snapshot records the
   code head, not its own commit).
-- **All 21 changes landed, every task box checked** (zero open tasks anywhere;
-  `openspec/changes/archive/` intentionally EMPTY — the project uses ADDED-ONLY
-  STACKING; base specs unpromoted; do NOT archive/promote without a deliberate
-  owner decision).
+- **Promotion pass already happened**: `7649642` promoted the 21-change stack
+  into the 10 main specs and archived all 21 (`openspec/changes/archive/` is
+  NON-empty). The earlier "ADDED-ONLY stacking / archive intentionally EMPTY"
+  note predated it. Promotion/archiving remains an owner-gated milestone
+  decision — never unprompted; the next candidate is redesign-single-ticket-lifecycle.
+- **redesign-single-ticket-lifecycle is the ONLY active change**
+  (`openspec/changes/`): package `7f1d5d2` + implementation `868136c`; tasks
+  **47/47 checked** (8.7 executed on the `868136c` landing). Do NOT
+  promote/archive it without a deliberate owner decision.
 - **Landed since the 2026-12-22 close** (`e3d634a` → `d11d89e`): the settings-UX
   arc (add-developer-section-deep-links `bd0e14a` + restructure-settings-rows
   `55417dd` + add-settings-header-controls `04d1baa` + owner-directed no-delta
@@ -27,6 +33,20 @@ landed, deployed, verified state.
   to file-tier semantics, `.env.example` settings keys annotated as first-start
   seed sources, the `KANBYTE_ENV` compose passthrough + the volume-persistence
   answer).
+- **Landed in the redesign arc (2026-12-24, after the promotion pass)**:
+  **redesign-single-ticket-lifecycle** — `7f1d5d2` (package: 32 deltas / 6
+  capabilities) + `868136c` (implementation, 67 files): one ticket KB-1 advances
+  Brief→Spec→Tasks→Review→Test→Done IN PLACE on one unique ref; lifetime
+  `{ref} KANBYTE` agent (fixed at acceptance, no per-stage rename) +
+  `{ref} {Stage} {ROLE}` rosters; one herdr workspace (open at Brief, closed at
+  Done); `Closed` status dropped (Done terminal); dead chain Rust deleted
+  (`ticket_edges` table + migration stay, rows inert); `TicketClosed` /
+  `ReworkTicketCreated` event kinds retired; two forward-only migrations
+  (artifacts unique `(ticket_reference, stage)`; tickets rebuild without
+  `closed`) applied to dev via explicit `migrate --force`; work routing per
+  owner directive (spec → SPEC-WRITER, execution → TASK-EXECUTOR); respawn
+  archival fix (`.find`→`.rfind`). Review trail: spec lane unconditional green
+  → Builder Reviewer GREEN LIGHT → coordinator gate re-run + commit.
 - **File-tier landscape**: settings live in `kanbyte.env` (flat `key = value`;
   CWD-relative discovery — `kanbyte/kanbyte.env` active-dev, `.kanbyte/kanbyte.env`
   in-project); the `KANBYTE_ENV` env var overrides the path (test infra +
@@ -39,15 +59,21 @@ landed, deployed, verified state.
   no wizard redirect**. The deferred spawn-time workspace-injection TODO is
   RESOLVED by `project_dir` (the production docroot rides the connection header;
   D1 test-output isolation unchanged — `E2E_FF_WS_BASE`/workspaces stand).
-- **Gates at close**: cargo 415/0 · validate 21/21 · Playwright 52/52 ·
+- **Gates at refresh**: cargo **416/0** · validate **11/11** (10 main specs +
+  1 active change) · Playwright 52/52 ·
   fmt/clippy/types/check/build clean · strays 0/0 — and the OpenCode baseline is
   NOW truly clean: the 92 historical `KB-*` sessions (Dec-22 live-leg era,
   `/home/adam` project) were bulk SOFT-ARCHIVED with owner sign-off (2026-12-24;
   PATCH `archived:true`, never hard-delete) — future stray probes should read 0,
-  not 92.
-- **Dev server**: redeployed 2026-12-24 09:38 onto the file-tier + rename binary
-  (PID 685483; first start seeded `kanbyte/kanbyte.env` — verified: 4 keys, no
-  secrets, ROOT 200 with NO `/setup` redirect, `/up` 200, 0 non-terminal runs).
+  not 92. (Re-confirmed 0/0 before AND after the redesign gate re-run.)
+- **Dev server**: redeployed 2026-12-24 **14:44** onto the single-ticket binary
+  (PID **1957477**; both forward-only migrations applied via explicit
+  `migrate --force` — **`serve` does NOT auto-migrate**; status CHECK now
+  `pending/green-lit/in-progress/done/inactive`; `artifacts_ticket_reference_stage_unique`
+  + `tickets_reference_unique` present; data preserved: 2 tickets / 3 edges /
+  1 legacy `ticket_closed` event row; ROOT + `/up` + `/api/board` all 200).
+  The earlier 09:38 redeploy (PID 685483) seeded `kanbyte/kanbyte.env` — 4 keys,
+  no secrets, ROOT 200 with NO `/setup` redirect.
   Restart pattern (NEVER `pkill -f`): `pgrep -x kanbyte` → `kill <pid>` →
   `setsid nohup env SERVER_HOST=0.0.0.0 ./target/debug/kanbyte serve > /tmp/opencode/kanbyte-dev.log 2>&1 &`.
   The scheduler sweep is NOT running on dev — do NOT start it without owner
@@ -61,8 +87,13 @@ landed, deployed, verified state.
 ### 1. LIVE smoke, Scope A — THE standing TODO (owner-triggered)
 
 The last unproven path combination: dev-server instance + the real OpenCode server
-+ real herdr + the live-spawn gate ON. The runbook is ready and already file-tier
-(updated at the `d15332a` landing): **`docs/LIVE_SMOKE_RUNBOOK.md`**. WAIT for the
++ real herdr + the live-spawn gate ON. **⚠ RUNBOOK STALE (2026-12-24):** its A3–A7
+expectations are chain-era (`KB-<n> Brief KANBYTE` naming, green-light-successor
+semantics) but dev now runs the single-ticket model (lifetime = `KB-<n> KANBYTE`,
+fixed at acceptance; Go marks InProgress + fires StageTriggered; no successor
+generation; Done-close archives the owning session). RE-ANCHOR
+**`docs/LIVE_SMOKE_RUNBOOK.md`** against the new model BEFORE any run
+(coordinator draft in progress — see residue R6). WAIT for the
 owner's explicit "go" — it is cost-bearing (~5–8 real LLM sessions, 10–20 min) and
 requires the owner present to adjudicate (standing rule: owner-triggered +
 owner-present, never unsupervised). The old blocker (dev :8000 ran the pre-file-tier
@@ -94,9 +125,12 @@ and only with the owner.
 
 ### 3. Milestone-time (only if/when the owner green-lights)
 
-- **Spec promotion / archiving pass**: a deliberate decision — the added-only
-  stacking convention is working; promotion would move base specs to
-  `openspec/specs/` + archive changes. Never do it unprompted.
+- **Spec promotion / archiving pass**: a deliberate decision — the 21-change
+  stack was promoted + archived at `7649642`; the remaining candidate is
+  **redesign-single-ticket-lifecycle** (merge its 6 delta specs into main +
+  archive the change; fold in the `owning_session_archived` history-delta
+  one-liner if the history delta is reopened — residue R4). Never do it
+  unprompted.
 - **Ticket-content-edit follow-up** (add-agent-registry D4 pushback): spec as a
   small change only if the UX gap bites.
 - **Known cosmetic items** (park unless they bite): `agent-registry.spec.ts`
@@ -105,6 +139,30 @@ and only with the owner.
   predates add-file-driven-config (the stale "db override" wording was fixed in
   `d11d89e`, but the row lacks the source-badge/flush-button mention — the e2e
   suite covers those; a full row-29 refresh is optional).
+
+## Future-change residue (recorded 2026-12-24; nothing gates the redesign landing)
+
+- **R1** (`opencode.rs` doc comments): `src/domain/opencode.rs:4/:78` still
+  describe acceptance as renaming the session to `<REF> <very short title>`
+  (stale; the single-ticket model names it `{ref} KANBYTE` at acceptance with
+  no per-stage rename). Pre-existing residue, untouched by the redesign.
+- **R2** (seed prompts): `FLOW_SEED_PROMPTS` (`src/application/stage_prompts.rs`)
+  keeps chain-era wording — the old `<REF> <ROLE-IN-CAPS> <name>` naming
+  instructions and "TASK-BUILDER" instead of TASK-EXECUTOR routing. Test-pinned;
+  actual naming/routing is enforced delivery-side by the roster code, so runtime
+  behavior is correct — the seed TEXT is stale. Re-anchoring needs its own change.
+- **R3** (run.sh comment): `e2e/full-flow/run.sh` exit-loop comment says "a
+  skipped gate is allowed" but the loop requires `GATE=PASS` (pre-existing;
+  surfaced by the reviewer's `E2E_FF_SKIP_GATE=1` run).
+- **R4** (history-delta gap): the redesign's history-and-event-log delta omits
+  `owning_session_archived` from its mandated-event list (the agent-integration
+  delta + main "Terminal archival is audited" mandate it). Pre-existing omission;
+  the natural one-line add is at the redesign promotion (TODO #3).
+- **R5** (proposal polish): the redesign proposal's scenario "Execution work goes
+  to the builder" should read "…TASK-EXECUTOR" + a Brief-exception note (deferred
+  as non-gating; the implementation followed the authoritative roster mapping).
+- **R6** (cross-ref): LIVE_SMOKE_RUNBOOK re-anchor to the single-ticket model —
+  see the TODO #1 warning; do before the next owner-triggered smoke.
 
 ## Standing rules (binding — full history in the commit messages)
 
