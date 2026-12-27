@@ -75,7 +75,9 @@ strings, and the spec prose mentions are updated by the mechanical rename.
 The reviewer's verdict flagged that D2 omitted the user-facing Rust string
 literals; the reviewer's "exactly three (complete set)" was then found
 INCOMPLETE by the coordinator's independent sweep (which converged with the
-spec-writer's own literal sweep). The verified COMPLETE set, classified:
+spec-writer's own literal sweep). The reviewer OWNED the correction (their
+earlier sweep was head-40-truncated, hiding the five) — the converged sweep
+is the verified complete set. Classified:
 
 **R1a — EXCLUDE (wire identifier, NOT display brand):** `event_log.rs:28`
 `Actor::KanByteAgent => "KanByte agent"`. This is the event ACTOR CHANNEL:
@@ -166,12 +168,21 @@ all-caps role token.
 - The stray probe keys on the KB- REFERENCE prefix ("KB-*"), so title-brand
   casing does NOT affect probes.
 - The domain pins (`agent.rs:490` + `:590` assert "KB-7 KANBYTE"; plus a THIRD
-  fixture pin at `agent.rs:687` {EM} a herdr session-list entry in the test
+  fixture pin at `agent.rs:687` — a herdr session-list entry in the test
   module, recorded per the reviewer's footnote 1) + doc comments
   (:152-153/:488) + the GLOSSARY `{ref} KANBYTE` mention follow.
 - The `opencode.rs` mock fixtures may stay OR follow for consistency (builder's
   call — they are arbitrary session names, not the domain function); the
   builder implements per the FUNCTION (`agent.rs:157` + its pins).
+- **Completeness note (post-landing fold, 2026-12-27):** the FOLLOW ruling
+  covers the session-title FORMAT (`{ref} Kanbyte`) — every downstream
+  pin/consumer of `owning_session_name`'s output follows (~40+ sites in
+  tests/e2e/mocks/docs/prompts; the all-caps KANBYTE token was missed by this
+  design's case-sensitive "KanByte" grounding sweep). The :490/:590/:687 +
+  GLOSSARY enumeration is the domain function's OWN pins — illustrative, not
+  exhaustive; the gates forced completeness and all followed (builder
+  completion report, flagged-not-absorbed). No package contradiction: the
+  ruling is the title format, not a fixed site list.
 
 ## D4 — Logo: vector "Kb" monogram
 
