@@ -3,18 +3,20 @@
 **Recorded 2026-12-24 at session close; REFRESHED 2026-12-24 after the
 redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
 (add-stage-prompt-files landed `ea03d4a`; refine-settings-ux-and-prompt-variables
-package `686aa90` green-lit + implementation `1c72178` landed).** Read this first in any
+package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and-stage-models
+package `9207451` green-lit).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `1c72178` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `9207451` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
-  redesign) + HANDOFF `5c29af8` + refine package `686aa90` (green-lit) +
-  **implementation `1c72178`** (the owner's 5-item settings-UX batch). This
+  redesign) + HANDOFF `5c29af8` + refine package `686aa90` + implementation
+  `1c72178` (the owner's 5-item settings-UX batch) + HANDOFF `ce1a789` +
+  **stage-models package `9207451`** (green-lit). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -22,20 +24,23 @@ in a fully landed, deployed, verified state.
   NON-empty). The earlier "ADDED-ONLY stacking / archive intentionally EMPTY"
   note predated it. Promotion/archiving remains an owner-gated milestone
   decision — never unprompted; the next candidate is redesign-single-ticket-lifecycle.
-- **Three active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
+- **Four active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
   (package `7f1d5d2` + implementation `868136c`; tasks **47/47 checked** — do NOT
   promote/archive without a deliberate owner decision), **add-stage-prompt-files**
   (package `451b259` + implementation `ea03d4a`; tasks **25/25 checked**; builder
-  Reviewer GREEN LIGHT + coordinator gate re-run at commit), and
+  Reviewer GREEN LIGHT + coordinator gate re-run at commit),
   **refine-settings-ux-and-prompt-variables** (package `686aa90` +
-  implementation `1c72178`; tasks **24/24 checked**; builder Reviewer GREEN
-  LIGHT — all six judgment calls admitted, no fold-ins — + coordinator gate
-  re-run at commit: cargo 428/0, Playwright 61, strays 0/0 ×2; the owner's
-  5-item user-testing batch: variables reference + hybrid substitution,
-  destructive-act confirmations, settings header, dropdown overflow, sticky
-  save). Promotion order is STRICT: redesign →
-  add-stage-prompt-files → refine (each stacks on the prior's wording) — all
-  owner-gated (TODO #4).
+  implementation `1c72178`; tasks **24/24 checked**; the owner's first 5-item
+  user-testing batch), and **refine-settings-prompts-and-stage-models** (package
+  `9207451`, UNCONDITIONAL GREEN LIGHT 2026-12-27 — all six forks confirmed;
+  the owner's second 5-item batch: "Default model" label, per-stage model
+  selector + spawn-chain top tier, frontmatter md persistence, "Prompts"
+  rename, settings-header Live indicator; implementation NOT started — builder
+  briefed after this HANDOFF). Promotion order is STRICT: redesign →
+  add-stage-prompt-files → refine-settings-ux → stage-models (each stacks on the
+  prior's wording) — all owner-gated (TODO #4). OPEN ITEM for the owner
+  (non-blocking): the general "settings → md" migration is OUT of scope (would
+  contradict `d15332a`) — recorded in the proposal, never unprompted.
 - **Landed since the 2026-12-22 close** (`e3d634a` → `d11d89e`): the settings-UX
   arc (add-developer-section-deep-links `bd0e14a` + restructure-settings-rows
   `55417dd` + add-settings-header-controls `04d1baa` + owner-directed no-delta
@@ -163,9 +168,12 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   THEN **add-stage-prompt-files** (package `451b259` + implementation
   `ea03d4a`, 25/25; its agent-integration + history MODIFIEDs stack on the
   redesign's reworded text — it cannot promote first), THEN
-  **refine-settings-ux-and-prompt-variables** (package `686aa90`, green-lit;
-  its settings delta MODIFIES the requirement add-stage-prompt-files added in
-  its own settings delta — third in the order). Never do it unprompted.
+  **refine-settings-ux-and-prompt-variables** (package `686aa90` +
+  implementation `1c72178`; its settings delta MODIFIES the requirement
+  add-stage-prompt-files added in its own settings delta — third in the order),
+  THEN **refine-settings-prompts-and-stage-models** (package `9207451`,
+  green-lit; its settings delta triple-stacks on the same requirement lineage
+  — fourth in the order). Never do it unprompted.
 - **Ticket-content-edit follow-up** (add-agent-registry D4 pushback): spec as a
   small change only if the UX gap bites.
 - **Known cosmetic items** (park unless they bite): `agent-registry.spec.ts`
