@@ -4,19 +4,20 @@
 redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
 (add-stage-prompt-files landed `ea03d4a`; refine-settings-ux-and-prompt-variables
 package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and-stage-models
-package `9207451` green-lit).** Read this first in any
+package `9207451` + implementation `a0a1005` landed).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `9207451` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `a0a1005` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
   redesign) + HANDOFF `5c29af8` + refine package `686aa90` + implementation
   `1c72178` (the owner's 5-item settings-UX batch) + HANDOFF `ce1a789` +
-  **stage-models package `9207451`** (green-lit). This
+  stage-models package `9207451` + HANDOFF `ff3d5b1` + **implementation
+  `a0a1005`** (the owner's second 5-item batch + the Agent-label fold-in). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -32,11 +33,14 @@ in a fully landed, deployed, verified state.
   **refine-settings-ux-and-prompt-variables** (package `686aa90` +
   implementation `1c72178`; tasks **24/24 checked**; the owner's first 5-item
   user-testing batch), and **refine-settings-prompts-and-stage-models** (package
-  `9207451`, UNCONDITIONAL GREEN LIGHT 2026-12-27 — all six forks confirmed;
-  the owner's second 5-item batch: "Default model" label, per-stage model
-  selector + spawn-chain top tier, frontmatter md persistence, "Prompts"
-  rename, settings-header Live indicator; implementation NOT started — builder
-  briefed after this HANDOFF). Promotion order is STRICT: redesign →
+  `9207451` + implementation `a0a1005`; tasks **29/29 checked** + the
+  owner-directed "Agent"-label fold-in (no-delta per the bc123a1/869fd2c
+  precedent); builder Reviewer GREEN LIGHT — all eight judgment calls + the
+  fold-in admitted, no fold-ins — + coordinator gate re-run at commit: cargo
+  446/0, Playwright 63, strays 0/0 ×2; the owner's second 5-item batch:
+  "Default model" label, per-stage model selector + spawn-chain top tier,
+  frontmatter md persistence, "Prompts" rename, settings-header Live indicator).
+  Promotion order is STRICT: redesign →
   add-stage-prompt-files → refine-settings-ux → stage-models (each stacks on the
   prior's wording) — all owner-gated (TODO #4). OPEN ITEM for the owner
   (non-blocking): the general "settings → md" migration is OUT of scope (would
