@@ -262,6 +262,10 @@ test('the settings filter narrows the nav and the pane contents (row: settings)'
     const heartbeatRow = page.getByTestId('settings-row-heartbeat_timeout_seconds');
     await expect(heartbeatRow).toBeVisible();
     await expect(heartbeatRow).toHaveAttribute('data-match', 'true');
+    // The match highlight (refine-settings-discoverability item 4): the
+    // matched row carries the highlight BORDER (theme-independent — the
+    // non-matched rows carry no full border).
+    await expect(heartbeatRow).toHaveCSS('border-top-width', '1px');
     await expect(page.getByTestId('settings-row-live_spawn')).toHaveCount(0);
     await expect(page.getByTestId('settings-row-opencode_password')).toHaveCount(0);
 
@@ -1274,7 +1278,8 @@ test('a long discovered-model name never overflows the Agent runtime pane (row: 
 });
 
 // -- refine-settings-ux-and-prompt-variables (task 6.3): the sticky action
-// bar — ALWAYS visible (sticky bottom) on EVERY section, section-aware save.
+// bar — ALWAYS visible (sticky TOP — content area, under the page header;
+// refine-settings-discoverability item 1) on EVERY section, section-aware save.
 // The registry side rides the existing legs (the preserved settings-save /
 // settings-cancel testids: one PUT per changed field — "every enterable key"
 // — + the partial-failure stand-and-toast leg); these pins cover the bar's
@@ -1295,7 +1300,8 @@ test('the sticky action bar stays in view at the top and bottom of a long pane (
     // item 5; no scrolling needed to reach Save).
     await expect(bar).toBeInViewport();
 
-    // BOTTOM of the scroll: the bar rests at the end — still in the viewport.
+    // BOTTOM of the scroll: the bar is STILL pinned in the viewport (at the
+    // top — the always-visible contract is placement-agnostic).
     const scrolled = await page.evaluate(() => {
         window.scrollTo(0, document.documentElement.scrollHeight);
         return window.scrollY > 0;

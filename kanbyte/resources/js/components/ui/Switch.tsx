@@ -18,6 +18,14 @@ import { FOCUS_RING } from './Button';
 // on track is the PRIMARY token (blue — distinct from the success-green "go"
 // semantics and the danger-red; H6 recognition), the off track is the zinc
 // neutral base; the knob is white in both themes.
+//
+// The track SHAPE (refine-settings-discoverability item 5 — D7): a BORDERED
+// rounded rect echoing the FIELD_BASE vocabulary (`rounded border
+// border-zinc-300 dark:border-zinc-700`) — NOT the borderless rounded-full
+// iOS pill (the owner's "too much like old ios buttons"). The COLOUR
+// semantics are PRESERVED (on = primary, off = zinc neutral — the complaint
+// was the SHAPE, not the colour; H6 state signal kept); the knob is a white
+// rounded square in both themes.
 
 interface Props {
     /** The checked state (aria-checked carries it). */
@@ -45,13 +53,13 @@ export function Switch({ checked, onCheckedChange, label, icon, disabled = false
             data-testid={testId}
             disabled={disabled}
             onClick={() => onCheckedChange(!checked)}
-            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${FOCUS_RING} ${
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded border border-zinc-300 transition-colors disabled:opacity-50 dark:border-zinc-700 ${FOCUS_RING} ${
                 checked ? 'bg-primary' : 'bg-zinc-200 dark:bg-zinc-700'
             }`}
         >
             <span
-                className={`pointer-events-none absolute flex h-4 w-4 items-center justify-center rounded-full bg-white text-zinc-500 shadow transition-transform dark:text-zinc-600 ${
-                    checked ? 'translate-x-[1.125rem]' : 'translate-x-0.5'
+                className={`pointer-events-none absolute flex h-4 w-4 items-center justify-center rounded bg-white text-zinc-500 shadow transition-transform dark:text-zinc-600 ${
+                    checked ? 'translate-x-4' : 'translate-x-0.5'
                 }`}
             >
                 {icon}

@@ -98,6 +98,16 @@ const SOURCE_TONES: Record<SettingResource['source'], 'success' | 'neutral' | 'm
     default: 'muted',
 };
 
+/** The matched-row highlight (refine-settings-discoverability item 4 — D3):
+ *  ONE shared treatment for the registry + Prompts rows — a highlight-
+ *  coloured amber BORDER + a STRONGER amber fill (the dark variant must
+ *  actually read — the old `amber-950/30` was too subtle), so a filter match
+ *  reads as prominently as the nav highlight. Token-coherent with the
+ *  amber/warning palette (`--kb-warning` = amber-400). The `data-match`
+ *  attribute is the e2e pin; the filter requirement pins EXISTENCE ("with
+ *  the match highlighted"), not the treatment. */
+const MATCH_HIGHLIGHT = 'border border-amber-400 bg-amber-100 dark:border-amber-500 dark:bg-amber-950/60';
+
 /** The group name's testid slug ('Agent runtime' → 'agent-runtime'). */
 function slug(group: string): string {
     return group.toLowerCase().replace(/\s+/g, '-');
@@ -231,8 +241,8 @@ function SettingDraft({
         <li
             data-testid={`settings-row-${setting.key}`}
             data-match={filtering ? 'true' : undefined}
-            className={`flex flex-col gap-2 border-b border-zinc-100 py-3 last:border-b-0 dark:border-zinc-800 ${
-                filtering ? 'bg-amber-50 dark:bg-amber-950/30' : ''
+            className={`flex flex-col gap-2 py-3 ${
+                filtering ? MATCH_HIGHLIGHT : 'border-b border-zinc-100 last:border-b-0 dark:border-zinc-800'
             }`}
         >
             {/* Line 1 (restructure-settings-rows D2): the NAME left (label +
@@ -764,8 +774,8 @@ function StagePromptRow({
         <li
             data-testid={`stage-prompt-row-${prompt.stage}`}
             data-match={filtering ? 'true' : undefined}
-            className={`flex flex-col gap-2 border-b border-zinc-100 py-3 last:border-b-0 dark:border-zinc-800 ${
-                filtering ? 'bg-amber-50 dark:bg-amber-950/30' : ''
+            className={`flex flex-col gap-2 py-3 ${
+                filtering ? MATCH_HIGHLIGHT : 'border-b border-zinc-100 last:border-b-0 dark:border-zinc-800'
             }`}
         >
             <div className="flex flex-wrap items-center gap-2">
@@ -1427,121 +1437,173 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                             </nav>
                         </div>
 
-                        {activeIsPrompts ? (
-                            <StagePromptsPane
-                                prompts={promptsRows}
-                                filtering={filtering}
-                                filter={filter.trim()}
-                                drafts={promptDrafts}
-                                modelDrafts={modelDrafts}
-                                discovery={discovery}
-                                onDraftChange={setPromptDraft}
-                                onModelDraftChange={setModelDraft}
-                            />
-                        ) : (
-                            activeGroup && (
-                                <section
-                                    data-testid={`settings-pane-${slug(activeGroup.name)}`}
-                                    className="min-w-0 flex-1"
+                        {/* The content column (refine-settings-discoverability item 1):
+                            the sticky action bar rides ABOVE the active pane —
+                            content-area placement (right of the section nav,
+                            under the page header). */}
+                        <div className="flex min-w-0 flex-1 flex-col gap-4">
+                            {/* The sticky action bar (refine-settings-ux-and-
+                                prompt-variables item 5; refine-settings-
+                                discoverability item 1): ONE Save + Cancel,
+                                ALWAYS visible (sticky TOP — in the viewport
+                                regardless of scroll) on EVERY section; it
+                                REPLACES the per-pane footer. Content-area
+                                placement (right of the section nav, under
+                                the page header — the owner's "too easy to
+                                miss where it is"). Section-aware: the
+                                registry panes commit their changed drafts
+                                (one PUT /api/settings/{key} per changed
+                                item — one config_changed per key); the
+                                Prompts pane commits its changed stages (one
+                                PUT /api/prompts/{stage} per changed stage —
+                                content + model, no config_changed). Cancel
+                                discards the active section's drafts (no
+                                requests). The testids are the footer's
+                                (settings-save / settings-cancel —
+                                preserved). */}
+
+                            <div
+                                data-testid="settings-action-bar"
+                                className="sticky top-0 z-10 flex items-center justify-end gap-2 border-b border-zinc-200 bg-white/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
+                            >
+                                <Button
+                                    variant="ghost"
+                                    onClick={cancelSection}
+                                    disabled={saving}
+                                    data-testid="settings-cancel"
                                 >
-                                    <h2 className="text-base font-semibold">{activeGroup.name}</h2>
-                                    {activeGroup.description !== null && (
-                                        <p
-                                            data-testid="settings-pane-description"
-                                            className="mt-1 text-sm text-zinc-500 dark:text-zinc-400"
-                                        >
-                                            {activeGroup.description}
-                                        </p>
-                                    )}
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="primary"
+                                    onClick={() => void saveSection()}
+                                    disabled={!hasChanges}
+                                    pending={saving}
+                                    pendingLabel="Saving…"
+                                    data-testid="settings-save"
+                                >
+                                    Save
+                                </Button>
+                            </div>
 
-                                    {paneItems.length === 0 ? (
-                                        <p
-                                            data-testid="settings-no-matches"
-                                            className="mt-4 text-sm text-zinc-500 dark:text-zinc-400"
-                                        >
-                                            No settings in this section match “{filter.trim()}”.
-                                        </p>
-                                    ) : (
-                                        <Card as="ul" className="mt-4 px-4">
-                                            {paneItems.map((setting) => (
-                                                <SettingDraft
-                                                    key={setting.key}
-                                                    setting={setting}
-                                                    poolNames={poolNames}
-                                                    discovery={discovery}
-                                                    draft={draftFor(setting)}
-                                                    onDraftChange={setDraft}
-                                                    filtering={filtering}
-                                                />
-                                            ))}
-                                        </Card>
-                                    )}
-
-                                    {/* The agent registry (add-agent-registry): the
-                                    group's rows with inline add/edit/disable
-                                    through the CRUD parity endpoints — the same
-                                    thin-client pattern (reload after every
-                                    write), outside the draft footer (the
-                                    registry has its own controls). Disabled
-                                    entries stay listed (they are NOT in the
-                                    pool, the rows say so). */}
-                                    {activeGroup.name === 'Agents' && (
-                                        <div className="mt-6">
-                                            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                                                Registry
-                                            </h3>
-                                            <Card as="ul" data-testid="agents-list" className="px-4">
-                                                {agents.length === 0 ? (
-                                                    <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
-                                                        No agents registered yet — a fresh database starts empty; add
-                                                        the first one below.
-                                                    </li>
-                                                ) : (
-                                                    agents.map((agent) => <AgentRow key={agent.name} agent={agent} />)
-                                                )}
-                                            </Card>
-                                            <AddAgentForm />
-                                        </div>
-                                    )}
-
-                                    {/* The config-cache flush (add-file-driven-config
-                                    D3/D8): kanbyte.env parses ONCE into the
-                                    process cache; every save writes through, but
-                                    a HAND EDIT only reaches the running app
-                                    through this flush (no file watcher). The
-                                    report shows what loaded + any warnings. */}
-                                    {activeGroup.name === 'Developer' && (
-                                        <div className="mt-6" data-testid="settings-flush-block">
-                                            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                                                Config cache
-                                            </h3>
-                                            <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
-                                                kanbyte.env is read once into the process cache — saves write through,
-                                                but a hand edit needs a flush to reach the running app (no file
-                                                watcher).
-                                            </p>
-                                            <Button
-                                                variant="primary"
-                                                onClick={() => void flushCache()}
-                                                pending={flushing}
-                                                pendingLabel="Flushing…"
-                                                data-testid="settings-flush-cache"
+                            {activeIsPrompts ? (
+                                <StagePromptsPane
+                                    prompts={promptsRows}
+                                    filtering={filtering}
+                                    filter={filter.trim()}
+                                    drafts={promptDrafts}
+                                    modelDrafts={modelDrafts}
+                                    discovery={discovery}
+                                    onDraftChange={setPromptDraft}
+                                    onModelDraftChange={setModelDraft}
+                                />
+                            ) : (
+                                activeGroup && (
+                                    <section
+                                        data-testid={`settings-pane-${slug(activeGroup.name)}`}
+                                        className="min-w-0 flex-1"
+                                    >
+                                        <h2 className="text-base font-semibold">{activeGroup.name}</h2>
+                                        {activeGroup.description !== null && (
+                                            <p
+                                                data-testid="settings-pane-description"
+                                                className="mt-1 text-sm text-zinc-500 dark:text-zinc-400"
                                             >
-                                                Flush config cache
-                                            </Button>
-                                            {flushReport !== null && (
-                                                <p
-                                                    data-testid="settings-flush-report"
-                                                    className="mt-2 text-sm text-zinc-600 dark:text-zinc-300"
-                                                >
-                                                    {flushReport}
+                                                {activeGroup.description}
+                                            </p>
+                                        )}
+
+                                        {paneItems.length === 0 ? (
+                                            <p
+                                                data-testid="settings-no-matches"
+                                                className="mt-4 text-sm text-zinc-500 dark:text-zinc-400"
+                                            >
+                                                No settings in this section match “{filter.trim()}”.
+                                            </p>
+                                        ) : (
+                                            <Card as="ul" className="mt-4 px-4">
+                                                {paneItems.map((setting) => (
+                                                    <SettingDraft
+                                                        key={setting.key}
+                                                        setting={setting}
+                                                        poolNames={poolNames}
+                                                        discovery={discovery}
+                                                        draft={draftFor(setting)}
+                                                        onDraftChange={setDraft}
+                                                        filtering={filtering}
+                                                    />
+                                                ))}
+                                            </Card>
+                                        )}
+
+                                        {/* The agent registry (add-agent-registry): the
+                                        group's rows with inline add/edit/disable
+                                        through the CRUD parity endpoints — the same
+                                        thin-client pattern (reload after every
+                                        write), outside the draft footer (the
+                                        registry has its own controls). Disabled
+                                        entries stay listed (they are NOT in the
+                                        pool, the rows say so). */}
+                                        {activeGroup.name === 'Agents' && (
+                                            <div className="mt-6">
+                                                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                                    Registry
+                                                </h3>
+                                                <Card as="ul" data-testid="agents-list" className="px-4">
+                                                    {agents.length === 0 ? (
+                                                        <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
+                                                            No agents registered yet — a fresh database starts empty;
+                                                            add the first one below.
+                                                        </li>
+                                                    ) : (
+                                                        agents.map((agent) => (
+                                                            <AgentRow key={agent.name} agent={agent} />
+                                                        ))
+                                                    )}
+                                                </Card>
+                                                <AddAgentForm />
+                                            </div>
+                                        )}
+
+                                        {/* The config-cache flush (add-file-driven-config
+                                        D3/D8): kanbyte.env parses ONCE into the
+                                        process cache; every save writes through, but
+                                        a HAND EDIT only reaches the running app
+                                        through this flush (no file watcher). The
+                                        report shows what loaded + any warnings. */}
+                                        {activeGroup.name === 'Developer' && (
+                                            <div className="mt-6" data-testid="settings-flush-block">
+                                                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                                    Config cache
+                                                </h3>
+                                                <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                                                    kanbyte.env is read once into the process cache — saves write
+                                                    through, but a hand edit needs a flush to reach the running app (no
+                                                    file watcher).
                                                 </p>
-                                            )}
-                                        </div>
-                                    )}
-                                </section>
-                            )
-                        )}
+                                                <Button
+                                                    variant="primary"
+                                                    onClick={() => void flushCache()}
+                                                    pending={flushing}
+                                                    pendingLabel="Flushing…"
+                                                    data-testid="settings-flush-cache"
+                                                >
+                                                    Flush config cache
+                                                </Button>
+                                                {flushReport !== null && (
+                                                    <p
+                                                        data-testid="settings-flush-report"
+                                                        className="mt-2 text-sm text-zinc-600 dark:text-zinc-300"
+                                                    >
+                                                        {flushReport}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
+                                    </section>
+                                )
+                            )}
+                        </div>
                     </div>
 
                     <p className="mt-8 text-xs text-zinc-500 dark:text-zinc-400">
@@ -1553,36 +1615,6 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         and the global <code>opencode_model</code>.
                     </p>
                 </main>
-
-                {/* The sticky action bar (refine-settings-ux-and-prompt-
-                    variables item 5): ONE Save + Cancel, ALWAYS visible
-                    (sticky bottom — in the viewport regardless of scroll) on
-                    EVERY section; it REPLACES the per-pane footer. Section-
-                    aware: the registry panes commit their changed drafts (one
-                    PUT /api/settings/{key} per changed item — one
-                    config_changed per key); the Prompts pane commits
-                    its changed stages (one PUT /api/prompts/{stage} per
-                    changed stage — content + model, no config_changed). Cancel discards the
-                    active section's drafts (no requests). The testids are the
-                    footer's (settings-save / settings-cancel — preserved). */}
-                <div
-                    data-testid="settings-action-bar"
-                    className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-zinc-200 bg-white/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
-                >
-                    <Button variant="ghost" onClick={cancelSection} disabled={saving} data-testid="settings-cancel">
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="primary"
-                        onClick={() => void saveSection()}
-                        disabled={!hasChanges}
-                        pending={saving}
-                        pendingLabel="Saving…"
-                        data-testid="settings-save"
-                    >
-                        Save
-                    </Button>
-                </div>
             </div>
 
             <ActionToasts />

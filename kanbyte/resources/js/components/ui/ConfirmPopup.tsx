@@ -21,12 +21,24 @@ import { CARD_FLOATING_CLASSES } from './Card';
 // means the caller's performAction already toasted the reason and the popup
 // STAYS OPEN for correction.
 //
-// The trigger is the destructive TRIGGER treatment (red text/ghost — Button
-// `danger`); the confirm is the solid danger fill (Button `destructive`) —
-// one red scale (D3). Positioning stays with the caller (popupClassName —
-// DeleteControl keeps its board-anchored upward placement).
+// The trigger is the destructive TRIGGER treatment (red — Button `danger`;
+// the LABELLED trigger adds a local border so it reads as a BUTTON — D2's
+// button-shape ruling); the confirm is the solid danger fill (Button
+// `destructive`) — one red scale (D3). Positioning stays with the caller
+// (popupClassName — DeleteControl keeps its board-anchored upward placement).
 
 const DEFAULT_POPUP_POSITION = 'absolute right-0 top-full z-20 mt-1 w-72';
+
+/** The LABELLED trigger's button shape (refine-settings-discoverability
+ *  item 2 — D2 + the R1 correction): the ghost-danger Button alone reads as
+ *  a TEXT LINK — DANGER_GHOST is borderless, and `variant="secondary" danger`
+ *  is a NO-OP (Button collapses ghost AND secondary into DANGER_GHOST when
+ *  `danger`). The explicit border gives the trigger a BUTTON shape in the
+ *  app's outline vocabulary (the secondary / toast `danger-border` family),
+ *  keeping the red signal (text + soft hover) legible in BOTH themes.
+ *  CONDITIONAL on labelled mode — the icon-mode trigger (the board red-X)
+ *  stays the compact icon (a distinct mode, per the D2 scope ruling). */
+const LABELLED_TRIGGER_SHAPE = 'border border-danger-border';
 
 interface Props {
     /** The trigger (opens the popup): text label or icon. */
@@ -115,6 +127,7 @@ export function ConfirmPopup({
                 danger
                 size={triggerSize}
                 icon={triggerIcon}
+                className={triggerIcon === undefined ? LABELLED_TRIGGER_SHAPE : undefined}
                 aria-expanded={open}
                 aria-label={triggerAriaLabel}
                 title={triggerTitle}

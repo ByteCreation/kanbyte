@@ -12,8 +12,11 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 //   destructive — solid red fill: the CONFIRMED destructive act (D3)
 //   success    — green outline: go/advance (PRESERVED semantics)
 //   ghost      — text/icon, no border; with `danger` it is the destructive
-//                TRIGGER treatment (red text/ghost — D3's one red scale:
-//                solid for confirms, red text/ghost for triggers)
+//                TRIGGER tint (red text/ghost — D3's one red scale). The
+//                BUTTON-SHAPED labelled destructive trigger (ConfirmPopup's
+//                triggerLabel mode) layers a ConfirmPopup-LOCAL
+//                `border border-danger-border` on top — DANGER_GHOST itself
+//                stays borderless (the icon-mode red-X + plain ghosts).
 //
 // Sizes sm/md; icon mode renders a square icon button (the accessible name
 // is required — pass aria-label). Pending (in-flight) state: disabled +

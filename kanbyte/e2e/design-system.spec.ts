@@ -34,6 +34,11 @@ test('a boolean setting renders as an operable switch with the wire contract unc
     // D4: a Switch (role="switch", aria-checked = the value) — NOT a true/false
     // select (the row carries no select at all).
     await expect(toggle).toBeVisible();
+    // The app-consistent track (refine-settings-discoverability item 5 — D7):
+    // a BORDERED rounded rect — NOT the borderless rounded-full iOS pill (the
+    // radius pin: `rounded` = 4px; the pill was 9999px).
+    await expect(toggle).toHaveCSS('border-top-width', '1px');
+    await expect(toggle).toHaveCSS('border-top-left-radius', '4px');
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await expect(row.locator('select')).toHaveCount(0);
 
@@ -184,9 +189,11 @@ test('the destructive triggers share the one red scale (row: board)', async ({ p
     await apiPost(request, '/api/agents', { name, role: 'the builder', model: null, icon: null });
 
     await page.goto('/');
-    const boardColor = await page
-        .getByTestId(`delete-${reference}`)
-        .evaluate((element) => getComputedStyle(element).color);
+    const boardTrigger = page.getByTestId(`delete-${reference}`);
+    const boardColor = await boardTrigger.evaluate((element) => getComputedStyle(element).color);
+    // Icon-mode trigger (D2 scope): the board red-X stays the COMPACT icon —
+    // no border (only the LABELLED triggers take the button shape).
+    await expect(boardTrigger).toHaveCSS('border-top-width', '0px');
 
     await page.goto('/settings');
     await page.getByTestId('settings-nav-agents').click();
@@ -194,6 +201,10 @@ test('the destructive triggers share the one red scale (row: board)', async ({ p
     const settingsColor = await settingsTrigger.evaluate((element) => getComputedStyle(element).color);
 
     expect(boardColor).toBe(settingsColor);
+
+    // The labelled trigger is BUTTON-shaped (refine-settings-discoverability
+    // item 2 — D2): the explicit border on the ghost-danger Button.
+    await expect(settingsTrigger).toHaveCSS('border-top-width', '1px');
 
     // The confirm act carries the solid danger fill (the other half of the one
     // red scale: solid for confirms, red text/ghost for triggers) — open the
