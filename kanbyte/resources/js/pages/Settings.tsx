@@ -1,8 +1,17 @@
 import { Head, router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
 import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
+import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
+import { FOCUS_RING } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { ConfirmPopup } from '../components/ui/ConfirmPopup';
+import { SelectInput } from '../components/ui/SelectInput';
+import { Switch } from '../components/ui/Switch';
+import { TextArea } from '../components/ui/TextArea';
+import { TextInput } from '../components/ui/TextInput';
 import { performAction, reportActionError } from '../lib/boardActions';
 import { useTheme } from '../lib/theme';
 import { useEventStream } from '../hooks/useEventStream';
@@ -79,13 +88,14 @@ interface Props {
     stage_prompts: StagePromptResource[];
 }
 
-/** The source badge's look — file (a kanbyte.env entry exists) reads as the
- *  active tier; env/default are the fallbacks (the env tier only remains for
- *  the valueless secret rows — add-file-driven-config D4). */
-const SOURCE_STYLES: Record<SettingResource['source'], string> = {
-    file: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
-    env: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300',
-    default: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400',
+/** The source badge's Badge tone — file (a kanbyte.env entry exists) reads as
+ *  the active tier (success); env/default are the fallbacks (the env tier only
+ *  remains for the valueless secret rows — add-file-driven-config D4). The
+ *  Badge primitive owns the chip vocabulary (design-system D1). */
+const SOURCE_TONES: Record<SettingResource['source'], 'success' | 'neutral' | 'muted'> = {
+    file: 'success',
+    env: 'neutral',
+    default: 'muted',
 };
 
 /** The group name's testid slug ('Agent runtime' → 'agent-runtime'). */
@@ -109,14 +119,11 @@ function resolvedText(setting: SettingResource): string {
     return setting.value === null ? '' : String(setting.value);
 }
 
-/** The select vocabulary for a choice/boolean item (null = free text):
- *  booleans are true/false, the theme is light/dark, the default-assigned
- *  choice lists the enabled pool (add-agent-registry; every other choice key
- *  keeps its fixed vocabulary). */
+/** The select vocabulary for a choice item (null = free text): the theme is
+ *  light/dark, the default-assigned choice lists the enabled pool
+ *  (add-agent-registry; every other choice key keeps its fixed vocabulary).
+ *  Booleans are NOT selects — they render the Switch primitive (D4). */
 function selectOptionsFor(setting: SettingResource, poolNames: string[]): string[] | null {
-    if (setting.type === 'boolean') {
-        return ['true', 'false'];
-    }
     if (setting.key === 'agent.default_assigned') {
         return poolNames;
     }
@@ -124,122 +131,6 @@ function selectOptionsFor(setting: SettingResource, poolNames: string[]): string
         return ['light', 'dark'];
     }
     return null;
-}
-
-/** The destructive-act confirmation control (refine-settings-ux-and-prompt-variables
- *  item 2 — the settings ADDED requirement "Destructive actions require
- *  confirmation"; the board red-X popup, components/board/DeleteControl.tsx,
- *  is the canonical instance this mirrors): a trigger opens a popup — heading
- *  + what-will-be-destroyed description + Cancel + the destructive (red)
- *  confirm. Dismissing (Cancel / outside click / Escape) makes NO call and
- *  emits NO event; confirming runs `onConfirm` — on a true return the popup
- *  closes (the caller reloads); on false the shared toast already carries the
- *  reason and the popup STAYS OPEN for correction. The settings surfaces
- *  (Restore default, Clear override) are instances; future destructive
- *  surfaces cite this pattern (GLOSSARY "Destructive action confirmation"). */
-function DestructiveConfirm({
-    triggerTestId,
-    triggerLabel,
-    triggerTitle,
-    triggerClassName,
-    popupTestId,
-    heading,
-    description,
-    confirmLabel,
-    pendingLabel,
-    pending,
-    onConfirm,
-}: {
-    triggerTestId: string;
-    triggerLabel: string;
-    triggerTitle: string;
-    triggerClassName: string;
-    popupTestId: string;
-    heading: string;
-    description: string;
-    confirmLabel: string;
-    pendingLabel: string;
-    pending: boolean;
-    /** The destructive action — returns true on success (the popup closes);
-     *  false on failure (the caller's performAction already toasted). */
-    onConfirm: () => Promise<boolean>;
-}) {
-    const [open, setOpen] = useState(false);
-    const container = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-        const onPointerDown = (event: MouseEvent) => {
-            if (!container.current?.contains(event.target as Node)) {
-                setOpen(false);
-            }
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', onPointerDown);
-        document.addEventListener('keydown', onKeyDown);
-        return () => {
-            document.removeEventListener('mousedown', onPointerDown);
-            document.removeEventListener('keydown', onKeyDown);
-        };
-    }, [open]);
-
-    const confirm = async () => {
-        if (pending) {
-            return;
-        }
-        const ok = await onConfirm();
-        if (ok) {
-            setOpen(false);
-        }
-    };
-
-    return (
-        <div className="relative" ref={container}>
-            <button
-                type="button"
-                onClick={() => setOpen((value) => !value)}
-                aria-expanded={open}
-                data-testid={triggerTestId}
-                title={triggerTitle}
-                className={triggerClassName}
-            >
-                {triggerLabel}
-            </button>
-
-            {open && (
-                <div
-                    data-testid={popupTestId}
-                    className="absolute right-0 top-full z-20 mt-1 w-72 space-y-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-                >
-                    <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">{heading}</p>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{description}</p>
-                    <div className="flex justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setOpen(false)}
-                            className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => void confirm()}
-                            disabled={pending}
-                            className="rounded bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                        >
-                            {pending ? pendingLabel : confirmLabel}
-                        </button>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
 }
 
 /** One settings row (restructure-settings-rows D2): the item's NAME on the
@@ -350,28 +241,39 @@ function SettingDraft({
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{setting.label}</span>
                 <code className="text-xs text-zinc-500 dark:text-zinc-400">{setting.key}</code>
-                <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${SOURCE_STYLES[setting.source]}`}
+                <Badge
+                    tone={SOURCE_TONES[setting.source]}
                     title={`This value comes from the ${setting.source} tier (kanbyte.env → built-in default)`}
                 >
                     {setting.source}
-                </span>
-                {setting.secret && (
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-                        secret
-                    </span>
-                )}
+                </Badge>
+                {setting.secret && <Badge tone="warning">secret</Badge>}
                 {!setting.secret && (
                     <span className="ml-auto flex flex-wrap items-center gap-2">
-                        {optionValues !== null ? (
+                        {setting.type === 'boolean' ? (
+                            // D4 (establish-design-system-and-ui-consistency):
+                            // boolean settings render the Switch — never a
+                            // true/false select. The draft STAYS the 'true'/
+                            // 'false' string, so the save contract (PUT
+                            // /api/settings/{key} with the string value) is
+                            // unchanged (D8); the gate caution holds — the
+                            // switch RENDERS state and drafts it, nothing
+                            // auto-toggles or spawns.
+                            <Switch
+                                checked={draft === 'true'}
+                                onCheckedChange={(next) => onDraftChange(setting.key, next ? 'true' : 'false')}
+                                label={setting.label}
+                                testId={`settings-boolean-${setting.key}`}
+                            />
+                        ) : optionValues !== null ? (
                             // Item 4: the closed select never exceeds the card —
                             // min-w-0 (the flex row's automatic minimum) + a
                             // max-w bound + truncation of the visible text; the
                             // open dropdown + the title keep the full option.
-                            <select
+                            <SelectInput
                                 value={draft}
                                 onChange={(event) => onDraftChange(setting.key, event.target.value)}
-                                className="min-w-0 max-w-64 truncate rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                className="min-w-0 max-w-64 truncate"
                                 aria-label={`${setting.label} value`}
                                 title={draft === '' ? 'unset' : draft}
                             >
@@ -380,13 +282,13 @@ function SettingDraft({
                                         {option === '' ? 'unset' : option}
                                     </option>
                                 ))}
-                            </select>
+                            </SelectInput>
                         ) : (
-                            <input
+                            <TextInput
                                 type="text"
                                 value={draft}
                                 onChange={(event) => onDraftChange(setting.key, event.target.value)}
-                                className="w-64 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                className="w-64"
                                 aria-label={`${setting.label} value`}
                             />
                         )}
@@ -400,7 +302,7 @@ function SettingDraft({
                             // push the closed control past the card (the
                             // screenshot's failure case); the open dropdown +
                             // the title carry the full option text.
-                            <select
+                            <SelectInput
                                 value={selectedModel !== undefined ? draft : ''}
                                 onChange={(event) => {
                                     if (event.target.value !== '') {
@@ -408,7 +310,7 @@ function SettingDraft({
                                     }
                                 }}
                                 data-testid="settings-model-picker"
-                                className="min-w-0 max-w-64 truncate rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                className="min-w-0 max-w-64 truncate"
                                 aria-label="Pick a discovered model"
                                 title={
                                     selectedModel !== undefined
@@ -425,14 +327,13 @@ function SettingDraft({
                                         {modelLabel(model)}
                                     </option>
                                 ))}
-                            </select>
+                            </SelectInput>
                         )}
                         {setting.source === 'file' && (
-                            <DestructiveConfirm
+                            <ConfirmPopup
                                 triggerTestId={`settings-clear-${setting.key}`}
                                 triggerLabel="Clear override"
                                 triggerTitle="Remove the kanbyte.env entry — the value falls back to the built-in default"
-                                triggerClassName="rounded px-3 py-1 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
                                 popupTestId={`settings-clear-confirm-${setting.key}`}
                                 heading={`Clear the override for ${setting.key}?`}
                                 description={`The kanbyte.env entry for ${setting.key} will be REMOVED — the value falls back to the built-in default. There is no in-app undo: re-entering the value is manual.`}
@@ -471,7 +372,7 @@ function SettingDraft({
                 ladder): unreachable server / empty-for-entered-dir — the UI
                 says so; manual entry stays available (never a dead end). */}
             {setting.key === 'opencode_model' && discovery?.warning != null && (
-                <p data-testid="settings-model-warning" className="text-xs text-amber-700 dark:text-amber-400">
+                <p data-testid="settings-model-warning" className="text-xs text-warning-text">
                     {discovery.warning} Manual entry stays available — type providerID/modelID above.
                 </p>
             )}
@@ -481,14 +382,14 @@ function SettingDraft({
 
 /** One agent registry row (add-agent-registry): name + role + the optional
  *  pin/icon + the pool flag, with inline edit (role/model/icon), the
- *  enable/disable toggle, and a two-step remove — all through the CRUD parity
- *  endpoints, reload after every write (the thin-client pattern). */
+ *  enable/disable toggle, and a confirmed remove (the unified ConfirmPopup —
+ *  D3) — all through the CRUD parity endpoints, reload after every write (the
+ *  thin-client pattern). */
 function AgentRow({ agent }: { agent: AgentRegistryEntry }) {
     const [editing, setEditing] = useState(false);
     const [role, setRole] = useState(agent.role);
     const [model, setModel] = useState(agent.model ?? '');
     const [icon, setIcon] = useState(agent.icon ?? '');
-    const [confirmingRemove, setConfirmingRemove] = useState(false);
     const [pending, setPending] = useState(false);
 
     const endpoint = `/api/agents/${encodeURIComponent(agent.name)}`;
@@ -523,7 +424,11 @@ function AgentRow({ agent }: { agent: AgentRegistryEntry }) {
         }
     };
 
-    const remove = async () => {
+    // Hard delete (DELETE /api/agents/{name}) — gated behind the unified
+    // ConfirmPopup (D3: the inline two-step was the outlier; the owner's
+    // "warning dialogs when clicked" — one dialog everywhere). True closes
+    // the popup; false keeps it open (the toast already carries the reason).
+    const remove = async (): Promise<boolean> => {
         setPending(true);
         const ok = await performAction(
             endpoint,
@@ -534,6 +439,7 @@ function AgentRow({ agent }: { agent: AgentRegistryEntry }) {
         if (ok) {
             router.reload();
         }
+        return ok;
     };
 
     return (
@@ -544,11 +450,7 @@ function AgentRow({ agent }: { agent: AgentRegistryEntry }) {
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{agent.name}</span>
                 <span className="text-sm text-zinc-600 dark:text-zinc-300">{agent.role}</span>
-                {!agent.enabled && (
-                    <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-                        disabled
-                    </span>
-                )}
+                {!agent.enabled && <Badge tone="muted">disabled</Badge>}
                 <span
                     className="ml-auto text-xs text-zinc-500 dark:text-zinc-400"
                     title="The optional model pin + icon"
@@ -559,69 +461,68 @@ function AgentRow({ agent }: { agent: AgentRegistryEntry }) {
 
             {editing ? (
                 <div className="flex flex-wrap items-center gap-2">
-                    <input
+                    <TextInput
                         type="text"
                         value={role}
                         onChange={(event) => setRole(event.target.value)}
                         placeholder="Role (required)"
                         aria-label={`Role of ${agent.name}`}
-                        className="w-48 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                        className="w-48"
                     />
-                    <input
+                    <TextInput
                         type="text"
                         value={model}
                         onChange={(event) => setModel(event.target.value)}
                         placeholder="Model pin (providerID/modelID, empty clears)"
                         aria-label={`Model pin of ${agent.name}`}
-                        className="w-64 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                        className="w-64"
                     />
-                    <input
+                    <TextInput
                         type="text"
                         value={icon}
                         onChange={(event) => setIcon(event.target.value)}
                         placeholder="Icon (glyph key or URL, empty clears)"
                         aria-label={`Icon of ${agent.name}`}
-                        className="w-56 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                        className="w-56"
                     />
-                    <button
-                        type="button"
+                    <Button
+                        variant="primary"
                         onClick={save}
-                        disabled={pending || role.trim() === ''}
+                        disabled={role.trim() === ''}
+                        pending={pending}
                         data-testid={`agents-save-${agent.name}`}
-                        className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
                     >
                         Save
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        variant="ghost"
                         onClick={() => {
                             setRole(agent.role);
                             setModel(agent.model ?? '');
                             setIcon(agent.icon ?? '');
                             setEditing(false);
                         }}
-                        className="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
                     >
                         Cancel
-                    </button>
+                    </Button>
                 </div>
             ) : (
                 <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
+                    <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => setEditing(true)}
                         data-testid={`agents-edit-${agent.name}`}
-                        className="rounded px-2 py-0.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
                         aria-label={`Edit agent ${agent.name}`}
                     >
                         Edit
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={toggleEnabled}
-                        disabled={pending}
+                        pending={pending}
                         data-testid={`agents-toggle-${agent.name}`}
-                        className="rounded px-2 py-0.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
                         aria-label={agent.enabled ? `Disable agent ${agent.name}` : `Enable agent ${agent.name}`}
                         title={
                             agent.enabled
@@ -630,38 +531,20 @@ function AgentRow({ agent }: { agent: AgentRegistryEntry }) {
                         }
                     >
                         {agent.enabled ? 'Disable' : 'Enable'}
-                    </button>
-                    {confirmingRemove ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={remove}
-                                disabled={pending}
-                                data-testid={`agents-remove-confirm-${agent.name}`}
-                                className="rounded bg-red-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
-                            >
-                                {pending ? 'Removing…' : 'Confirm remove'}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setConfirmingRemove(false)}
-                                className="rounded px-2 py-0.5 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                            >
-                                Cancel
-                            </button>
-                        </>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={() => setConfirmingRemove(true)}
-                            data-testid={`agents-remove-${agent.name}`}
-                            className="rounded px-2 py-0.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
-                            aria-label={`Remove agent ${agent.name}`}
-                            title="Hard delete — assignments naming this agent degrade to the fallback (no FK)"
-                        >
-                            Remove
-                        </button>
-                    )}
+                    </Button>
+                    <ConfirmPopup
+                        triggerTestId={`agents-remove-${agent.name}`}
+                        triggerLabel="Remove"
+                        triggerAriaLabel={`Remove agent ${agent.name}`}
+                        triggerTitle="Hard delete — assignments naming this agent degrade to the fallback (no FK)"
+                        confirmTestId={`agents-remove-confirm-${agent.name}`}
+                        heading={`Remove agent ${agent.name}?`}
+                        description="Hard delete — the entry leaves the registry. Assignments naming this agent degrade to the fallback (no FK); kanbyte offers no in-app undo."
+                        confirmLabel="Confirm remove"
+                        pendingLabel="Removing…"
+                        pending={pending}
+                        onConfirm={remove}
+                    />
                 </div>
             )}
         </li>
@@ -699,47 +582,48 @@ function AddAgentForm() {
             data-testid="agents-add-form"
             className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-zinc-300 px-4 py-3 dark:border-zinc-700"
         >
-            <input
+            <TextInput
                 type="text"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Name (unique)"
                 aria-label="New agent name"
-                className="w-40 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                className="w-40"
             />
-            <input
+            <TextInput
                 type="text"
                 value={role}
                 onChange={(event) => setRole(event.target.value)}
                 placeholder="Role (required)"
                 aria-label="New agent role"
-                className="w-48 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                className="w-48"
             />
-            <input
+            <TextInput
                 type="text"
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
                 placeholder="Model pin (optional)"
                 aria-label="New agent model pin"
-                className="w-56 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                className="w-56"
             />
-            <input
+            <TextInput
                 type="text"
                 value={icon}
                 onChange={(event) => setIcon(event.target.value)}
                 placeholder="Icon (optional)"
                 aria-label="New agent icon"
-                className="w-44 rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                className="w-44"
             />
-            <button
-                type="button"
+            <Button
+                variant="primary"
                 onClick={add}
-                disabled={pending || name.trim() === '' || role.trim() === ''}
+                disabled={name.trim() === '' || role.trim() === ''}
+                pending={pending}
+                pendingLabel="Adding…"
                 data-testid="agents-add"
-                className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
             >
-                {pending ? 'Adding…' : 'Add agent'}
-            </button>
+                Add agent
+            </Button>
         </div>
     );
 }
@@ -886,17 +770,15 @@ function StagePromptRow({
         >
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium capitalize">{prompt.stage}</span>
-                <span
-                    data-testid={`stage-prompt-source-${prompt.stage}`}
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                        prompt.source === 'project' ? SOURCE_STYLES.file : SOURCE_STYLES.default
-                    }`}
+                <Badge
+                    tone={prompt.source === 'project' ? 'success' : 'muted'}
+                    testId={`stage-prompt-source-${prompt.stage}`}
                     title={`This prompt resolves from the ${
                         prompt.source === 'project' ? "project's committed file" : 'embedded stock default'
                     }`}
                 >
                     {prompt.source}
-                </span>
+                </Badge>
                 {/* The per-stage model selector (task 5.2): a STRUCTURED field
                     (the textarea edits content; the select edits the model —
                     the pick writes `providerID/modelID`, `''` = unset). The
@@ -909,7 +791,7 @@ function StagePromptRow({
                     The OPTIONS are unchanged. */}
                 <span className="ml-auto flex items-center gap-1.5">
                     <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Agent</span>
-                    <select
+                    <SelectInput
                         value={modelValue}
                         onChange={(event) => onModelDraftChange(prompt.stage, event.target.value)}
                         data-testid={`stage-prompt-model-${prompt.stage}`}
@@ -917,7 +799,7 @@ function StagePromptRow({
                         title={
                             modelValue === '' ? 'Use the default model — the spawn pin chain falls through' : modelValue
                         }
-                        className="min-w-0 max-w-64 truncate rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                        className="min-w-0 max-w-64 truncate"
                     >
                         <option value="">Use default</option>
                         {modelChoices.map((choice) => (
@@ -925,27 +807,26 @@ function StagePromptRow({
                                 {choice.label}
                             </option>
                         ))}
-                    </select>
+                    </SelectInput>
                 </span>
             </div>
-            <textarea
+            <TextArea
                 value={value}
                 onChange={(event) => onDraftChange(prompt.stage, event.target.value)}
                 data-testid={`stage-prompt-editor-${prompt.stage}`}
                 aria-label={`${prompt.stage} prompt`}
                 rows={8}
                 spellCheck={false}
-                className="w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                className="w-full font-mono"
             />
             {/* The row's only action: Restore default (per-row — item 5 keeps
                 it OUT of the sticky bar; it is not a draft action). The EDITS
                 save through the bar. */}
             <div className="flex items-center justify-end gap-2">
-                <DestructiveConfirm
+                <ConfirmPopup
                     triggerTestId={`stage-prompt-restore-${prompt.stage}`}
                     triggerLabel="Restore default"
                     triggerTitle="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git; the model selection is preserved)"
-                    triggerClassName="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
                     popupTestId={`stage-prompt-restore-confirm-${prompt.stage}`}
                     heading={`Restore the ${prompt.stage} prompt?`}
                     description={`The ${prompt.stage} prompt's CONTENT will be OVERWRITTEN with kanbyte's stock default — your model selection is PRESERVED. KanByte offers no undo in-app for the content; if the file is committed to git, you can restore it from its history.`}
@@ -1025,9 +906,7 @@ function StagePromptsPane({
                     <div className="rounded border border-zinc-200 px-3 py-2 dark:border-zinc-800">
                         <div className="flex items-center gap-2">
                             <code className="font-mono text-xs font-semibold">{'{ticket_ref}'}</code>
-                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
-                                substituted at delivery
-                            </span>
+                            <Badge tone="success">substituted at delivery</Badge>
                         </div>
                         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                             The ticket's reference (e.g. KB-12). Include it anywhere you would write the ref — prose or
@@ -1041,9 +920,7 @@ function StagePromptsPane({
                     <div className="rounded border border-zinc-200 px-3 py-2 dark:border-zinc-800">
                         <div className="flex items-center gap-2">
                             <code className="font-mono text-xs font-semibold">{'{todo_id}'}</code>
-                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                                literal — runtime
-                            </span>
+                            <Badge tone="neutral">literal — runtime</Badge>
                         </div>
                         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                             The runtime todo id — todos are created DURING the stage, so the value does not exist at
@@ -1054,9 +931,7 @@ function StagePromptsPane({
                     <div className="rounded border border-zinc-200 px-3 py-2 dark:border-zinc-800">
                         <div className="flex items-center gap-2">
                             <code className="font-mono text-xs font-semibold">{'{ROLE}'}</code>
-                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                                literal — roster naming
-                            </span>
+                            <Badge tone="neutral">literal — roster naming</Badge>
                         </div>
                         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                             Roster-role naming context — a naming pattern for the ticket's roster members (named at
@@ -1075,10 +950,7 @@ function StagePromptsPane({
                     No stage prompts match “{filter}”.
                 </p>
             ) : (
-                <ul
-                    data-testid="stage-prompts-list"
-                    className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
-                >
+                <Card as="ul" data-testid="stage-prompts-list" className="mt-4 px-4">
                     {prompts.map((prompt) => (
                         <StagePromptRow
                             key={prompt.stage}
@@ -1091,7 +963,7 @@ function StagePromptsPane({
                             onModelDraftChange={onModelDraftChange}
                         />
                     ))}
-                </ul>
+                </Card>
             )}
         </section>
     );
@@ -1108,10 +980,7 @@ function LiveIndicator({ connected }: { connected: boolean }) {
             className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
             title={connected ? 'Live event stream connected' : 'Event stream reconnecting…'}
         >
-            <span
-                className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`}
-                aria-hidden="true"
-            />
+            <span className={`h-2 w-2 rounded-full ${connected ? 'bg-success' : 'bg-warning'}`} aria-hidden="true" />
             {connected ? 'Live' : 'Reconnecting…'}
         </span>
     );
@@ -1490,50 +1359,46 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         mirroring the board header's theme-then-gear order. Both
                         buttons reuse the board's icon-button classes verbatim. */}
                     <div className="ml-auto flex items-center gap-3">
-                        {/* Theme toggle (D4 — the board's contract verbatim): the
-                            icon shows the TARGET (sun → light, moon → dark);
-                            aria-pressed IS the dark state; the toggle writes
-                            optimistically through PUT /api/settings/theme
-                            (revert + toast on failure — lib/theme). */}
-                        <button
-                            type="button"
-                            onClick={toggle}
-                            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                            aria-pressed={theme === 'dark'}
-                            data-testid="settings-theme-toggle"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                        >
-                            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-                        </button>
+                        {/* Theme toggle (D4 — the board's contract verbatim, the
+                            control CONVERTED to the Switch per the owner's
+                            ruling): the icon shows the TARGET (sun → light,
+                            moon → dark); aria-checked IS the dark state; the
+                            toggle writes optimistically through PUT
+                            /api/settings/theme (revert + toast on failure —
+                            lib/theme; the write is unchanged, D8). */}
+                        <Switch
+                            checked={theme === 'dark'}
+                            onCheckedChange={toggle}
+                            label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            icon={theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+                            testId="settings-theme-toggle"
+                        />
                         {/* Close-x (D3; item 3 reconciled): the project's
                             XIcon (not a raw "×"), labelled "Close settings",
                             navigating to the board — the settings page's SOLE
                             exit (the "← Board" button is removed). */}
-                        <button
-                            type="button"
+                        <Button
+                            variant="ghost"
+                            icon={<XIcon />}
                             onClick={() => router.visit('/')}
                             aria-label="Close settings"
                             title="Close settings"
                             data-testid="settings-close"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                        >
-                            <XIcon />
-                        </button>
+                        />
                     </div>
                 </header>
 
                 <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
                     <div className="flex flex-col gap-6 md:flex-row">
                         <div className="md:w-56 md:shrink-0">
-                            <input
+                            <TextInput
                                 type="search"
                                 value={filter}
                                 onChange={(event) => setFilter(event.target.value)}
                                 data-testid="settings-filter"
                                 aria-label="Filter settings"
                                 placeholder="Filter settings…"
-                                className="mb-3 w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                className="mb-3 w-full"
                             />
                             <nav aria-label="Settings sections" className="flex flex-col gap-1">
                                 {visibleSections.map((section) => {
@@ -1545,7 +1410,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                             data-testid={`settings-nav-${slug(section.name)}`}
                                             aria-current={isActive ? 'true' : undefined}
                                             onClick={() => selectSection(section.name)}
-                                            className={`rounded px-3 py-1.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 ${
+                                            className={`rounded px-3 py-1.5 text-left text-sm ${FOCUS_RING} ${
                                                 isActive
                                                     ? 'bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900'
                                                     : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
@@ -1593,7 +1458,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                             No settings in this section match “{filter.trim()}”.
                                         </p>
                                     ) : (
-                                        <ul className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
+                                        <Card as="ul" className="mt-4 px-4">
                                             {paneItems.map((setting) => (
                                                 <SettingDraft
                                                     key={setting.key}
@@ -1605,7 +1470,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                                     filtering={filtering}
                                                 />
                                             ))}
-                                        </ul>
+                                        </Card>
                                     )}
 
                                     {/* The agent registry (add-agent-registry): the
@@ -1621,10 +1486,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
                                                 Registry
                                             </h3>
-                                            <ul
-                                                data-testid="agents-list"
-                                                className="rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
-                                            >
+                                            <Card as="ul" data-testid="agents-list" className="px-4">
                                                 {agents.length === 0 ? (
                                                     <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
                                                         No agents registered yet — a fresh database starts empty; add
@@ -1633,7 +1495,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                                 ) : (
                                                     agents.map((agent) => <AgentRow key={agent.name} agent={agent} />)
                                                 )}
-                                            </ul>
+                                            </Card>
                                             <AddAgentForm />
                                         </div>
                                     )}
@@ -1654,15 +1516,15 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                                 but a hand edit needs a flush to reach the running app (no file
                                                 watcher).
                                             </p>
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="primary"
                                                 onClick={() => void flushCache()}
-                                                disabled={flushing}
+                                                pending={flushing}
+                                                pendingLabel="Flushing…"
                                                 data-testid="settings-flush-cache"
-                                                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
                                             >
-                                                {flushing ? 'Flushing…' : 'Flush config cache'}
-                                            </button>
+                                                Flush config cache
+                                            </Button>
                                             {flushReport !== null && (
                                                 <p
                                                     data-testid="settings-flush-report"
@@ -1703,24 +1565,19 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                     data-testid="settings-action-bar"
                     className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-zinc-200 bg-white/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
                 >
-                    <button
-                        type="button"
-                        onClick={cancelSection}
-                        disabled={saving}
-                        data-testid="settings-cancel"
-                        className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                    >
+                    <Button variant="ghost" onClick={cancelSection} disabled={saving} data-testid="settings-cancel">
                         Cancel
-                    </button>
-                    <button
-                        type="button"
+                    </Button>
+                    <Button
+                        variant="primary"
                         onClick={() => void saveSection()}
-                        disabled={saving || !hasChanges}
+                        disabled={!hasChanges}
+                        pending={saving}
+                        pendingLabel="Saving…"
                         data-testid="settings-save"
-                        className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
                     >
-                        {saving ? 'Saving…' : 'Save'}
-                    </button>
+                        Save
+                    </Button>
                 </div>
             </div>
 

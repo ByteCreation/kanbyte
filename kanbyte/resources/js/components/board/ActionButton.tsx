@@ -2,6 +2,8 @@ import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
+import { Button } from '../ui/Button';
+import type { ButtonVariant } from '../ui/Button';
 
 // A direct-action control button (Phase F-2): one click → one parity-endpoint
 // call → board reload on success. No input dialog (those are PromptDialog);
@@ -11,14 +13,19 @@ import { performAction } from '../../lib/boardActions';
 // Error surfacing: failures (409/422/401/403/network) report through the
 // shared toast channel (lib/boardActions) — the button just re-enables. The
 // API stays the source of truth: the button never pre-validates the call.
+//
+// Design system (establish-design-system-and-ui-consistency D1): the
+// behavioural wrapper KEEPS its behaviour (one click → parity endpoint →
+// reload — the thin-client decision 9) and renders through the Button
+// primitive; its tone maps onto the variant system (green → success, red →
+// destructive, default → secondary).
 
 type Tone = 'default' | 'green' | 'red';
 
-const TONE_CLASSES: Record<Tone, string> = {
-    default:
-        'border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800',
-    green: 'border-green-600 text-green-700 hover:bg-green-50 dark:border-green-500 dark:text-green-400 dark:hover:bg-green-950',
-    red: 'border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950',
+const TONE_VARIANT: Record<Tone, ButtonVariant> = {
+    default: 'secondary',
+    green: 'success',
+    red: 'destructive',
 };
 
 interface Props {
@@ -63,14 +70,15 @@ export function ActionButton({
     };
 
     return (
-        <button
-            type="button"
-            onClick={run}
-            disabled={pending}
+        <Button
+            variant={TONE_VARIANT[tone]}
+            size="sm"
+            pending={pending}
+            pendingLabel={pendingLabel}
             title={title ?? label}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium disabled:opacity-50 ${TONE_CLASSES[tone]}`}
+            onClick={run}
         >
-            {pending && pendingLabel !== undefined ? pendingLabel : label}
-        </button>
+            {label}
+        </Button>
     );
 }

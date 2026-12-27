@@ -7,6 +7,8 @@ import { HistoryDropdown } from './HistoryDropdown';
 import { LaunchControl } from './LaunchControl';
 import { PromptDialog } from './PromptDialog';
 import { TodoRow } from './TodoRow';
+import { Badge } from '../ui/Badge';
+import { Card } from '../ui/Card';
 import { WarningIcon } from './icons';
 
 // The ticket card (Phase F-1; task 6.2; board-ui R2 card anatomy — Phase F-2
@@ -102,10 +104,7 @@ export function TicketCard({
     const api = (suffix: string) => `/api/tickets/${encodeURIComponent(ticket.reference)}${suffix}`;
 
     return (
-        <article
-            data-testid={`card-${ticket.reference}`}
-            className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-        >
+        <Card as="article" data-testid={`card-${ticket.reference}`} className="flex flex-col gap-2 p-3 shadow-sm">
             {/* Title: 2 lines, agent generated, truncated with "..." */}
             <h3 className="line-clamp-2 text-sm font-semibold leading-snug" title={ticket.title}>
                 {ticket.title}
@@ -115,14 +114,15 @@ export function TicketCard({
                 the ticket's agent run is stalled (the supervisor is
                 recovering it). Read-only; shown on any card. */}
             {stalled && (
-                <p
-                    data-testid={`stall-badge-${ticket.reference}`}
-                    className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                <Badge
+                    tone="warning"
+                    testId={`stall-badge-${ticket.reference}`}
+                    className="w-fit rounded-full"
                     title="The agent run on this ticket has stopped heartbeating — the supervisor sweep marked it stalled and is recovering it."
                 >
                     <WarningIcon />
                     Run stalled
-                </p>
+                </Badge>
             )}
 
             {/* Tag meta line (agent-generated tags) */}
@@ -282,6 +282,6 @@ export function TicketCard({
                     <DeleteControl reference={ticket.reference} />
                 </div>
             )}
-        </article>
+        </Card>
     );
 }

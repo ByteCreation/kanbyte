@@ -1,6 +1,10 @@
 import { useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
+import { Button } from '../ui/Button';
+import { CARD_FLOATING_CLASSES } from '../ui/Card';
+import { TextArea } from '../ui/TextArea';
+import { TextInput } from '../ui/TextInput';
 import { PlusIcon } from './icons';
 
 // The minimal "New Brief" creation affordance (Phase F-1; ticket-lifecycle
@@ -62,54 +66,51 @@ export function NewBriefDialog({ onCreated }: Props) {
 
     return (
         <div className="relative">
-            <button
-                type="button"
-                onClick={() => setOpen((value) => !value)}
-                aria-expanded={open}
-                className="inline-flex items-center gap-1.5 rounded bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-            >
+            {/* The board's primary CTA (D5): the New Brief trigger renders in
+                the PRIMARY colour — the chain-opening affordance. The icon
+                rides as a child (the header-order pin matches the button's
+                "New Brief" text). */}
+            <Button variant="primary" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
                 <PlusIcon className="h-3.5 w-3.5" />
                 New Brief
-            </button>
+            </Button>
 
             {open && (
                 <form
                     onSubmit={submit}
-                    className="absolute left-0 z-20 mt-1 w-80 space-y-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+                    className={`${CARD_FLOATING_CLASSES} absolute left-0 z-20 mt-1 w-80 space-y-2 p-3`}
                 >
                     <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Open a new Brief</p>
-                    <input
+                    <TextInput
                         type="text"
                         value={title}
                         onChange={(event) => setTitle(event.target.value)}
                         placeholder="Title"
                         required
                         maxLength={255}
-                        className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+                        className="w-full"
                     />
-                    <textarea
+                    <TextArea
                         value={description}
                         onChange={(event) => setDescription(event.target.value)}
                         placeholder="Description"
                         required
                         rows={3}
-                        className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+                        className="w-full"
                     />
                     <div className="flex justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setOpen(false)}
-                            className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                        >
+                        <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
                             Cancel
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                            variant="primary"
                             type="submit"
-                            disabled={submitting || title.trim() === '' || description.trim() === ''}
-                            className="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                            disabled={title.trim() === '' || description.trim() === ''}
+                            pending={submitting}
+                            pendingLabel="Creating…"
                         >
-                            {submitting ? 'Creating…' : 'Create Brief'}
-                        </button>
+                            Create Brief
+                        </Button>
                     </div>
                 </form>
             )}

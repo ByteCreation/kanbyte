@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
 import type { AgentRegistryEntry } from '../../types/board';
+import { SelectInput } from '../ui/SelectInput';
 
 // The board's Assign control (add-agent-registry; board-ui): the agent
 // dropdown on every non-terminal card's footer control row — the ENABLED
@@ -49,14 +50,13 @@ export function AssignControl({ reference, assigned, agents }: Props) {
     };
 
     return (
-        <select
+        <SelectInput
             value={assigned ?? ''}
             onChange={(event) => assign(event.target.value)}
             disabled={pending}
             data-testid={`assign-control-${reference}`}
             aria-label={`Assign ${reference} to an agent`}
             title="Assign this ticket to a registry agent — or unassign"
-            className="rounded border border-zinc-300 bg-white px-1.5 py-1 text-xs text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
         >
             <option value="">Unassigned</option>
             {pool.map((entry) => (
@@ -64,6 +64,6 @@ export function AssignControl({ reference, assigned, agents }: Props) {
                     {entry.name}
                 </option>
             ))}
-        </select>
+        </SelectInput>
     );
 }

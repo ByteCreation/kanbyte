@@ -3,6 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
 import type { AgentRegistryEntry, TodoResource, TodoStatus } from '../../types/board';
+import { Button } from '../ui/Button';
+import { FOCUS_RING } from '../ui/Button';
+import { CARD_FLOATING_CLASSES } from '../ui/Card';
+import { TextArea } from '../ui/TextArea';
 import { AgentAvatar } from './AgentAvatar';
 import { CheckIcon, PencilIcon, PauseIcon, TriangleIcon } from './icons';
 
@@ -51,12 +55,17 @@ interface Props {
 }
 
 function StatusIcon({ status, index }: { status: TodoStatus; index: number }) {
+    // The row's status iconography (the wireframe's circles) — the colours are
+    // the SEMANTIC tokens (success = complete, primary = in progress, warning =
+    // paused; zinc = future/record-only). The circles are the row's display
+    // language (the edit/resume triggers share the same slot), not button-
+    // vocabulary controls — they keep the compact circle geometry.
     switch (status) {
         case 'complete':
             return (
                 <span
                     title="Complete"
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-green-600 text-white"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-white"
                 >
                     <CheckIcon className="h-3 w-3" />
                 </span>
@@ -65,7 +74,7 @@ function StatusIcon({ status, index }: { status: TodoStatus; index: number }) {
             return (
                 <span
                     title="In progress"
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-white"
                 >
                     <PencilIcon className="h-3 w-3" />
                 </span>
@@ -74,7 +83,7 @@ function StatusIcon({ status, index }: { status: TodoStatus; index: number }) {
             return (
                 <span
                     title="Paused"
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white"
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-warning text-white"
                 >
                     <PauseIcon className="h-2.5 w-2.5" />
                 </span>
@@ -164,33 +173,37 @@ export function TodoRow({ item, index, canAction, agents }: Props) {
                 aria-expanded={expanded}
                 aria-label={`${expanded ? 'Collapse' : 'Expand'} todo ${item.id}`}
                 title={expanded ? `Collapse ${item.id}` : `Expand ${item.id} — full todo details`}
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 ${FOCUS_RING}`}
             >
                 <TriangleIcon className={`h-2 w-2 transition-transform ${expanded ? '' : '-rotate-90'}`} />
             </button>
             <div className="relative shrink-0" ref={container}>
                 {item.status === 'in-progress' && canAction ? (
                     // The edit control: opens the pause/message/description popup.
+                    // The trigger shares the row's status-circle iconography
+                    // (the in-progress circle, token-primary) — it IS the
+                    // circle, made actionable.
                     <button
                         type="button"
                         onClick={() => setPopupOpen((value) => !value)}
                         aria-expanded={popupOpen}
                         aria-label={`Edit todo ${item.id}`}
                         title={`Edit ${item.id} — pause, message, or edit the description`}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-500"
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-white hover:bg-primary-hover ${FOCUS_RING}`}
                     >
                         <PencilIcon className="h-3 w-3" />
                     </button>
                 ) : item.status === 'paused' && canAction ? (
                     // The pause icon IS the resume control (board-ui R6:
-                    // "pressing it again SHALL resume").
+                    // "pressing it again SHALL resume") — the paused circle
+                    // (token-warning), made actionable.
                     <button
                         type="button"
                         onClick={() => run(`/api/todos/${encodeURIComponent(item.id)}/resume`)}
                         disabled={pending}
                         aria-label={`Resume todo ${item.id}`}
                         title={`Resume ${item.id}`}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-white hover:bg-amber-400 disabled:opacity-50"
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-warning text-white hover:opacity-85 disabled:opacity-50 ${FOCUS_RING}`}
                     >
                         <PauseIcon className="h-2.5 w-2.5" />
                     </button>
@@ -199,38 +212,36 @@ export function TodoRow({ item, index, canAction, agents }: Props) {
                 )}
 
                 {popupOpen && item.status === 'in-progress' && (
-                    <div className="absolute left-0 top-6 z-20 w-60 space-y-2 rounded-lg border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+                    <div className={`${CARD_FLOATING_CLASSES} absolute left-0 top-6 z-20 w-60 space-y-2 p-2`}>
                         {messageMode ? (
                             <>
                                 <p className="text-[11px] font-medium text-zinc-700 dark:text-zinc-200">
                                     Message the agent executing <span className="font-mono">{item.id}</span>
                                 </p>
-                                <textarea
+                                <TextArea
                                     value={message}
                                     onChange={(event) => setMessage(event.target.value)}
                                     placeholder="Type the prompt for the executing agent…"
                                     required
                                     rows={3}
-                                    className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+                                    className="w-full"
                                 />
                                 <div className="flex justify-end gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setMessageMode(false)}
-                                        className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                                    >
+                                    <Button variant="ghost" size="sm" onClick={() => setMessageMode(false)}>
                                         Back
-                                    </button>
-                                    <button
-                                        type="button"
+                                    </Button>
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
                                         onClick={() =>
                                             run(`/api/todos/${encodeURIComponent(item.id)}/message`, { message })
                                         }
-                                        disabled={pending || message.trim() === ''}
-                                        className="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                                        disabled={message.trim() === ''}
+                                        pending={pending}
+                                        pendingLabel="Sending…"
                                     >
-                                        {pending ? 'Sending…' : 'Send'}
-                                    </button>
+                                        Send
+                                    </Button>
                                 </div>
                             </>
                         ) : editMode ? (
@@ -238,61 +249,65 @@ export function TodoRow({ item, index, canAction, agents }: Props) {
                                 <p className="text-[11px] font-medium text-zinc-700 dark:text-zinc-200">
                                     Edit the description of <span className="font-mono">{item.id}</span>
                                 </p>
-                                <textarea
+                                <TextArea
                                     value={description}
                                     onChange={(event) => setDescription(event.target.value)}
                                     placeholder="Type the todo's description — a blocker note or refinement…"
                                     required
                                     rows={3}
-                                    className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+                                    className="w-full"
                                 />
                                 <div className="flex justify-end gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setEditMode(false)}
-                                        className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                                    >
+                                    <Button variant="ghost" size="sm" onClick={() => setEditMode(false)}>
                                         Back
-                                    </button>
-                                    <button
-                                        type="button"
+                                    </Button>
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
                                         onClick={() =>
                                             run(`/api/todos/${encodeURIComponent(item.id)}`, { description }, 'PATCH')
                                         }
-                                        disabled={pending || description.trim() === ''}
-                                        className="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                                        disabled={description.trim() === ''}
+                                        pending={pending}
+                                        pendingLabel="Saving…"
                                     >
-                                        {pending ? 'Saving…' : 'Save'}
-                                    </button>
+                                        Save
+                                    </Button>
                                 </div>
                             </>
                         ) : (
                             <div className="flex flex-col gap-1.5">
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => run(`/api/todos/${encodeURIComponent(item.id)}/pause`)}
-                                    disabled={pending}
-                                    className="rounded border border-zinc-300 px-2 py-1 text-left text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                    pending={pending}
+                                    align="start"
+                                    className="w-full"
                                 >
                                     Pause this todo
-                                </button>
-                                <button
-                                    type="button"
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => setMessageMode(true)}
-                                    className="rounded border border-zinc-300 px-2 py-1 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                    align="start"
+                                    className="w-full"
                                 >
                                     Send message…
-                                </button>
-                                <button
-                                    type="button"
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => {
                                         setDescription(item.description ?? '');
                                         setEditMode(true);
                                     }}
-                                    className="rounded border border-zinc-300 px-2 py-1 text-left text-xs text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                    align="start"
+                                    className="w-full"
                                 >
                                     Edit description…
-                                </button>
+                                </Button>
                             </div>
                         )}
                     </div>

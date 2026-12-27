@@ -1,6 +1,10 @@
 import { Head, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
+import { Button, FOCUS_RING } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { SelectInput } from '../components/ui/SelectInput';
+import { TextInput } from '../components/ui/TextInput';
 import { performAction } from '../lib/boardActions';
 import type { DiscoveredModel, ModelDiscovery } from '../types/settings';
 
@@ -203,7 +207,7 @@ export default function Setup({
                         ))}
                     </ol>
 
-                    <div className="rounded-lg border border-zinc-200 bg-white px-6 py-5 dark:border-zinc-800 dark:bg-zinc-900">
+                    <Card className="px-6 py-5">
                         {step === 1 && (
                             <div data-testid="setup-panel-connection" className="flex flex-col gap-4">
                                 <div>
@@ -214,23 +218,17 @@ export default function Setup({
                                         The directory all agent work defaults output to — the project docroot. Without
                                         it, spawn steering is undefined.
                                     </p>
-                                    <input
+                                    <TextInput
                                         id="setup-project-dir"
                                         type="text"
                                         value={dir}
                                         onChange={(event) => setDir(event.target.value)}
                                         data-testid="setup-project-dir"
                                         placeholder="/home/you/project"
-                                        className="mt-2 w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                        error={dirError}
+                                        errorTestId="setup-project-dir-error"
+                                        className="mt-2 w-full"
                                     />
-                                    {dirError !== null && (
-                                        <p
-                                            data-testid="setup-project-dir-error"
-                                            className="mt-1 text-xs text-red-600 dark:text-red-400"
-                                        >
-                                            {dirError}
-                                        </p>
-                                    )}
                                 </div>
                                 <div>
                                     <label htmlFor="setup-api-url" className="block text-sm font-medium">
@@ -240,34 +238,27 @@ export default function Setup({
                                         The OpenCode server's API URL. The built-in default (http://127.0.0.1:4096) is
                                         node-specific — without the real endpoint, message delivery and spawn fail.
                                     </p>
-                                    <input
+                                    <TextInput
                                         id="setup-api-url"
                                         type="text"
                                         value={apiUrl}
                                         onChange={(event) => setApiUrl(event.target.value)}
                                         data-testid="setup-api-url"
                                         placeholder="http://127.0.0.1:49374"
-                                        className="mt-2 w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                        error={urlErr}
+                                        errorTestId="setup-api-url-error"
+                                        className="mt-2 w-full"
                                     />
-                                    {urlErr !== null && (
-                                        <p
-                                            data-testid="setup-api-url-error"
-                                            className="mt-1 text-xs text-red-600 dark:text-red-400"
-                                        >
-                                            {urlErr}
-                                        </p>
-                                    )}
                                 </div>
                                 <div className="flex justify-end">
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="primary"
                                         onClick={() => setStep(2)}
                                         disabled={dirError !== null || urlErr !== null}
                                         data-testid="setup-continue"
-                                        className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
                                     >
                                         Continue
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         )}
@@ -294,12 +285,11 @@ export default function Setup({
                                 )}
 
                                 <div className="flex flex-col gap-2">
-                                    <select
+                                    <SelectInput
                                         value={options.some((option) => modelPin(option) === model) ? model : ''}
                                         onChange={(event) => setModel(event.target.value)}
                                         data-testid="setup-model-picker"
                                         aria-label="Discovered models"
-                                        className="rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                                     >
                                         <option value="">
                                             {discovering ? 'Discovering…' : 'Pick a discovered model…'}
@@ -311,15 +301,14 @@ export default function Setup({
                                                     : modelPin(option)}
                                             </option>
                                         ))}
-                                    </select>
-                                    <input
+                                    </SelectInput>
+                                    <TextInput
                                         type="text"
                                         value={model}
                                         onChange={(event) => setModel(event.target.value)}
                                         data-testid="setup-model-manual"
                                         aria-label="Model pin (manual entry)"
                                         placeholder="providerID/modelID (manual)"
-                                        className="rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                                     />
                                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
                                         Leave empty to use the server default at spawn time (onboarding can still
@@ -328,22 +317,12 @@ export default function Setup({
                                 </div>
 
                                 <div className="flex justify-between">
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(1)}
-                                        data-testid="setup-back"
-                                        className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                                    >
+                                    <Button variant="ghost" onClick={() => setStep(1)} data-testid="setup-back">
                                         Back
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(3)}
-                                        data-testid="setup-continue"
-                                        className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                                    >
+                                    </Button>
+                                    <Button variant="primary" onClick={() => setStep(3)} data-testid="setup-continue">
                                         Continue
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         )}
@@ -420,27 +399,22 @@ export default function Setup({
                                 </p>
 
                                 <div className="flex justify-between">
-                                    <button
-                                        type="button"
-                                        onClick={() => setStep(2)}
-                                        data-testid="setup-back"
-                                        className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                                    >
+                                    <Button variant="ghost" onClick={() => setStep(2)} data-testid="setup-back">
                                         Back
-                                    </button>
-                                    <button
-                                        type="button"
+                                    </Button>
+                                    <Button
+                                        variant="primary"
                                         onClick={() => void complete()}
-                                        disabled={saving}
+                                        pending={saving}
+                                        pendingLabel="Saving…"
                                         data-testid="setup-complete"
-                                        className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
                                     >
-                                        {saving ? 'Saving…' : 'Complete setup'}
-                                    </button>
+                                        Complete setup
+                                    </Button>
                                 </div>
                             </div>
                         )}
-                    </div>
+                    </Card>
 
                     {/* The skip acknowledgment (D6 — skippable; the board is
                         never hard-gated): /setup/skip writes the empty
@@ -450,7 +424,7 @@ export default function Setup({
                             type="button"
                             onClick={() => router.visit('/setup/skip')}
                             data-testid="setup-skip"
-                            className="text-sm text-zinc-500 underline hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+                            className={`text-sm text-zinc-500 underline hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 ${FOCUS_RING}`}
                         >
                             Skip setup for now
                         </button>

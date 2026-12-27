@@ -181,7 +181,8 @@ test('the board theme toggle writes the setting and survives a reload (row: sett
     await expect(page.locator('html')).not.toHaveClass(/dark/);
 
     // The board's toggle: optimistic flip + PUT /api/settings/theme.
-    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    // (D4: the toggle is a Switch — role="switch", aria-checked the state.)
+    await page.getByRole('switch', { name: 'Switch to dark theme' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     // Persistence lives SERVER-SIDE (D3): a fresh load still renders dark —
@@ -212,9 +213,13 @@ test('the live_spawn draft writes and clears a kanbyte.env entry (row: settings)
     // The row shows the default tier until a file entry exists.
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('default');
 
-    // Boolean items edit through a true/false select; set the entry value,
-    // save through the pane footer.
-    await page.getByLabel('Live spawn value').selectOption(override);
+    // Boolean items edit through the Switch (D4); set the entry value,
+    // save through the pane footer. The switch renders the resolved state —
+    // flip it when the override differs from it.
+    const liveSpawnSwitch = page.getByRole('switch', { name: 'Live spawn' });
+    if ((await liveSpawnSwitch.getAttribute('aria-checked')) !== (override === 'true' ? 'true' : 'false')) {
+        await liveSpawnSwitch.click();
+    }
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/live_spawn'),
     );
@@ -480,9 +485,10 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     // -- Agent runtime pane: the eight enterable keys (the secret excluded). --
     await page.getByTestId('settings-nav-agent-runtime').click();
 
-    // The boolean edits through a true/false select; the rest are text
+    // The boolean edits through the Switch (D4 — the resolved baseline is the
+    // built-in default, so one click moves off it); the rest are text
     // inputs. Each draft moves off its resolved baseline (a genuine change).
-    await page.getByLabel('High thinking value').selectOption('false');
+    await page.getByRole('switch', { name: 'High thinking' }).click();
     await page.getByLabel('Default model value').fill(TARGETS.opencode_model);
     await page.getByLabel('OpenCode API URL value').fill(TARGETS.opencode_api_url);
     await page.getByLabel('herdr binary value').fill(TARGETS.herdr_bin);
@@ -526,11 +532,13 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
 
     // -- Developer pane: live_spawn (add-developer-section-deep-links — the
     // Developer group renders LAST; the leg drives the row through ITS pane:
-    // nav click → row visible → the true/false select → Save → badge file). ---
+    // nav click → row visible → the Switch (D4) → Save → badge file). ---
     await page.getByTestId('settings-nav-developer').click();
     await expect(page.getByTestId('settings-row-live_spawn')).toBeVisible();
     putCount = 0;
-    await page.getByLabel('Live spawn value').selectOption('true');
+    // The clean slate above resolved live_spawn to its built-in default
+    // (false) — one click moves the switch to the target ('true').
+    await page.getByRole('switch', { name: 'Live spawn' }).click();
     await page.getByTestId('settings-save').click();
     await expect(badge('live_spawn')).toHaveText('file');
     expect(putCount).toBe(1);
@@ -636,11 +644,12 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
     // Baseline: no override → follow-OS (the Playwright boot renders light).
     await expect(page.locator('html')).not.toHaveClass(/dark/);
     const toggle = page.getByTestId('settings-theme-toggle');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
 
     // The board's contract reused (D4): optimistic flip + PUT
-    // /api/settings/theme (the settings e2e pattern) — aria-pressed IS the
-    // dark state, and the .dark class flips with it (applyTheme).
+    // /api/settings/theme (the settings e2e pattern) — aria-checked IS the
+    // dark state (the Switch control, D4), and the .dark class flips with it
+    // (applyTheme).
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/theme'),
     );
@@ -649,7 +658,7 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
     expect(put.ok()).toBeTruthy();
     // The optimistic write carries the TARGET value (reviewer observation).
     expect(put.request().postDataJSON()).toEqual({ value: 'dark' });
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
@@ -668,10 +677,12 @@ test('the settings header shows the Live indicator after the KanByte brand (row:
 
     // The indicator: the board's title strings + the green dot — connected
     // (the served app's event stream; the auto-wait covers the connect).
+    // The dot's class is the SEMANTIC TOKEN (bg-success — the design-system
+    // tokenization; the colour meaning is unchanged).
     const live = header.locator('span[title="Live event stream connected"]');
     await expect(live).toBeVisible();
     await expect(live).toContainText('Live');
-    await expect(live.locator('span.bg-green-500')).toBeVisible();
+    await expect(live.locator('span.bg-success')).toBeVisible();
 
     // IMMEDIATELY AFTER the brand (DOM adjacency — the board's pinned order):
     // the brand's next element sibling IS the indicator.

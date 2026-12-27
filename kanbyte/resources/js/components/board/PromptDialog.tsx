@@ -2,6 +2,9 @@ import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
+import { Button } from '../ui/Button';
+import { CARD_FLOATING_CLASSES } from '../ui/Card';
+import { TextArea } from '../ui/TextArea';
 
 // The typed-prompt control (Phase F-2): a trigger button + a small popup
 // form posting ONE text field to a parity endpoint. One component, the
@@ -80,44 +83,37 @@ export function PromptDialog({ label, heading, placeholder, endpoint, bodyKey, s
 
     return (
         <div className="relative" ref={container}>
-            <button
-                type="button"
-                onClick={() => setOpen((value) => !value)}
-                aria-expanded={open}
-                className="inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-            >
+            <Button variant="secondary" size="sm" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
                 {label}
-            </button>
+            </Button>
 
             {open && (
                 <form
                     onSubmit={submit}
-                    className="absolute right-0 z-20 mt-1 w-72 space-y-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+                    className={`${CARD_FLOATING_CLASSES} absolute right-0 z-20 mt-1 w-72 space-y-2 p-3`}
                 >
                     <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">{heading}</p>
-                    <textarea
+                    <TextArea
                         value={text}
                         onChange={(event) => setText(event.target.value)}
                         placeholder={placeholder}
                         required
                         rows={4}
-                        className="w-full rounded border border-zinc-300 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-800"
+                        className="w-full"
                     />
                     <div className="flex justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setOpen(false)}
-                            className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                        >
+                        <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
                             Cancel
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                            variant="primary"
                             type="submit"
-                            disabled={submitting || text.trim() === ''}
-                            className="rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                            disabled={text.trim() === ''}
+                            pending={submitting}
+                            pendingLabel="Sending…"
                         >
-                            {submitting ? 'Sending…' : submitLabel}
-                        </button>
+                            {submitLabel}
+                        </Button>
                     </div>
                 </form>
             )}

@@ -3,6 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import { performAction } from '../../lib/boardActions';
 import type { AgentRegistryEntry, RunSummary } from '../../types/board';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { CARD_FLOATING_CLASSES } from '../ui/Card';
+import { SelectInput } from '../ui/SelectInput';
 import { RocketIcon } from './icons';
 
 // The launch menu (add-session-recovery D6/D7; board-ui): the rocket control
@@ -165,17 +169,15 @@ export function LaunchControl({ reference, runs, agents, opencodeApiUrl, opencod
 
     return (
         <div className="relative" ref={container}>
-            <button
-                type="button"
+            <Button
+                variant="ghost"
+                icon={<RocketIcon />}
                 onClick={() => setOpen((value) => !value)}
                 aria-expanded={open}
                 aria-label={`Manage sessions for ${reference}`}
                 title="Session management — reconnect or restart this ticket's agent sessions"
                 data-testid={`launch-control-${reference}`}
-                className="inline-flex items-center justify-center rounded border border-zinc-300 p-1.5 text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-                <RocketIcon />
-            </button>
+            />
 
             {/* LEFT-anchored (not right-0 like HistoryDropdown): the rocket
                 sits mid-card, so a right-anchored w-80 menu overflows the
@@ -187,7 +189,7 @@ export function LaunchControl({ reference, runs, agents, opencodeApiUrl, opencod
             {open && (
                 <div
                     data-testid={`session-menu-${reference}`}
-                    className="absolute left-0 z-20 mt-1 w-80 rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+                    className={`${CARD_FLOATING_CLASSES} absolute left-0 z-20 mt-1 w-80`}
                 >
                     <div className="max-h-96 overflow-y-auto p-3">
                         <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Sessions — {reference}</p>
@@ -208,12 +210,9 @@ export function LaunchControl({ reference, runs, agents, opencodeApiUrl, opencod
                                             <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
                                                 {run.owning ? 'Owning run' : run.role}
                                             </span>
-                                            <span
-                                                className="rounded bg-zinc-100 px-1 text-[10px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-                                                title="The run's liveness status"
-                                            >
+                                            <Badge tone="muted" title="The run's liveness status">
                                                 {run.status}
-                                            </span>
+                                            </Badge>
                                         </div>
                                         <p className="mt-0.5 break-words text-[11px] text-zinc-500 dark:text-zinc-400">
                                             Session:{' '}
@@ -223,36 +222,37 @@ export function LaunchControl({ reference, runs, agents, opencodeApiUrl, opencod
                                             · Tab: {run.has_tab ? 'open' : 'none'}
                                         </p>
                                         {refused.includes(run.db_id) && (
-                                            <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                                            <p className="mt-1 text-[11px] text-warning-text">
                                                 Reconnect refused — the session is unavailable. Start a new session
                                                 instead.
                                             </p>
                                         )}
                                         <div className="mt-1.5 flex items-center gap-1.5">
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
                                                 onClick={() => reconnect(run)}
-                                                disabled={pending || !run.has_session}
+                                                disabled={!run.has_session}
+                                                pending={pending}
                                                 title={
                                                     run.has_session
                                                         ? "Restore the herdr tab binding of this run's OpenCode session — no new session, no prompt"
                                                         : 'No session on record — start a new session instead'
                                                 }
                                                 data-testid={`reconnect-run-${run.db_id}`}
-                                                className="rounded border border-zinc-300 px-1.5 py-0.5 text-[11px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                                             >
                                                 Reconnect
-                                            </button>
-                                            <button
-                                                type="button"
+                                            </Button>
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
                                                 onClick={() => restart(run)}
-                                                disabled={pending}
+                                                pending={pending}
                                                 title="Start a fresh session for this run — re-paired as a new run record carrying the ticket history; the old run record stays"
                                                 data-testid={`restart-run-${run.db_id}`}
-                                                className="rounded border border-zinc-300 px-1.5 py-0.5 text-[11px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                                             >
                                                 Start new session
-                                            </button>
+                                            </Button>
                                         </div>
                                     </li>
                                 ))}
@@ -263,19 +263,19 @@ export function LaunchControl({ reference, runs, agents, opencodeApiUrl, opencod
                             sources: the registry's pins + the global default). */}
                         <label className="mt-3 block text-[11px] text-zinc-500 dark:text-zinc-400">
                             Model for new sessions
-                            <select
+                            <SelectInput
                                 value={model}
                                 onChange={(event) => setModel(event.target.value)}
                                 disabled={pending}
                                 data-testid={`session-menu-model-${reference}`}
-                                className="mt-0.5 w-full rounded border border-zinc-300 bg-white px-1.5 py-1 text-[11px] text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                                className="mt-0.5 w-full"
                             >
                                 {choices.map((choice) => (
                                     <option key={choice.value} value={choice.value} title={choice.title}>
                                         {choice.label}
                                     </option>
                                 ))}
-                            </select>
+                            </SelectInput>
                         </label>
                     </div>
 

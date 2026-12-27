@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { HistoryResponse } from '../../types/board';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { CARD_FLOATING_CLASSES } from '../ui/Card';
 import { ClockIcon, TriangleIcon } from './icons';
 
 // The History dropdown (Phase F-1; task 6.6; history-and-event-log R2):
@@ -81,28 +84,20 @@ export function HistoryDropdown({ reference }: Props) {
 
     return (
         <div className="relative" ref={container}>
-            <button
-                type="button"
-                onClick={() => setOpen((value) => !value)}
-                aria-expanded={open}
-                className="inline-flex items-center gap-1.5 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
+            <Button variant="secondary" size="sm" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
                 <ClockIcon className="h-3.5 w-3.5" />
                 History
                 <TriangleIcon />
-            </button>
+            </Button>
 
             {open && (
-                <div
-                    data-testid="history-panel"
-                    className="absolute right-0 z-20 mt-1 w-80 rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-                >
+                <div data-testid="history-panel" className={`${CARD_FLOATING_CLASSES} absolute right-0 z-20 mt-1 w-80`}>
                     <div className="max-h-80 overflow-y-auto p-3">
                         {state.status === 'idle' || state.status === 'loading' ? (
                             <p className="text-xs text-zinc-500">Loading history…</p>
                         ) : null}
                         {state.status === 'error' ? (
-                            <p className="text-xs text-red-600 dark:text-red-400">History could not be loaded.</p>
+                            <p className="text-xs text-danger-text">History could not be loaded.</p>
                         ) : null}
                         {state.status === 'ready' ? (
                             <>
@@ -120,9 +115,7 @@ export function HistoryDropdown({ reference }: Props) {
                                                         {humaniseKind(event.kind)}
                                                     </span>
                                                     {event.stage !== null && (
-                                                        <span className="rounded bg-zinc-100 px-1 text-[10px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-                                                            {event.stage}
-                                                        </span>
+                                                        <Badge tone="neutral">{event.stage}</Badge>
                                                     )}
                                                     <span
                                                         className="ml-auto text-[10px] text-zinc-400"

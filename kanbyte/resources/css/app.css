@@ -10,9 +10,114 @@
 @source not '../../storage';
 @source not '../../target';
 
+/* ---------------------------------------------------------------------------
+   Design-system semantic tokens (establish-design-system-and-ui-consistency
+   D2/D6). Five semantic roles — primary (save/CTA), danger (destructive),
+   success (go), warning, info — over the PRESERVED zinc neutral base.
+
+   Mechanism: each role carries explicit LIGHT + DARK values as CSS custom
+   properties that flip under `.dark` (the class lib/theme applies — the same
+   wiring the `dark:` variants use). The `@theme inline` block below maps the
+   roles into Tailwind utilities (`bg-primary`, `text-danger-text`,
+   `border-success`, ...), so ONE class per role resolves per theme — no
+   `dark:` pairs on token colors, no ad-hoc or one-off hex anywhere outside
+   this definition block. The exact hues are the D2-tunable palette (the
+   contract is the roles + their distinctness + both themes):
+   blue = primary/save · red = destroy · green = go · amber = warning ·
+   sky = info. The neutral canvas stays zinc (H8 — colour is reserved for
+   meaning, not decoration).
+
+   Non-colour system standards (task 1.3) — recorded here, consumed by the
+   `ui/` primitives:
+   - RADIUS: `rounded` (controls — buttons, inputs, chips) · `rounded-lg`
+     (cards, panels, popups) · `rounded-full` (dots, avatars, pills).
+   - SPACING: the 4px scale (gap-1.5/2 · px-2/3 · py-1/1.5).
+   - TYPE: text-xs (controls/meta) · text-sm (inputs, rows) · text-base
+     font-semibold (headings) · text-[10px]/[11px] (micro-meta).
+   - FOCUS: the sticky save bar's treatment is the SYSTEM ring —
+     `focus-visible:outline focus-visible:outline-2
+     focus-visible:outline-offset-2 focus-visible:outline-zinc-500`.
+--------------------------------------------------------------------------- */
+:root {
+    /* primary — save/CTA (blue: the conventional primary-action colour, H4) */
+    --kb-primary: #2563eb; /* blue-600 */
+    --kb-primary-hover: #1d4ed8; /* blue-700 */
+
+    /* danger — destructive (red: the universal danger colour, H2/H6) */
+    --kb-danger: #dc2626; /* red-600 — solid confirm fill */
+    --kb-danger-hover: #b91c1c; /* red-700 */
+    --kb-danger-text: #dc2626; /* red-600 — trigger text, inline errors */
+    --kb-danger-text-strong: #b91c1c; /* red-700 — toast text on soft surfaces */
+    --kb-danger-soft: #fef2f2; /* red-50 — trigger hover bg, toast bg */
+    --kb-danger-border: #fecaca; /* red-200 — toast border */
+
+    /* success — go (green: PRESERVED — already semantic as go/advance) */
+    --kb-success: #16a34a; /* green-600 — outline border */
+    --kb-success-text: #15803d; /* green-700 */
+    --kb-success-soft: #f0fdf4; /* green-50 — hover bg */
+
+    /* warning — caution (amber: PRESERVED — warnings, reconnecting) */
+    --kb-warning: #fbbf24; /* amber-400 — solid status dot */
+    --kb-warning-text: #b45309; /* amber-700 */
+    --kb-warning-soft: #fffbeb; /* amber-50 — banner bg */
+
+    /* info — informational (sky: least used role, defined per D2) */
+    --kb-info: #0284c7; /* sky-600 */
+    --kb-info-text: #0369a1; /* sky-700 */
+}
+
+.dark {
+    --kb-primary: #3b82f6; /* blue-500 */
+    --kb-primary-hover: #2563eb; /* blue-600 */
+
+    --kb-danger: #ef4444; /* red-500 */
+    --kb-danger-hover: #dc2626; /* red-600 */
+    --kb-danger-text: #f87171; /* red-400 */
+    --kb-danger-text-strong: #fca5a5; /* red-300 */
+    --kb-danger-soft: #450a0a; /* red-950 */
+    --kb-danger-border: #7f1d1d; /* red-900 */
+
+    --kb-success: #22c55e; /* green-500 */
+    --kb-success-text: #4ade80; /* green-400 */
+    --kb-success-soft: #052e16; /* green-950 */
+
+    --kb-warning: #fbbf24; /* amber-400 — the status dot reads in both themes */
+    --kb-warning-text: #fbbf24; /* amber-400 */
+    --kb-warning-soft: rgb(69 26 3 / 0.4); /* amber-950/40 */
+
+    --kb-info: #0ea5e9; /* sky-500 */
+    --kb-info-text: #38bdf8; /* sky-400 */
+}
+
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+/* The semantic roles as Tailwind utilities — the values are inlined into the
+   generated utilities (bg-primary → background-color: var(--kb-primary)), so
+   the role flips with the .dark class without any dark: pair. */
+@theme inline {
+    --color-primary: var(--kb-primary);
+    --color-primary-hover: var(--kb-primary-hover);
+
+    --color-danger: var(--kb-danger);
+    --color-danger-hover: var(--kb-danger-hover);
+    --color-danger-text: var(--kb-danger-text);
+    --color-danger-text-strong: var(--kb-danger-text-strong);
+    --color-danger-soft: var(--kb-danger-soft);
+    --color-danger-border: var(--kb-danger-border);
+
+    --color-success: var(--kb-success);
+    --color-success-text: var(--kb-success-text);
+    --color-success-soft: var(--kb-success-soft);
+
+    --color-warning: var(--kb-warning);
+    --color-warning-text: var(--kb-warning-text);
+    --color-warning-soft: var(--kb-warning-soft);
+
+    --color-info: var(--kb-info);
+    --color-info-text: var(--kb-info-text);
 }

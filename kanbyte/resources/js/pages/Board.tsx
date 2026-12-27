@@ -6,6 +6,8 @@ import { BoardColumn } from '../components/board/BoardColumn';
 import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
 import { GearIcon, MoonIcon, SunIcon } from '../components/board/icons';
+import { Button } from '../components/ui/Button';
+import { Switch } from '../components/ui/Switch';
 import { useEventStream } from '../hooks/useEventStream';
 import { useTheme } from '../lib/theme';
 import type {
@@ -116,13 +118,17 @@ export default function Board({
                 <header className="flex flex-wrap items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
                     <h1 className="text-lg font-semibold">KanByte</h1>
 
-                    {/* Live indicator (the SSE connection state) */}
+                    {/* Live indicator (the SSE connection state) — the dot's
+                        colours are semantic tokens (success = connected,
+                        warning = reconnecting; D2 — colour carries meaning).
+                        The indicator's position + behaviour are pinned
+                        (board-ui header order). */}
                     <span
                         className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
                         title={connected ? 'Live event stream connected' : 'Event stream reconnecting…'}
                     >
                         <span
-                            className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`}
+                            className={`h-2 w-2 rounded-full ${connected ? 'bg-success' : 'bg-warning'}`}
                             aria-hidden="true"
                         />
                         {connected ? 'Live' : 'Reconnecting…'}
@@ -134,36 +140,32 @@ export default function Board({
 
                     <div className="ml-auto flex items-center gap-3">
                         {/* Theme toggle (add-theme-toggle D4; migrated to the
-                            settings store by add-settings-page D3): the icon
-                            shows the TARGET — sun → light, moon → dark;
-                            aria-pressed IS the dark state (spec: assistive
+                            settings store by add-settings-page D3; CONVERTED to
+                            the Switch per the owner's ruling in
+                            establish-design-system-and-ui-consistency D4): the
+                            icon shows the TARGET — sun → light, moon → dark;
+                            aria-checked IS the dark state (spec: assistive
                             technology). The toggle writes through PUT
                             /api/settings/theme (optimistic; revert + toast on
-                            failure — lib/theme). */}
-                        <button
-                            type="button"
-                            onClick={toggle}
-                            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                            aria-pressed={isDark}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                        >
-                            {isDark ? <SunIcon /> : <MoonIcon />}
-                        </button>
+                            failure — lib/theme; the write is unchanged, D8). */}
+                        <Switch
+                            checked={isDark}
+                            onCheckedChange={toggle}
+                            label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                            icon={isDark ? <SunIcon /> : <MoonIcon />}
+                        />
 
                         {/* Settings affordance (board-ui add-settings-page): the
                             gear navigates to /settings; keyboard-operable (a real
                             button) and labelled for assistive technology. */}
-                        <button
-                            type="button"
+                        <Button
+                            variant="ghost"
+                            icon={<GearIcon />}
                             onClick={() => router.visit('/settings')}
                             aria-label="Open settings"
                             title="Settings"
                             data-testid="open-settings"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                        >
-                            <GearIcon />
-                        </button>
+                        />
                     </div>
                 </header>
 

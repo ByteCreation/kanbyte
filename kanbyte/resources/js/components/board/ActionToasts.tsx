@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
 
 import { subscribeToActionErrors } from '../../lib/boardActions';
+import { FOCUS_RING } from '../ui/Button';
 
 // The action-error toast stack (Phase F-2): the ONE error surface every
 // board control reports to (lib/boardActions). Toasts auto-dismiss after a
 // few seconds and dismiss on click; the newest lands at the bottom. Rendered
 // once by the Board page.
+//
+// Design system (establish-design-system-and-ui-consistency task 2.3): the
+// visual treatment is standardized to the DANGER token scale (the toast IS
+// the danger surface — one red family with the destructive controls); the
+// behaviour (one shared channel, TTL, click-to-dismiss) is unchanged.
 
 interface Toast {
     id: number;
@@ -46,7 +52,7 @@ export function ActionToasts() {
                     key={toast.id}
                     type="button"
                     onClick={() => setToasts((current) => current.filter((item) => item.id !== toast.id))}
-                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-left text-xs text-red-700 shadow-lg hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900"
+                    className={`rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-left text-xs text-danger-text-strong shadow-lg hover:bg-danger-border ${FOCUS_RING}`}
                     title="Click to dismiss"
                 >
                     {toast.message}
