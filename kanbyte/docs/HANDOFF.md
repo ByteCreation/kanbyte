@@ -6,13 +6,14 @@ redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
 package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and-stage-models
 package `9207451` + implementation `a0a1005` landed; design-system package
 `3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed; branding
-package `b7b1a37` + implementation `28df5e3` landed).** Read this first in any
+package `b7b1a37` + implementation `28df5e3` landed; settings-polish package `27c181f` +
+implementation `7c19823` landed).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `28df5e3` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `7c19823` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
@@ -25,7 +26,7 @@ in a fully landed, deployed, verified state.
   + correction round `58642de` + fold `f419d7f` + §9 correction round
   `c38460b` (D4b theme-toggle revert + D9 disabled-Save legibility) + HANDOFF
   `2641fab` + branding package `b7b1a37` + **implementation `28df5e3`** (the
-  owner's brand directive: KanByte → Kanbyte + Kb monogram + favicon). This
+  owner's brand directive: KanByte → Kanbyte + Kb monogram + favicon) + HANDOFF `3231548` + D3 fold `4f71143` (branding design.md completeness + {EM} defect fix) + settings-polish package `27c181f` + **implementation `7c19823`** (the owner's five-item settings UI polish). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -33,7 +34,7 @@ in a fully landed, deployed, verified state.
   NON-empty). The earlier "ADDED-ONLY stacking / archive intentionally EMPTY"
   note predated it. Promotion/archiving remains an owner-gated milestone
   decision — never unprompted; the next candidate is redesign-single-ticket-lifecycle.
-- **Six active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
+- **Seven active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
   (package `7f1d5d2` + implementation `868136c`; tasks **47/47 checked** — do NOT
   promote/archive without a deliberate owner decision), **add-stage-prompt-files**
   (package `451b259` + implementation `ea03d4a`; tasks **25/25 checked**; builder
@@ -84,10 +85,32 @@ in a fully landed, deployed, verified state.
   touched → cargo gates required + green; the reviewer's restart during its
   gate run put the branded binary on dev (PID 2584145, served head carries
   the icon links); the post-commit close-out is a no-op restart (verify +
-  record only). validate 16/16).
+  record only). validate 16/16). **The seventh — refine-settings-discoverability-and-legibility**
+   (package `27c181f` + implementation `7c19823`; tasks **26/26 checked**;
+   SPEC-REVIEWER GREEN LIGHT with the R1 correction — the `secondary danger`
+   trigger mechanism was a NO-OP (Button.tsx:125 collapses ghost+secondary into
+   the borderless DANGER_GHOST), corrected to an explicit border/fill — + the
+   five-item package confirmed after the Switch fold-in; + builder Reviewer GREEN
+   LIGHT, all eight judgment calls admitted, no fold-ins — + coordinator gate
+   re-run at commit: npm types/check/build, Playwright 70/0 spawn-off, openspec
+   17/17, strays 0/0 ×2, zero .rs (E-gate OUT — frontend-only, cargo NOT
+   required). The owner's five-item settings UI polish: (1) the sticky Save/Cancel
+   action bar moves bottom → TOP (sticky-top, content-area, under the header — the
+   "too easy to miss" fix); (2+3) the ConfirmPopup labelled triggers (Restore
+   default + Clear override + AgentRemove) get a button-shaped treatment
+   (ConfirmPopup-local `danger-border`; the board red-X icon stays compact; the
+   confirm stays solid red — one red scale); (4) the filter-match highlight gets
+   an amber border + stronger fill (light+dark — the too-subtle `amber-950/30`
+   dark replaced) so the result reads as prominently as the nav; (5) the Switch
+   restyles off the iOS pill to a bordered rounded-rect track (on=primary /
+   off=zinc preserved; the full a11y contract + D8 draft behaviour + the same PUT
+   untouched). GLOSSARY add-only supersession note on "Destructive treatment".
+   Frontend-only — NO restart (PID 2584145 keeps serving; the served bundle
+   verified current headlessly: action-bar-at-top + restyled Switch + bordered
+   filter highlight + D9 disabled-Save no-regress all confirmed).
   Promotion order is STRICT: redesign →
   add-stage-prompt-files → refine-settings-ux → stage-models → design-system →
-  branding (each stacks on the
+  branding → settings-polish (each stacks on the
   prior's wording) — all owner-gated (TODO #4). OPEN ITEM for the owner
   (non-blocking): the general "settings → md" migration is OUT of scope (would
   contradict `d15332a`) — recorded in the proposal, never unprompted.
@@ -148,7 +171,17 @@ in a fully landed, deployed, verified state.
   1 legacy `ticket_closed` event row). **Restarted 2026-12-27 10:17 (PID 456789) onto the add-stage-prompt-files tree** — Builder Reviewer restart per the documented procedure; binary newer than every .rs (`find -newer` verified); current tree serving (new prompts routes live — versions route 404 confirmed); no new migration in the change (stage_prompts table inert); scheduler sweep stays OFF; OpenCode :49374 + herdr up; strays 0/0 at the commit gates. **Restarted AGAIN 2026-12-27 ~12:00 (PID 889167) onto the refine-settings-ux-and-prompt-variables tree** — the Builder Reviewer found the 10:17 binary stale (predating the 11:46 build) and restarted per the documented procedure. Coordinator-verified post-commit (`1c72178`): binary newer than every .rs; `public/build` rebuilt 12:06 (the gate's `npm run build`) and the RUNNING server serves the new Settings chunk with the new markers (curl-verified — assets are served from disk under `/build/`, so the rebuild is live with NO further restart); no new migration in the change (`migrate --force` would be a no-op); scheduler sweep stays OFF; strays 0/0 at the commit gates. The earlier 09:38
   redeploy seeded `kanbyte/kanbyte.env` — 3 keys, no secrets, ROOT 200 with NO
   `/setup` redirect.
-  Restart pattern (NEVER `pkill -f`): `pgrep -x kanbyte` → `kill <pid>` →
+  **Current serving state (2026-12-27, post-settings-polish `7c19823`)**: PID
+   2584145 (the branded binary — the Builder Reviewer restarted it during the
+   branding gate run) serves dev :8000. The settings-polish landing is
+   FRONTEND-ONLY — NO restart (the gate's `npm run build` refreshed
+   `public/build`; assets serve from disk under `/build/`, so the rebuild is
+   live). Served bundle verified current headlessly: action bar sticky-TOP
+   (y=85) + restyled Switch (4px rounded-rect + 1px border, off the iOS pill) +
+   bordered filter-match highlight + D9 disabled-Save no-regress; /up +
+   /api/board 200. Zero .rs / migrations; scheduler sweep OFF; live_spawn
+   unflipped (source: default); strays 0/0 at the commit gates.
+   Restart pattern (NEVER `pkill -f`): `pgrep -x kanbyte` → `kill <pid>` →
   `setsid nohup env SERVER_HOST=0.0.0.0 ./target/debug/kanbyte serve > /tmp/opencode/kanbyte-dev.log 2>&1 &`.
   The scheduler sweep is NOT running on dev — do NOT start it without owner
   approval (R7 stall-recovery could respawn agents).
@@ -230,7 +263,12 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   clean bases; the board-ui delta DROPPED per the D4b reversal; fifth in the
   order), THEN **normalize-brand-name-and-add-logo** (package `b7b1a37` +
   implementation `28df5e3`; a NEW branding capability, ADDED-only — no
-  MODIFIEDs, clean base; sixth/last in the order). Never do it unprompted.
+  MODIFIEDs, clean base; sixth in the order), THEN **refine-settings-discoverability-and-legibility**
+   (package `27c181f` + implementation `7c19823`; frontend-only, E-gate OUT — its
+   ONE MODIFIED targets the design-system "Destructive actions" requirement (the
+   button-shaped-trigger clause), stacking on design-system (promotes after it);
+   the action-bar placement + filter prominence + Switch restyle are design-level
+   (no delta); seventh/last in the order). Never do it unprompted.
 - **Ticket-content-edit follow-up** (add-agent-registry D4 pushback): spec as a
   small change only if the UX gap bites.
 - **Known cosmetic items** (park unless they bite): `agent-registry.spec.ts`
@@ -297,7 +335,7 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   protocol** — a lane does not act on a ruling until it has acked (the cross-fire
   lesson of the 2026-12-24 arc).
 - **`openspec validate --all --strict` green** on any artifact change (currently
-  16/16 = 10 main specs + 6 active changes). GLOSSARY **ADD-ONLY** (supersession
+  17/17 = 10 main specs + 7 active changes). GLOSSARY **ADD-ONLY** (supersession
   entries added; existing definitions untouched — owner-approved precision-fix
   exceptions kept: the "Live spawn" fix `34f8dcf`, the `kanbyte.env` entry's
   `KANBYTE_ENV` name fix `869fd2c`, and the branding in-place spelling
