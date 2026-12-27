@@ -123,6 +123,45 @@ async fn a_project_file_customizes_its_stage_and_the_source_reads_project(app: A
     assert_eq!(body["prompt"]["content"], stock_prompt(Stage::Review));
 }
 
+/// Task 1.3 boundary pin (refine-settings-ux-and-prompt-variables item 1):
+/// the READ paths serve the RAW template. `{ticket_ref}` substitutes at
+/// DELIVERY only (`deliver_stage_prompt`); the settings editors + `GET
+/// /api/prompts` / `GET /api/prompts/{stage}` keep the literal token, so a
+/// future substitution leak into a read fails HERE (the delivery-side
+/// mechanism must never change the wire shape — no E-gate impact).
+#[laravel::test]
+async fn the_read_paths_serve_the_raw_template_with_literal_variables(app: Application) {
+    let dir = scratch_project_dir();
+    set_project_dir(&dir).await;
+    std::fs::create_dir_all(
+        project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec)
+            .parent()
+            .unwrap(),
+    )
+    .unwrap();
+    let raw = "work on {ticket_ref}; track /api/todos/{todo_id}; name {ROLE}";
+    std::fs::write(project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec), raw).unwrap();
+
+    // The show endpoint: the project file's RAW template — tokens literal.
+    let body = app.get("/api/prompts/spec").await.assert_ok().json();
+    assert_eq!(
+        body["prompt"]["content"], raw,
+        "the show endpoint serves the raw template"
+    );
+
+    // The index: the stock stages keep their literal tokens too (the stock
+    // brief carries {ticket_ref} — it rides the wire unsubstituted).
+    let body = app.get("/api/prompts").await.assert_ok().json();
+    let prompts = body["prompts"].as_array().unwrap();
+    let brief = prompts.iter().find(|prompt| prompt["stage"] == "brief").unwrap();
+    assert!(
+        brief["content"].as_str().unwrap().contains("{ticket_ref}"),
+        "the index serves the stock template literally"
+    );
+    let spec = prompts.iter().find(|prompt| prompt["stage"] == "spec").unwrap();
+    assert_eq!(spec["content"], raw, "the index serves the project file raw");
+}
+
 #[laravel::test]
 async fn a_put_writes_the_project_file_and_the_next_read_reflects_it(app: Application) {
     let dir = scratch_project_dir();

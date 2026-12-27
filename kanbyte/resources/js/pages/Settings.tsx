@@ -1,5 +1,5 @@
 import { Head, router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
 import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
@@ -17,14 +17,19 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 //
 // Editing is draft-then-save (redesign-settings-page D3): every field renders
 // as an editable draft from the start (input/select per the item's type — no
-// read-then-Edit toggle); the pane footer carries Cancel (discards the pane's
-// drafts — client state only, no requests) + Save (ONE `PUT
-// /api/settings/{key}` per changed field — one `config_changed` event per
-// changed key, the audit stays per-key; on partial failure the successful
-// saves stand and the failed field's error toasts through the shared channel
-// while its draft stays for correction). The per-row Clear override stays a
+// read-then-Edit toggle); ONE sticky action bar (refine-settings-ux-and-
+// prompt-variables item 5 — always visible, on EVERY section) carries Cancel
+// (discards the ACTIVE section's drafts — client state only, no requests) +
+// Save (section-aware: registry items fire ONE `PUT /api/settings/{key}` per
+// changed item — one `config_changed` event per changed key, the audit stays
+// per-key; the Stage prompts pane fires ONE `PUT /api/prompts/{stage}` per
+// changed stage — no event; on partial failure the successful saves stand and
+// the failed field's error toasts through the shared channel while its draft
+// stays for correction). The per-row Clear override stays a
 // DELETE (a distinct operation from editing; shown only while source=file —
-// it removes the kanbyte.env entry).
+// it removes the kanbyte.env entry), gated behind the destructive-act
+// confirmation (refine-settings-ux-and-prompt-variables item 2 — the settings
+// ADDED requirement; the same gate covers the Stage prompts Restore default).
 //
 // The settings-local filter (D4) narrows the nav + the pane contents to the
 // matching items (label / key / effective value, case-insensitive); sections
@@ -45,9 +50,10 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 // source badge (file/env/default — add-file-driven-config D4: the db tier
 // retired, secrets stay env-only valueless) + validation + take-effect per
 // item; secrets (D5) listed valueless with the "edit via environment" note;
-// the "← Board" affordance; the theme row in Appearance (server-backed — the
-// head script is untouched). The parity surface is unchanged: the same three
-// endpoints (plus the two add-file-driven-config additions: the model
+// the KanByte brand top-left with the close-x as the SOLE exit (item 3 — the
+// "← Board" button is removed); the theme row in Appearance (server-backed —
+// the head script is untouched). The parity surface is unchanged: the same
+// three endpoints (plus the two add-file-driven-config additions: the model
 // discovery proxy + the flush-cache endpoint).
 //
 // Thin client (decision 9): the list is the server-resolved prop (identical
@@ -118,6 +124,122 @@ function selectOptionsFor(setting: SettingResource, poolNames: string[]): string
     return null;
 }
 
+/** The destructive-act confirmation control (refine-settings-ux-and-prompt-variables
+ *  item 2 — the settings ADDED requirement "Destructive actions require
+ *  confirmation"; the board red-X popup, components/board/DeleteControl.tsx,
+ *  is the canonical instance this mirrors): a trigger opens a popup — heading
+ *  + what-will-be-destroyed description + Cancel + the destructive (red)
+ *  confirm. Dismissing (Cancel / outside click / Escape) makes NO call and
+ *  emits NO event; confirming runs `onConfirm` — on a true return the popup
+ *  closes (the caller reloads); on false the shared toast already carries the
+ *  reason and the popup STAYS OPEN for correction. The settings surfaces
+ *  (Restore default, Clear override) are instances; future destructive
+ *  surfaces cite this pattern (GLOSSARY "Destructive action confirmation"). */
+function DestructiveConfirm({
+    triggerTestId,
+    triggerLabel,
+    triggerTitle,
+    triggerClassName,
+    popupTestId,
+    heading,
+    description,
+    confirmLabel,
+    pendingLabel,
+    pending,
+    onConfirm,
+}: {
+    triggerTestId: string;
+    triggerLabel: string;
+    triggerTitle: string;
+    triggerClassName: string;
+    popupTestId: string;
+    heading: string;
+    description: string;
+    confirmLabel: string;
+    pendingLabel: string;
+    pending: boolean;
+    /** The destructive action — returns true on success (the popup closes);
+     *  false on failure (the caller's performAction already toasted). */
+    onConfirm: () => Promise<boolean>;
+}) {
+    const [open, setOpen] = useState(false);
+    const container = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+        const onPointerDown = (event: MouseEvent) => {
+            if (!container.current?.contains(event.target as Node)) {
+                setOpen(false);
+            }
+        };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', onPointerDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', onPointerDown);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [open]);
+
+    const confirm = async () => {
+        if (pending) {
+            return;
+        }
+        const ok = await onConfirm();
+        if (ok) {
+            setOpen(false);
+        }
+    };
+
+    return (
+        <div className="relative" ref={container}>
+            <button
+                type="button"
+                onClick={() => setOpen((value) => !value)}
+                aria-expanded={open}
+                data-testid={triggerTestId}
+                title={triggerTitle}
+                className={triggerClassName}
+            >
+                {triggerLabel}
+            </button>
+
+            {open && (
+                <div
+                    data-testid={popupTestId}
+                    className="absolute right-0 top-full z-20 mt-1 w-72 space-y-2 rounded-lg border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+                >
+                    <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">{heading}</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{description}</p>
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setOpen(false)}
+                            className="rounded px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => void confirm()}
+                            disabled={pending}
+                            className="rounded bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                            {pending ? pendingLabel : confirmLabel}
+                        </button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /** One settings row (restructure-settings-rows D2): the item's NAME on the
  *  LEFT (label + key chip + source/secret badges as secondary metadata) with
  *  its editable control on the RIGHT (secret rows: NO control — line 3
@@ -161,15 +283,23 @@ function SettingDraft({
                 ? options
                 : [resolved, ...options];
 
-    const clear = async () => {
+    // Clear override (DELETE /api/settings/{key}) — a destructive act gated
+    // behind the confirmation dialog (the settings ADDED requirement): the
+    // dialog names the key + the kanbyte.env entry's removal + the fallback +
+    // the manual re-entry (no in-app undo). Dismissal fires NOTHING.
+    const [clearing, setClearing] = useState(false);
+    const clear = async (): Promise<boolean> => {
+        setClearing(true);
         const cleared = await performAction(
             `/api/settings/${setting.key}`,
             { method: 'DELETE' },
             `Could not reset ${setting.key} ({status}).`,
         );
+        setClearing(false);
         if (cleared) {
             router.reload();
         }
+        return cleared;
     };
 
     // The discovered-models picker's options (add-file-driven-config D8):
@@ -194,6 +324,15 @@ function SettingDraft({
             model.providerID === defaultModel?.providerID && model.modelID === defaultModel?.modelID;
         return defaultModel !== null && !listed.some(known) ? [...listed, defaultModel] : listed;
     })();
+    // The selected model + its FULL label (refine-settings-ux-and-prompt-
+    // variables item 4): the closed select truncates (min-w-0 + max-w bound),
+    // so the title carries the full option text — the open dropdown keeps it
+    // natively (its popup is not width-bound by the control).
+    const modelLabel = (model: DiscoveredModel): string =>
+        model.name !== null
+            ? `${model.name} (${model.providerID}/${model.modelID})`
+            : `${model.providerID}/${model.modelID}`;
+    const selectedModel = modelPickerOptions?.find((model) => `${model.providerID}/${model.modelID}` === draft);
 
     return (
         <li
@@ -223,11 +362,16 @@ function SettingDraft({
                 {!setting.secret && (
                     <span className="ml-auto flex flex-wrap items-center gap-2">
                         {optionValues !== null ? (
+                            // Item 4: the closed select never exceeds the card —
+                            // min-w-0 (the flex row's automatic minimum) + a
+                            // max-w bound + truncation of the visible text; the
+                            // open dropdown + the title keep the full option.
                             <select
                                 value={draft}
                                 onChange={(event) => onDraftChange(setting.key, event.target.value)}
-                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                className="min-w-0 max-w-64 truncate rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                                 aria-label={`${setting.label} value`}
+                                title={draft === '' ? 'unset' : draft}
                             >
                                 {optionValues.map((option) => (
                                     <option key={option} value={option} disabled={option === ''}>
@@ -249,23 +393,26 @@ function SettingDraft({
                             draft as `providerID/modelID` (the pin format the
                             registry validates); Save PUTs it like any draft. */}
                         {modelPickerOptions !== null && (
+                            // Item 4: same constraint as the option-value
+                            // select — a long discovered-model name must never
+                            // push the closed control past the card (the
+                            // screenshot's failure case); the open dropdown +
+                            // the title carry the full option text.
                             <select
-                                value={
-                                    modelPickerOptions.find(
-                                        (model) => `${model.providerID}/${model.modelID}` === draft,
-                                    ) !== undefined
-                                        ? draft
-                                        : ''
-                                }
+                                value={selectedModel !== undefined ? draft : ''}
                                 onChange={(event) => {
                                     if (event.target.value !== '') {
                                         onDraftChange(setting.key, event.target.value);
                                     }
                                 }}
                                 data-testid="settings-model-picker"
-                                className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                                className="min-w-0 max-w-64 truncate rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                                 aria-label="Pick a discovered model"
-                                title="Pick from the OpenCode server's discovered models"
+                                title={
+                                    selectedModel !== undefined
+                                        ? modelLabel(selectedModel)
+                                        : "Pick from the OpenCode server's discovered models"
+                                }
                             >
                                 <option value="">Pick a discovered model…</option>
                                 {modelPickerOptions.map((model) => (
@@ -273,23 +420,25 @@ function SettingDraft({
                                         key={`${model.providerID}/${model.modelID}`}
                                         value={`${model.providerID}/${model.modelID}`}
                                     >
-                                        {model.name !== null
-                                            ? `${model.name} (${model.providerID}/${model.modelID})`
-                                            : `${model.providerID}/${model.modelID}`}
+                                        {modelLabel(model)}
                                     </option>
                                 ))}
                             </select>
                         )}
                         {setting.source === 'file' && (
-                            <button
-                                type="button"
-                                onClick={clear}
-                                data-testid={`settings-clear-${setting.key}`}
-                                className="rounded px-3 py-1 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
-                                title="Remove the kanbyte.env entry — the value falls back to the built-in default"
-                            >
-                                Clear override
-                            </button>
+                            <DestructiveConfirm
+                                triggerTestId={`settings-clear-${setting.key}`}
+                                triggerLabel="Clear override"
+                                triggerTitle="Remove the kanbyte.env entry — the value falls back to the built-in default"
+                                triggerClassName="rounded px-3 py-1 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
+                                popupTestId={`settings-clear-confirm-${setting.key}`}
+                                heading={`Clear the override for ${setting.key}?`}
+                                description={`The kanbyte.env entry for ${setting.key} will be REMOVED — the value falls back to the built-in default. There is no in-app undo: re-entering the value is manual.`}
+                                confirmLabel="Remove the entry"
+                                pendingLabel="Clearing…"
+                                pending={clearing}
+                                onConfirm={clear}
+                            />
                         )}
                     </span>
                 )}
@@ -602,51 +751,59 @@ function AddAgentForm() {
 const STAGE_PROMPTS_SECTION = 'Stage prompts';
 
 /** One stage's row (add-stage-prompt-files 4.1): the source badge, a markdown
- *  editor, Save (`PUT /api/prompts/{stage}`), and Restore default (`POST
- *  /api/prompts/{stage}/restore-default`) — the prompts parity endpoints (no
- *  human-only path), the same thin-client pattern as the registry rows:
- *  reload after every write, failures toast through the shared channel and
- *  the draft stays for correction. */
-function StagePromptRow({ prompt, filtering }: { prompt: StagePromptResource; filtering: boolean }) {
-    // The draft is NULL-FOLLOWING by default: the editor shows the resolved
-    // content until the user edits. A successful save OR restore resets the
-    // draft to null, so the post-reload prop content (the saved text or the
-    // restored stock) is what renders; a FAILED save keeps the draft for
-    // correction (the registry pane's pattern).
-    const [draft, setDraft] = useState<string | null>(null);
-    const [pending, setPending] = useState(false);
+ *  editor, and Restore default (`POST /api/prompts/{stage}/restore-default`,
+ *  gated behind the destructive-act confirmation — refine-settings-ux-and-
+ *  prompt-variables item 2). The row's EDITS ride the PAGE-LEVEL draft map and
+ *  save through the sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}`
+ *  per changed stage; the per-row Save is gone). The prompts parity endpoints
+ *  (no human-only path), the same thin-client pattern as the registry rows:
+ *  reload after every write, failures toast through the shared channel and the
+ *  draft stays for correction. */
+function StagePromptRow({
+    prompt,
+    filtering,
+    draft,
+    onDraftChange,
+}: {
+    prompt: StagePromptResource;
+    filtering: boolean;
+    /** The page-level draft (item 5): null until the user edits (null-following
+     *  — the editor shows the resolved content). */
+    draft: string | null;
+    /** Writes the page-level draft (null CLEARS it — a successful restore
+     *  resets the row to the restored stock). */
+    onDraftChange: (stage: string, value: string | null) => void;
+}) {
+    // NULL-FOLLOWING: the editor shows the resolved content until the user
+    // edits. A successful restore resets the draft to null, so the post-reload
+    // prop content (the restored stock) is what renders; a FAILED save keeps
+    // the draft for correction (the sticky bar toasts the refusal and leaves
+    // the draft in the page-level map — the registry pane's pattern).
     const value = draft ?? prompt.content;
-    const dirty = draft !== null && draft !== prompt.content;
 
-    const save = async () => {
-        setPending(true);
-        const saved = await performAction(
-            `/api/prompts/${prompt.stage}`,
-            { method: 'PUT', body: JSON.stringify({ content: value }) },
-            `Could not save the ${prompt.stage} prompt ({status}).`,
-        );
-        setPending(false);
-        if (saved) {
-            setDraft(null);
-            router.reload();
-        }
-    };
-
-    const restore = async () => {
-        setPending(true);
+    // Restore default (POST /api/prompts/{stage}/restore-default) — a
+    // destructive act gated behind the confirmation dialog (the settings ADDED
+    // requirement): the dialog names the stage + the overwrite + the destroyed
+    // custom content + the no-in-app-undo story (with the honest git note).
+    // Dismissal fires NOTHING. Restore stays PER-ROW (it is not a draft
+    // action — item 5).
+    const [restoring, setRestoring] = useState(false);
+    const restore = async (): Promise<boolean> => {
+        setRestoring(true);
         const ok = await performAction(
             `/api/prompts/${prompt.stage}/restore-default`,
             { method: 'POST' },
             `Could not restore the ${prompt.stage} prompt ({status}).`,
         );
-        setPending(false);
+        setRestoring(false);
         if (ok) {
             // The stock content lands IN the project file (the file remains —
             // visible and diffable in git, the badge reads `project`); the
             // draft resets so the editor shows the restored stock.
-            setDraft(null);
+            onDraftChange(prompt.stage, null);
             router.reload();
         }
+        return ok;
     };
 
     return (
@@ -673,51 +830,57 @@ function StagePromptRow({ prompt, filtering }: { prompt: StagePromptResource; fi
             </div>
             <textarea
                 value={value}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => onDraftChange(prompt.stage, event.target.value)}
                 data-testid={`stage-prompt-editor-${prompt.stage}`}
                 aria-label={`${prompt.stage} prompt`}
                 rows={8}
                 spellCheck={false}
                 className="w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
             />
+            {/* The row's only action: Restore default (per-row — item 5 keeps
+                it OUT of the sticky bar; it is not a draft action). The EDITS
+                save through the bar. */}
             <div className="flex items-center justify-end gap-2">
-                <button
-                    type="button"
-                    onClick={() => void restore()}
-                    disabled={pending}
-                    data-testid={`stage-prompt-restore-${prompt.stage}`}
-                    className="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                    title="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git)"
-                >
-                    Restore default
-                </button>
-                <button
-                    type="button"
-                    onClick={() => void save()}
-                    disabled={pending || !dirty}
-                    data-testid={`stage-prompt-save-${prompt.stage}`}
-                    className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                >
-                    {pending ? 'Saving…' : 'Save'}
-                </button>
+                <DestructiveConfirm
+                    triggerTestId={`stage-prompt-restore-${prompt.stage}`}
+                    triggerLabel="Restore default"
+                    triggerTitle="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git)"
+                    triggerClassName="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    popupTestId={`stage-prompt-restore-confirm-${prompt.stage}`}
+                    heading={`Restore the ${prompt.stage} prompt?`}
+                    description={`The project's prompt file for ${prompt.stage} will be OVERWRITTEN with kanbyte's stock default — your custom content is destroyed. KanByte offers no undo in-app; if the file is committed to git, you can restore it from its history.`}
+                    confirmLabel="Overwrite with stock"
+                    pendingLabel="Restoring…"
+                    pending={restoring}
+                    onConfirm={restore}
+                />
             </div>
         </li>
     );
 }
 
 /** The dedicated Stage prompts pane (add-stage-prompt-files 4.1): the six
- *  stages in flow order — source badge, markdown editor, Save, Restore
- *  default — + the helper text naming the file location and the
- *  version-control story. No registry key and no pane footer: each row
- *  carries its own controls through the prompts parity endpoints. */
+ *  stages in flow order — source badge, markdown editor, Restore default — +
+ *  the helper text naming the file location and the version-control story +
+ *  the variables reference (static client content, refine-settings-ux-and-
+ *  prompt-variables task 2.1). No registry key and no pane footer: the rows
+ *  carry the editors + Restore default; the EDITS save through the page's
+ *  sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}` per changed
+ *  stage, no `config_changed`). */
 function StagePromptsPane({
     prompts,
     filtering,
     filter,
+    drafts,
+    onDraftChange,
 }: {
     prompts: StagePromptResource[];
     filtering: boolean;
     filter: string;
+    /** The page-level prompt drafts (item 5) — the sticky bar saves them. */
+    drafts: Record<string, string>;
+    /** Writes the page-level draft (null clears it). */
+    onDraftChange: (stage: string, value: string | null) => void;
 }) {
     return (
         <section data-testid="settings-pane-stage-prompts" className="min-w-0 flex-1">
@@ -728,6 +891,72 @@ function StagePromptsPane({
                 stock default. Commit these files to keep your customizations: the project's git history IS the version
                 log. Edits take effect on the next trigger — no restart.
             </p>
+            {/* The variables reference (refine-settings-ux-and-prompt-variables
+                task 2.1): STATIC client-side content — the three prompt
+                variables (token · meaning · category · how-to-include), the
+                unknown-token passthrough rule, and the "only these three"
+                note. No server prop, no endpoint: documentation, not a write
+                path (parity unaffected); a new variable ships with its own
+                reference update in the same change. */}
+            <details
+                data-testid="stage-prompt-variables"
+                className="mt-3 rounded-lg border border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+                <summary
+                    data-testid="stage-prompt-variables-summary"
+                    className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-200"
+                >
+                    Prompt variables
+                </summary>
+                <div data-testid="stage-prompt-variables-body" className="mt-2 space-y-2">
+                    <div className="rounded border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+                        <div className="flex items-center gap-2">
+                            <code className="font-mono text-xs font-semibold">{'{ticket_ref}'}</code>
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
+                                substituted at delivery
+                            </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                            The ticket's reference (e.g. KB-12). Include it anywhere you would write the ref — prose or
+                            an API path:{' '}
+                            <code className="font-mono">
+                                {'Working on {ticket_ref}, update /api/tickets/{ticket_ref}.'}
+                            </code>{' '}
+                            kanbyte replaces the token with the real reference when the prompt is delivered.
+                        </p>
+                    </div>
+                    <div className="rounded border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+                        <div className="flex items-center gap-2">
+                            <code className="font-mono text-xs font-semibold">{'{todo_id}'}</code>
+                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                                literal — runtime
+                            </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                            The runtime todo id — todos are created DURING the stage, so the value does not exist at
+                            delivery. The token is delivered as-is; the agent fills it at call time, e.g.{' '}
+                            <code className="font-mono">{'PATCH /api/todos/{todo_id}/status'}</code>.
+                        </p>
+                    </div>
+                    <div className="rounded border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+                        <div className="flex items-center gap-2">
+                            <code className="font-mono text-xs font-semibold">{'{ROLE}'}</code>
+                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                                literal — roster naming
+                            </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                            Roster-role naming context — a naming pattern for the ticket's roster members (named at
+                            spawn), not a single delivery-time value. The token is delivered as-is, e.g.{' '}
+                            <code className="font-mono">{'{ticket_ref} Brief {ROLE}'}</code>.
+                        </p>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Only these three variables exist. Unknown <code className="font-mono">{'{tokens}'}</code> pass
+                        through literally — they are never substituted.
+                    </p>
+                </div>
+            </details>
             {prompts.length === 0 ? (
                 <p data-testid="settings-no-matches" className="mt-4 text-sm text-zinc-500 dark:text-zinc-400">
                     No stage prompts match “{filter}”.
@@ -738,7 +967,13 @@ function StagePromptsPane({
                     className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
                 >
                     {prompts.map((prompt) => (
-                        <StagePromptRow key={prompt.stage} prompt={prompt} filtering={filtering} />
+                        <StagePromptRow
+                            key={prompt.stage}
+                            prompt={prompt}
+                            filtering={filtering}
+                            draft={drafts[prompt.stage] ?? null}
+                            onDraftChange={onDraftChange}
+                        />
                     ))}
                 </ul>
             )}
@@ -805,6 +1040,12 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // failed field's draft survives the post-save reload for correction.
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
+    // The prompt drafts (refine-settings-ux-and-prompt-variables item 5): the
+    // Stage prompts pane's edits, keyed by stage — the sticky bar saves them
+    // (ONE `PUT /api/prompts/{stage}` per changed stage). NULL-FOLLOWING per
+    // row: an absent key reads the resolved content; a key holds the edited
+    // text (null CLEARS it — a successful restore resets the row).
+    const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
 
     // The discovered-models listing (add-file-driven-config D8): fetched once
     // on mount (a live query — the listing is NOT cached); the graceful ladder
@@ -915,6 +1156,21 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         setDrafts((current) => ({ ...current, [key]: value }));
     };
 
+    // The prompt draft's writer (item 5): null CLEARS the stage's key (a
+    // successful restore resets the row to the restored stock); a value sets
+    // it (the editor's null-following draft becomes an explicit edit).
+    const setPromptDraft = (stage: string, value: string | null): void => {
+        setPromptDrafts((current) => {
+            const next = { ...current };
+            if (value === null) {
+                delete next[stage];
+            } else {
+                next[stage] = value;
+            }
+            return next;
+        });
+    };
+
     // Cancel: discard ALL drafts in the pane — client state only, no requests
     // (the resolved values are untouched).
     const cancelPane = (items: SettingResource[]): void => {
@@ -958,21 +1214,81 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         }
     };
 
+    // Save (Stage prompts pane — item 5): ONE `PUT /api/prompts/{stage}` per
+    // changed stage (the prompts parity endpoints — NO `config_changed`: the
+    // project's git history is the version log; the cargo side pins that
+    // prompt writes emit no events — tests/api_prompts.rs). Partial failure:
+    // the successful saves stand; the failed stage's error toasts through the
+    // shared channel and its draft stays for correction.
+    const savePrompts = async (rows: StagePromptResource[]): Promise<void> => {
+        if (rows.length === 0) {
+            return;
+        }
+        setSaving(true);
+        let saved = false;
+        for (const prompt of rows) {
+            const ok = await performAction(
+                `/api/prompts/${prompt.stage}`,
+                { method: 'PUT', body: JSON.stringify({ content: promptDrafts[prompt.stage] ?? '' }) },
+                `Could not save the ${prompt.stage} prompt ({status}).`,
+            );
+            if (ok) {
+                saved = true;
+                // The saved stage's draft resets: the post-reload prop carries
+                // the written content.
+                setPromptDraft(prompt.stage, null);
+            }
+        }
+        setSaving(false);
+        if (saved) {
+            router.reload();
+        }
+    };
+
+    // --- the sticky action bar (item 5): section-aware mechanics. Save
+    // commits the ACTIVE section's changed drafts (registry: one PUT per
+    // changed item; prompts: one PUT per changed stage); Cancel discards the
+    // active section's drafts (no requests). The bar's Save is disabled when
+    // the active section has no changed drafts. ---
+    const changedPromptRows = promptsRows.filter((prompt) => {
+        const draft = promptDrafts[prompt.stage];
+        return draft !== undefined && draft !== prompt.content;
+    });
+    const changedRegistryItems =
+        activeGroup === undefined
+            ? []
+            : paneItems.filter((item) => !item.secret && draftFor(item) !== resolvedText(item));
+    const hasChanges = activeIsPrompts ? changedPromptRows.length > 0 : changedRegistryItems.length > 0;
+
+    const cancelSection = (): void => {
+        if (activeIsPrompts) {
+            setPromptDrafts({});
+        } else if (activeGroup !== undefined) {
+            cancelPane(activeGroup.items);
+        }
+    };
+
+    const saveSection = async (): Promise<void> => {
+        if (activeIsPrompts) {
+            await savePrompts(changedPromptRows);
+        } else {
+            await savePane(paneItems);
+        }
+    };
+
     return (
         <>
             <Head title="KanByte Settings" />
 
             <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
                 <header className="flex items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-                    <button
-                        type="button"
-                        onClick={() => router.visit('/')}
-                        className="rounded px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                        aria-label="Back to the board"
-                    >
-                        ← Board
-                    </button>
-                    <h1 className="text-lg font-semibold">Settings</h1>
+                    {/* Left side (refine-settings-ux-and-prompt-variables item
+                        3): the KanByte brand — the board header's treatment
+                        verbatim — with the "Settings" page label muted beside
+                        it (the pane headings stay as they are). The "← Board"
+                        button is REMOVED: the close-x (right) is the SOLE exit. */}
+                    <h1 className="text-lg font-semibold">KanByte</h1>
+                    <span className="text-sm text-zinc-500 dark:text-zinc-400">Settings</span>
                     {/* Right-aligned control group (add-settings-header-controls
                         D2): the theme toggle, then the close-x FURTHEST right —
                         mirroring the board header's theme-then-gear order. Both
@@ -994,10 +1310,10 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         >
                             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
                         </button>
-                        {/* Close-x (D3): the project's XIcon (not a raw "×"),
-                            labelled "Close settings" (unique — the ← Board
-                            button keeps "Back to the board"), navigating to the
-                            board exactly like it. */}
+                        {/* Close-x (D3; item 3 reconciled): the project's
+                            XIcon (not a raw "×"), labelled "Close settings",
+                            navigating to the board — the settings page's SOLE
+                            exit (the "← Board" button is removed). */}
                         <button
                             type="button"
                             onClick={() => router.visit('/')}
@@ -1047,7 +1363,13 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         </div>
 
                         {activeIsPrompts ? (
-                            <StagePromptsPane prompts={promptsRows} filtering={filtering} filter={filter.trim()} />
+                            <StagePromptsPane
+                                prompts={promptsRows}
+                                filtering={filtering}
+                                filter={filter.trim()}
+                                drafts={promptDrafts}
+                                onDraftChange={setPromptDraft}
+                            />
                         ) : (
                             activeGroup && (
                                 <section
@@ -1086,31 +1408,6 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                             ))}
                                         </ul>
                                     )}
-
-                                    {/* The pane footer (the reference's action row):
-                                    Cancel discards the pane's drafts (no
-                                    requests); Save fires one PUT per changed
-                                    field. */}
-                                    <div className="mt-4 flex items-center justify-end gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => cancelPane(activeGroup.items)}
-                                            disabled={saving}
-                                            data-testid="settings-cancel"
-                                            className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                                        >
-                                            Cancel
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => void savePane(paneItems)}
-                                            disabled={saving}
-                                            data-testid="settings-save"
-                                            className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                                        >
-                                            {saving ? 'Saving…' : 'Save'}
-                                        </button>
-                                    </div>
 
                                     {/* The agent registry (add-agent-registry): the
                                     group's rows with inline add/edit/disable
@@ -1191,6 +1488,41 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         and the global <code>opencode_model</code>.
                     </p>
                 </main>
+
+                {/* The sticky action bar (refine-settings-ux-and-prompt-
+                    variables item 5): ONE Save + Cancel, ALWAYS visible
+                    (sticky bottom — in the viewport regardless of scroll) on
+                    EVERY section; it REPLACES the per-pane footer. Section-
+                    aware: the registry panes commit their changed drafts (one
+                    PUT /api/settings/{key} per changed item — one
+                    config_changed per key); the Stage prompts pane commits
+                    its changed stages (one PUT /api/prompts/{stage} per
+                    changed stage — no config_changed). Cancel discards the
+                    active section's drafts (no requests). The testids are the
+                    footer's (settings-save / settings-cancel — preserved). */}
+                <div
+                    data-testid="settings-action-bar"
+                    className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-zinc-200 bg-white/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
+                >
+                    <button
+                        type="button"
+                        onClick={cancelSection}
+                        disabled={saving}
+                        data-testid="settings-cancel"
+                        className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => void saveSection()}
+                        disabled={saving || !hasChanges}
+                        data-testid="settings-save"
+                        className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                    >
+                        {saving ? 'Saving…' : 'Save'}
+                    </button>
+                </div>
             </div>
 
             <ActionToasts />

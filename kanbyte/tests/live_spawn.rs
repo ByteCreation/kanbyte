@@ -387,10 +387,10 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the header names the ticket: {prompt}"
     );
-    let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review);
+    let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review).replace("{ticket_ref}", &reference);
     assert!(
-        prompt.ends_with(execution_prompt),
-        "the execution brief follows the header"
+        prompt.ends_with(&execution_prompt),
+        "the execution brief follows the header — {{ticket_ref}} substituted at delivery"
     );
     assert!(
         prompt.contains("TASK-EXECUTOR"),
@@ -462,10 +462,10 @@ async fn the_stock_prompt_delivers_without_any_seeding(_app: Application) {
             .starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the header still names the ticket"
     );
-    let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review);
+    let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review).replace("{ticket_ref}", &reference);
     assert!(
-        driver.prompted[0].1.ends_with(execution_prompt),
-        "the embedded stock execution brief follows the header"
+        driver.prompted[0].1.ends_with(&execution_prompt),
+        "the embedded stock execution brief follows the header — {{ticket_ref}} substituted at delivery"
     );
 }
 
@@ -510,6 +510,97 @@ async fn the_project_prompt_file_is_delivered_when_present(_app: Application) {
     assert!(
         prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the connection header still rides in front: {prompt}"
+    );
+}
+
+/// An app with `project_dir` pointed at a scratch project directory carrying a
+/// custom review prompt file that exercises EVERY prompt variable token
+/// (refine-settings-ux-and-prompt-variables task 1.2): the delivery-known
+/// `{ticket_ref}` + the runtime `{todo_id}` + the roster `{ROLE}` + an unknown
+/// token.
+fn app_live_spawn_with_variable_prompts() -> Application {
+    let dir = std::env::temp_dir().join(format!("kanbyte-live-spawn-variables-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("kanbyte/prompts")).unwrap();
+    std::fs::write(
+        dir.join("kanbyte/prompts/review.md"),
+        "Custom execution brief for {ticket_ref}.\n\
+         Track each item: PATCH /api/todos/{todo_id}/status.\n\
+         Roster naming: {ticket_ref} Review {ROLE}.\n\
+         An unknown token {not_a_variable} passes through.",
+    )
+    .unwrap();
+    app::testing::configure_with_conf(&format!(
+        "live_spawn = true\nopencode_api_url = http://127.0.0.1:1\nproject_dir = {}\n",
+        dir.display()
+    ))
+    .create()
+}
+
+/// Task 1.2 — the PROJECT-file source substitutes `{ticket_ref}` at delivery
+/// (the real ref lands in the content) while the runtime `{todo_id}`, the
+/// roster `{ROLE}`, and unknown `{tokens}` arrive LITERAL by design — the
+/// hybrid mechanism (design.md item 1): only the delivery-known variable
+/// substitutes, and the substitution applies to the resolved content
+/// regardless of source.
+#[laravel::test(app = app_live_spawn_with_variable_prompts)]
+async fn the_project_prompt_substitutes_ticket_ref_and_keeps_the_other_tokens_literal(_app: Application) {
+    let reference = tasks_ticket("variable prompts").await;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    LiveSpawnService::new()
+        .spawn_for_stage_with(&mut driver, &mut herdr, &reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(driver.prompted.len(), 1, "the stage prompt was delivered");
+    let prompt = &driver.prompted[0].1;
+    let expected = "Custom execution brief for KB-1.\n\
+Track each item: PATCH /api/todos/{todo_id}/status.\n\
+Roster naming: KB-1 Review {ROLE}.\n\
+An unknown token {not_a_variable} passes through.";
+    assert!(
+        prompt.ends_with(expected),
+        "the project file's {{ticket_ref}} substituted at delivery, the rest literal: {prompt}"
+    );
+    assert!(
+        !prompt.contains("{ticket_ref}"),
+        "no literal {{ticket_ref}} survives delivery: {prompt}"
+    );
+    assert!(
+        prompt.contains("{todo_id}") && prompt.contains("{ROLE}") && prompt.contains("{not_a_variable}"),
+        "the runtime/roster/unknown tokens stay literal: {prompt}"
+    );
+}
+
+/// Task 1.2 — the STOCK source delivers the CONCRETE ref: the embedded stock
+/// prompt carries `{ticket_ref}` (4× in the review brief), and delivery
+/// substitutes it — the agent receives the real reference, never the token.
+#[laravel::test]
+async fn the_stock_prompt_delivers_the_concrete_ticket_ref(_app: Application) {
+    let reference = tasks_ticket("stock variables").await;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    LiveSpawnService::new()
+        .spawn_for_stage_with(&mut driver, &mut herdr, &reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(driver.prompted.len(), 1, "the stage prompt was delivered");
+    let prompt = &driver.prompted[0].1;
+    let expected = stage_prompts::stock_prompt(Stage::Review).replace("{ticket_ref}", &reference);
+    assert!(
+        prompt.ends_with(&expected),
+        "the stock prompt's {{ticket_ref}} substituted at delivery: {prompt}"
+    );
+    assert!(
+        !prompt.contains("{ticket_ref}"),
+        "no literal {{ticket_ref}} survives delivery: {prompt}"
+    );
+    assert!(
+        prompt.contains(&reference),
+        "the concrete ref rides the delivered prompt: {prompt}"
     );
 }
 
@@ -568,10 +659,10 @@ async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_
         "the execution brief reaches the lifetime session"
     );
     assert_eq!(driver.prompted[0].0, "ses_1");
-    let review_execution_prompt = stage_prompts::stock_prompt(Stage::Test);
+    let review_execution_prompt = stage_prompts::stock_prompt(Stage::Test).replace("{ticket_ref}", &review_ref);
     assert!(
-        driver.prompted[0].1.ends_with(review_execution_prompt),
-        "the Test-keyed execution brief follows the header"
+        driver.prompted[0].1.ends_with(&review_execution_prompt),
+        "the Test-keyed execution brief follows the header — {{ticket_ref}} substituted at delivery"
     );
     assert!(
         driver.prompted[0].1.contains("REVIEWER-BUILDER"),
@@ -601,10 +692,10 @@ async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_
     assert!(test_spawns[1].1.contains("TEST-REVIEWER"), "{}", test_spawns[1].1);
     assert_eq!(driver.prompted.len(), 1);
     assert_eq!(driver.prompted[0].0, "ses_1");
-    let test_execution_prompt = stage_prompts::stock_prompt(Stage::Done);
+    let test_execution_prompt = stage_prompts::stock_prompt(Stage::Done).replace("{ticket_ref}", &test_ref);
     assert!(
-        driver.prompted[0].1.ends_with(test_execution_prompt),
-        "the Done-keyed execution brief follows the header"
+        driver.prompted[0].1.ends_with(&test_execution_prompt),
+        "the Done-keyed execution brief follows the header — {{ticket_ref}} substituted at delivery"
     );
     assert!(
         driver.prompted[0].1.contains("TEST-BUILDER"),
@@ -1608,10 +1699,10 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
         prompted_session, "ses_1",
         "the prompt goes to the LIFETIME session, not a freshly created one"
     );
-    let spec_prompt = stage_prompts::stock_prompt(Stage::Spec);
+    let spec_prompt = stage_prompts::stock_prompt(Stage::Spec).replace("{ticket_ref}", &ticket_ref);
     assert!(
-        prompt.ends_with(spec_prompt),
-        "the SPEC stage prompt follows the header"
+        prompt.ends_with(&spec_prompt),
+        "the SPEC stage prompt follows the header — {{ticket_ref}} substituted at delivery"
     );
     // Task 4.4 routing — the spec authoring work is briefed to the
     // SPEC-WRITER specialist (the prompt's routing cell), not performed by
@@ -1679,10 +1770,10 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
     // The TASKS prompt reaches the lifetime session.
     assert_eq!(driver.prompted.len(), 1);
     assert_eq!(driver.prompted[0].0, "ses_1");
-    let tasks_prompt = stage_prompts::stock_prompt(Stage::Tasks);
+    let tasks_prompt = stage_prompts::stock_prompt(Stage::Tasks).replace("{ticket_ref}", &ticket_ref);
     assert!(
-        driver.prompted[0].1.ends_with(tasks_prompt),
-        "the TASKS stage prompt follows the header"
+        driver.prompted[0].1.ends_with(&tasks_prompt),
+        "the TASKS stage prompt follows the header — {{ticket_ref}} substituted at delivery"
     );
     // Task 4.4 routing — the task-AUTHORING work is briefed to the
     // TASK-BUILDER specialist (the authoring pair's author), distinct from
@@ -1724,10 +1815,10 @@ async fn green_light_prompts_the_lifetime_agent_without_a_roster(_app: Applicati
     // The BRIEF prompt is delivered to the lifetime session.
     assert_eq!(driver.prompted.len(), 1, "the BRIEF prompt is delivered");
     assert_eq!(driver.prompted[0].0, "ses_1", "to the lifetime session");
-    let brief_prompt = stage_prompts::stock_prompt(Stage::Brief);
+    let brief_prompt = stage_prompts::stock_prompt(Stage::Brief).replace("{ticket_ref}", &brief_ref);
     assert!(
-        driver.prompted[0].1.ends_with(brief_prompt),
-        "the BRIEF stage prompt follows the header"
+        driver.prompted[0].1.ends_with(&brief_prompt),
+        "the BRIEF stage prompt follows the header — {{ticket_ref}} substituted at delivery"
     );
     // Task 4.4 routing — the prompt IS the opening-Brief authoring work, and
     // it went to the LIFETIME agent (which authors the Brief; BRIEF-REVIEWER

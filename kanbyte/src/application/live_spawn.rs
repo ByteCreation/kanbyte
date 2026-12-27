@@ -517,7 +517,9 @@ impl LiveSpawnService {
     /// `session`, resolved from the project's prompt files (project-committed
     /// file over embedded stock — add-stage-prompt-files; resolution can never
     /// fail with an unseeded store: the stock always resolves). The header
-    /// carries the LIFETIME run's id for the heartbeat guidance (D1).
+    /// carries the LIFETIME run's id for the heartbeat guidance (D1). The
+    /// delivered content carries the `{ticket_ref}` prompt variable
+    /// substituted; the other variables stay literal (see below).
     async fn deliver_stage_prompt<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -528,6 +530,14 @@ impl LiveSpawnService {
         roster_run_ids: &[i64],
     ) -> laravel::Result<()> {
         let prompt = stage_prompts::resolve(stage).await?;
+        // Prompt variables (refine-settings-ux-and-prompt-variables item 1):
+        // the delivery-known `{ticket_ref}` substitutes into the RESOLVED
+        // content — project file or stock alike, so custom prompts get the
+        // mechanism too. `{todo_id}` (runtime — the todo is created DURING the
+        // stage, unknown here), `{ROLE}` (roster-naming context), and unknown
+        // `{tokens}` stay literal BY DESIGN. DELIVERY-side only: the editors
+        // and GET /api/prompts keep serving the raw template.
+        let content = prompt.content.replace("{ticket_ref}", ticket_ref);
         // The API base + project docroot resolve per use (task 3.3 — a kanbyte.env
         // file entry reaches the next trigger's header without a restart;
         // add-file-driven-config D7); the seed token stays a config-tier read
@@ -549,7 +559,7 @@ impl LiveSpawnService {
             project_dir.as_deref(),
         );
         driver
-            .send_prompt(session, &format!("{header}{}", prompt.content))
+            .send_prompt(session, &format!("{header}{content}"))
             .await
             .map_err(|error| laravel::abort_with(502, format!("prompt delivery failed for {ticket_ref}: {error}")))?;
         Ok(())

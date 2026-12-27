@@ -9,57 +9,57 @@ auto-migrate.
 
 ## 1. Prompt variables — delivery substitution (item 1)
 
-- [ ] 1.1 In `deliver_stage_prompt` (`src/application/live_spawn.rs`), after
+- [x] 1.1 In `deliver_stage_prompt` (`src/application/live_spawn.rs`), after
   `stage_prompts::resolve(stage)` and before `send_prompt`, substitute
   `{ticket_ref}` → the real `ticket_ref` in the resolved content (plain string
   replace; the param is already in scope — no caller changes; all three call
   sites — green-light L194, stage-trigger L609, brief L631 — benefit). Apply to
   the RESOLVED content regardless of source (project file or stock). `{todo_id}`,
   `{ROLE}`, and unknown `{tokens}` stay LITERAL (no substitution for them).
-- [ ] 1.2 Hermetic tests (fake driver, no live agents): `{ticket_ref}` in a
+- [x] 1.2 Hermetic tests (fake driver, no live agents): `{ticket_ref}` in a
   project prompt file is substituted at delivery; stock prompts deliver concrete
   refs; `{todo_id}`/`{ROLE}`/unknown tokens arrive literal; custom + stock
   sources both substitute. Delivery-path tests follow the existing
   `live_spawn`/`delivery` test patterns (the add-stage-prompt-files delivery
   tests are the template).
-- [ ] 1.3 Confirm the READ paths are untouched: `GET /api/prompts` +
+- [x] 1.3 Confirm the READ paths are untouched: `GET /api/prompts` +
   `GET /api/prompts/{stage}` + the settings editors keep serving the RAW
   template (no substitution) — pin with a test or assertion so the boundary is
   not accidentally crossed.
 
 ## 2. Prompt variables — the pane reference (item 1)
 
-- [ ] 2.1 Add the variables reference to the Stage prompts pane
+- [x] 2.1 Add the variables reference to the Stage prompts pane
   (`Settings.tsx` `StagePromptsPane`): a collapsible/reference block under the
   existing helper text listing the three variables — token, meaning, category
   (substituted-at-delivery / literal-runtime / literal-roster), how-to-include
   example — plus the unknown-token passthrough rule + "only these three exist"
   note. Static client-side content (no server prop, no endpoint).
-- [ ] 2.2 Playwright: the reference renders in the Stage prompts pane with all
+- [x] 2.2 Playwright: the reference renders in the Stage prompts pane with all
   three variables + the passthrough rule (spawn-off).
 
 ## 3. Destructive-act confirmations (item 2)
 
-- [ ] 3.1 Build the confirmation dialog matching the DeleteControl contract
+- [x] 3.1 Build the confirmation dialog matching the DeleteControl contract
   (popup: heading + what-will-be-happens description + Cancel + destructive
   button; dismiss via Cancel/outside-click/Escape = NO call, NO event; failure
   = shared-toast + dialog stays open). Shared component or settings-local mirror
   — builder's call; the behavior contract is what the tests pin.
-- [ ] 3.2 **Restore default** (Stage prompts pane): gate `restore()` behind the
+- [x] 3.2 **Restore default** (Stage prompts pane): gate `restore()` behind the
   confirmation — dialog names the stage, states the project's prompt file will
   be OVERWRITTEN with stock (custom content destroyed, no in-app undo; honest
   git-restore note), Cancel. Confirm fires `POST /api/prompts/{stage}/restore-default`;
   dismiss fires nothing.
-- [ ] 3.3 **Clear override** (registry rows, `source: file`): gate `clear()`
+- [x] 3.3 **Clear override** (registry rows, `source: file`): gate `clear()`
   behind the confirmation — dialog names the key, states the kanbyte.env entry
   will be REMOVED (value falls back to the built-in default, no in-app undo —
   manual re-entry), Cancel. Confirm fires `DELETE /api/settings/{key}`; dismiss
   fires nothing.
-- [ ] 3.4 Tests (hermetic + Playwright spawn-off): Restore + Clear each open the
+- [x] 3.4 Tests (hermetic + Playwright spawn-off): Restore + Clear each open the
   dialog; dismiss (Cancel/outside/Escape) → no request, no event, state
   unchanged; confirm → the endpoint fires + the action lands; failure → toast +
   dialog stays. The existing red-X confirmation (DeleteControl) is NOT regressed.
-- [ ] 3.5 Audit verification (design.md's table): confirm the board red-X still
+- [x] 3.5 Audit verification (design.md's table): confirm the board red-X still
   gates behind its popup; Brief-restart, launch-menu restarts, assign/unassign,
   todo pause/edit, green-light/Go/Create-Spec/Tasks remain unchanged (classified
   non-destructive / already-confirmed); CLI `--force`/uninstall unchanged
@@ -67,30 +67,30 @@ auto-migrate.
 
 ## 4. Settings header — brand + sole exit (item 3)
 
-- [ ] 4.1 Remove the "← Board" button (`Settings.tsx` L967-974); restore the
+- [x] 4.1 Remove the "← Board" button (`Settings.tsx` L967-974); restore the
   KanByte brand top-left (the board header's treatment — `<h1
   className="text-lg font-semibold">KanByte</h1>`) + the "Settings" page label
   (muted, beside the brand). Reconcile the close-X comment (L997-1000): the X is
   now the SOLE exit (unchanged: `router.visit('/')`, aria-label "Close settings",
   testid `settings-close`).
-- [ ] 4.2 Playwright: the brand renders top-left; NO "← Board" button; the X is
+- [x] 4.2 Playwright: the brand renders top-left; NO "← Board" button; the X is
   the only header exit and navigates to `/`; theme toggle + close order unchanged
   (settings-header-controls contract intact).
 
 ## 5. Model select overflow (item 4)
 
-- [ ] 5.1 Constrain the discovered-model picker select + the option-value select
+- [x] 5.1 Constrain the discovered-model picker select + the option-value select
   (`Settings.tsx` L226/L252): `min-w-0` + a `max-w` bound within the
   `flex flex-wrap` row so the closed control never exceeds the card; truncate
   the visible selected text; the full option text stays in the open dropdown +
   `title`. Match the existing component patterns.
-- [ ] 5.2 Playwright no-horizontal-overflow pin on the Agent runtime pane:
+- [x] 5.2 Playwright no-horizontal-overflow pin on the Agent runtime pane:
   `scrollWidth ≤ clientWidth` at a narrow viewport (the screenshot's failure
   case — a long model name — must not overflow).
 
 ## 6. Sticky save (item 5)
 
-- [ ] 6.1 Add the sticky action bar (`Settings.tsx`): `position: sticky;
+- [x] 6.1 Add the sticky action bar (`Settings.tsx`): `position: sticky;
   bottom: 0` within the settings page scroll flow — ALWAYS visible regardless
   of scroll, on EVERY section. Carry ONE Save (`settings-save` testid preserved;
   disabled when the active section has no changed drafts) + Cancel
@@ -99,12 +99,12 @@ auto-migrate.
   partial failures stand); Stage prompts → one `PUT /api/prompts/{stage}` per
   changed stage (no `config_changed`). Cancel discards the active section's
   drafts, no requests.
-- [ ] 6.2 Remove the per-pane footer Save/Cancel (L1090-1113) — the bar replaces
+- [x] 6.2 Remove the per-pane footer Save/Cancel (L1090-1113) — the bar replaces
   it. Remove the Stage prompts pane's per-row Saves (`stage-prompt-save-*`) —
   its edits fold into the bar. Restore default stays PER-ROW (behind its
   confirmation, task 3.2). Reload-after-write + shared toast + thin-client
   props + deep-link "selection survives a save": unchanged.
-- [ ] 6.3 Playwright: the bar is visible at the top AND bottom of a long pane's
+- [x] 6.3 Playwright: the bar is visible at the top AND bottom of a long pane's
   scroll (always in viewport); Save commits the active section (registry: one
   PUT per changed item + `config_changed`; prompts: one PUT per changed stage,
   no event); Cancel discards; partial failure stands + toasts; the prompts pane
@@ -112,28 +112,28 @@ auto-migrate.
 
 ## 7. GLOSSARY + docs
 
-- [ ] 7.1 GLOSSARY (ADD-only — two entries, NO in-place re-anchors; verified no
+- [x] 7.1 GLOSSARY (ADD-only — two entries, NO in-place re-anchors; verified no
   existing entry goes stale): ADD **"Prompt variables"** (the three tokens +
   categories + passthrough + the pane reference) and **"Destructive action
   confirmation"** (the binding doctrine + the DeleteControl canonical instance +
   the settings instances). Same-change discipline (GLOSSARY L84).
-- [ ] 7.2 E-gate verification: confirm `docs/parity-matrix.md` +
+- [x] 7.2 E-gate verification: confirm `docs/parity-matrix.md` +
   `docs/AGENT_API.md` are UNCHANGED (no endpoint/scope/event delta) — the
   `parity_matrix_coverage.rs` E-gate stays green. If ANY HTTP surface drifted,
   STOP and add the same-change parity rows (do not proceed).
 
 ## 8. Gates
 
-- [ ] 8.1 `cargo fmt` + `cargo clippy --all-targets` clean; `cargo test --all`
+- [x] 8.1 `cargo fmt` + `cargo clippy --all-targets` clean; `cargo test --all`
   green (incl. `parity_matrix_coverage`).
-- [ ] 8.2 `npm run types:check` + `npm run check` + `npm run build` clean
+- [x] 8.2 `npm run types:check` + `npm run check` + `npm run build` clean
   (e2e serves from `public/build` — build before Playwright).
-- [ ] 8.3 Playwright spawn-off green (the new/updated specs + no regression);
+- [x] 8.3 Playwright spawn-off green (the new/updated specs + no regression);
   strays 0/0 before AND after (herdr `KB-*` tabs + OpenCode `KB-*` alive
   sessions).
-- [ ] 8.4 `openspec validate --all --strict` green (13/13 — 10 main specs + 3
+- [x] 8.4 `openspec validate --all --strict` green (13/13 — 10 main specs + 3
   active changes).
-- [ ] 8.5 No live agents spawned; dev :8000 + live_spawn gate untouched during
+- [x] 8.5 No live agents spawned; dev :8000 + live_spawn gate untouched during
   gates; scheduler sweep OFF. Post-landing (builder lane, after the coordinator's
   commit): rebuild + redeploy dev :8000 per the standing restart pattern +
   verify endpoints 200.

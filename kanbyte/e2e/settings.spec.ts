@@ -1,10 +1,12 @@
 // Settings-page click-throughs (add-settings-page task 7.1; board-ui;
-// redesign-settings-page): the board's gear affordance navigates to
-// /settings — the master-detail shell (vertical section nav from the registry
-// groups + one pane per section), draft-then-save editing (fields are
-// editable drafts from the start; the pane footer's Cancel discards, Save
-// fires ONE PUT /api/settings/{key} per changed field — the SAME parity doors
-// agents use, design decision 9), the settings-local filter, and the theme
+// redesign-settings-page; refine-settings-ux-and-prompt-variables): the board's
+// gear affordance navigates to /settings — the master-detail shell (vertical
+// section nav from the registry groups + one pane per section), draft-then-
+// save editing (fields are editable drafts from the start; the sticky action
+// bar's Cancel discards the active section's drafts, its Save fires ONE PUT
+// /api/settings/{key} per changed registry field — the SAME parity doors
+// agents use, design decision 9 — and ONE PUT /api/prompts/{stage} per changed
+// stage in the Stage prompts pane), the settings-local filter, and the theme
 // override taking effect on the server-rendered head script (D3 — no client
 // storage). Against the app AS SERVED (binary front), no mocked backend: real
 // SQLite, real services.
@@ -38,7 +40,11 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await page.goto('/');
     await page.getByTestId('open-settings').click();
     await expect(page).toHaveURL(/\/settings$/);
-    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    // The header's left side (refine-settings-ux-and-prompt-variables item
+    // 3): the KanByte brand (the board header's treatment) + the muted
+    // "Settings" page label beside it.
+    await expect(page.getByRole('heading', { name: 'KanByte', level: 1 })).toBeVisible();
+    await expect(page.locator('header').getByText('Settings', { exact: true })).toBeVisible();
 
     // The nav lists the registry's groups in registry order; the first
     // section is active on arrival (marked for assistive technology).
@@ -155,9 +161,12 @@ test('the theme draft saves a kanbyte.env entry that the server renders, and cle
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     // Clear the entry: the value falls to the built-in default (the
-    // follow-OS theme), and the head script stops pinning dark.
+    // follow-OS theme), and the head script stops pinning dark. The clear is
+    // gated behind the destructive-act confirmation (item 2) — confirming
+    // fires the DELETE.
     await page.goto('/settings');
     await page.getByTestId('settings-clear-theme').click();
+    await page.getByTestId('settings-clear-confirm-theme').getByRole('button', { name: 'Remove the entry' }).click();
     await expect(themeBadge).toHaveText('default');
     await expect(page.getByLabel('Theme value')).toHaveValue('');
     await page.goto('/');
@@ -218,7 +227,12 @@ test('the live_spawn draft writes and clears a kanbyte.env entry (row: settings)
 
     // Clear: the entry leaves the file and the value falls to the BUILT-IN
     // DEFAULT (the clear-falls-to-default resolution — the env tier retired).
+    // Gated behind the destructive-act confirmation (item 2).
     await page.getByTestId('settings-clear-live_spawn').click();
+    await page
+        .getByTestId('settings-clear-confirm-live_spawn')
+        .getByRole('button', { name: 'Remove the entry' })
+        .click();
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('default');
     body = await apiGet<SettingsBody>(request, '/api/settings');
     liveSpawn = body.settings.find((item) => item.key === 'live_spawn');
@@ -439,7 +453,7 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
     await apiPost(request, '/api/agents', { name: PROBE_AGENT, role: 'executor', model: 'llama-local/ui-probe' });
 
-    // The PUT counter: ONE per changed field (the pane footer's contract).
+    // The PUT counter: ONE per changed field (the sticky bar's contract).
     // Registered once; reset before each pane's Save (only Save fires PUTs —
     // the post-save reload is a GET, so the count stays scoped to the Save).
     let putCount = 0;
@@ -555,10 +569,12 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
 });
 
-// -- add-settings-header-controls (design D7): the header's top-right control
-// group — the theme toggle + the close-x (furthest right), mirroring the
-// board header's theme-then-gear order. Additive; the left side (← Board,
-// heading) stays untouched. --------------------------------------
+// -- add-settings-header-controls (design D7) + refine-settings-ux-and-
+// prompt-variables item 3: the header's top-right control group — the theme
+// toggle + the close-x (furthest right), mirroring the board header's
+// theme-then-gear order — with the KanByte brand top-left + the muted
+// "Settings" label; the "← Board" button is REMOVED and the close-x is the
+// SOLE exit. --------------------------------------
 
 test('the header right group renders with the close-x furthest right (row: settings)', async ({ page }) => {
     await page.goto('/settings');
@@ -583,15 +599,21 @@ test('the header right group renders with the close-x furthest right (row: setti
     expect(closeBox).not.toBeNull();
     expect(closeBox!.x).toBeGreaterThan(toggleBox!.x);
 
-    // The left side is UNCHANGED: ← Board (its own label), heading.
-    await expect(page.getByRole('button', { name: 'Back to the board' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    // The left side (item 3): the KanByte brand (the board header's treatment)
+    // top-left + the muted "Settings" page label beside it — and NO "← Board"
+    // button anywhere in the header (the close-x is the SOLE exit: the header
+    // carries exactly the two right-group buttons).
+    await expect(header.getByRole('heading', { name: 'KanByte', level: 1 })).toBeVisible();
+    await expect(header.getByText('Settings', { exact: true })).toBeVisible();
+    await expect(header.getByRole('button', { name: 'Back to the board' })).toHaveCount(0);
+    await expect(header.locator('button')).toHaveCount(2);
 });
 
 test('the close-x control returns to the board by click and keyboard (row: settings)', async ({ page }) => {
     await page.goto('/settings');
 
-    // Click: the identical router.visit('/') behaviour as the ← Board button.
+    // Click: the settings page's SOLE exit (item 3 — the "← Board" button is
+    // gone) navigates to the board.
     await page.getByTestId('settings-close').click();
     await page.waitForURL('**/');
     await expect(page.getByTestId('open-settings')).toBeVisible();
@@ -720,30 +742,39 @@ test('the Stage prompts section renders before Developer and saves/restores thro
         await expect(pane.getByTestId(`stage-prompt-source-${stage}`)).toHaveText('default');
     }
 
-    // Save: edit the brief draft → ONE PUT /api/prompts/brief → the project
-    // file is written and the badge flips to `project` (auto-waiting across
-    // the post-save reload).
+    // Save through the STICKY BAR (refine-settings-ux-and-prompt-variables
+    // item 5 — the per-row Save is gone): edit the brief draft → the bar's
+    // Save fires ONE PUT /api/prompts/brief → the project file is written and
+    // the badge flips to `project` (auto-waiting across the post-save reload).
     const editor = pane.getByTestId('stage-prompt-editor-brief');
     const custom = 'E2E-customized brief prompt — the project file wins.';
     await editor.fill(custom);
+    // No per-row Save remains (item 5 — the edits fold into the bar).
+    await expect(pane.getByTestId('stage-prompt-save-brief')).toHaveCount(0);
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
     );
-    await pane.getByTestId('stage-prompt-save-brief').click();
+    await page.getByTestId('settings-save').click();
     expect((await putResponse).ok()).toBeTruthy();
     await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
     const savedBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
     expect(savedBody.prompt.content).toBe(custom);
     expect(savedBody.prompt.source).toBe('project');
 
-    // Restore default: ONE POST .../restore-default → the stock content lands
-    // IN the project file (the file remains — the badge reads `project`), and
-    // the editor shows the restored stock.
+    // Restore default: gated behind the destructive-act confirmation (item 2)
+    // — the dialog names the stage + the overwrite; confirming fires ONE POST
+    // .../restore-default → the stock content lands IN the project file (the
+    // file remains — the badge reads `project`), and the editor shows the
+    // restored stock.
     const postResponse = page.waitForResponse(
         (response) =>
             response.request().method() === 'POST' && response.url().includes('/api/prompts/brief/restore-default'),
     );
     await pane.getByTestId('stage-prompt-restore-brief').click();
+    await pane
+        .getByTestId('stage-prompt-restore-confirm-brief')
+        .getByRole('button', { name: 'Overwrite with stock' })
+        .click();
     expect((await postResponse).ok()).toBeTruthy();
     await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
     const restoredBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
@@ -754,6 +785,379 @@ test('the Stage prompts section renders before Developer and saves/restores thro
     // Cleanup: the project_dir baseline rides back (file-tier semantics: a
     // file-tier baseline PUTs back, anything else DELETEs); the scratch dir
     // goes with it.
+    if (projectDirBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/project_dir', {
+            value: String(projectDirBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+    rmSync(projectDir, { recursive: true, force: true });
+});
+
+// -- refine-settings-ux-and-prompt-variables (task 2.2): the Stage prompts
+// pane carries the variables reference — the three variables (token, meaning,
+// category), how-to-include examples, the unknown-token passthrough rule, and
+// the "only these three exist" note. Static client content (no server prop,
+// no endpoint); the READ paths keep serving the raw template (the boundary is
+// pinned cargo-side in tests/api_prompts.rs). --------------------------------
+
+test('the Stage prompts pane carries the variables reference (row: settings)', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-stage-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+
+    // The reference renders in the pane (collapsed by default — open it).
+    const reference = pane.getByTestId('stage-prompt-variables');
+    await expect(reference).toBeVisible();
+    await pane.getByTestId('stage-prompt-variables-summary').click();
+    const body = pane.getByTestId('stage-prompt-variables-body');
+    await expect(body).toBeVisible();
+
+    // All three variables with their tokens + categories.
+    await expect(body).toContainText('{ticket_ref}');
+    await expect(body).toContainText('substituted at delivery');
+    await expect(body).toContainText('{todo_id}');
+    await expect(body).toContainText('literal — runtime');
+    await expect(body).toContainText('{ROLE}');
+    await expect(body).toContainText('literal — roster naming');
+
+    // How-to-include examples + the passthrough rule + the "only these three"
+    // note.
+    await expect(body).toContainText('/api/tickets/{ticket_ref}');
+    await expect(body).toContainText('PATCH /api/todos/{todo_id}/status');
+    await expect(body).toContainText('pass through literally');
+    await expect(body).toContainText('Only these three variables exist');
+});
+
+// -- refine-settings-ux-and-prompt-variables (task 3.4): the destructive-act
+// confirmations — Restore default + Clear override each open the dialog;
+// dismissal (Cancel / outside click / Escape) makes NO call and emits NO
+// event (settings events are ticketless — the no-request assertion IS the
+// no-event proof, the suite's convention); confirming fires the endpoint and
+// the action lands (the confirm legs ride the existing save/restore/clear
+// specs); failure toasts through the shared channel and the dialog STAYS open
+// for correction. --------------------------------------------------------------
+
+test('the Restore default confirmation opens and every dismissal is inert (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // A scratch project_dir (the row reads `default` — the empty dir resolves
+    // stock); the baseline rides back at the end (the existing prompts spec's
+    // discipline).
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
+    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-restore-confirm-'));
+    await apiPut(request, '/api/settings/project_dir', { value: projectDir });
+
+    // Track POSTs — dismissal must issue NONE (and with no request, no event).
+    const posts: string[] = [];
+    page.on('request', (req) => {
+        if (req.method() === 'POST' && req.url().includes('/api/prompts/')) posts.push(req.url());
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-stage-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+
+    // The trigger opens the confirmation dialog: it names the stage + states
+    // the overwrite + the destroyed custom content + the no-undo story (with
+    // the honest git note).
+    await pane.getByTestId('stage-prompt-restore-brief').click();
+    const dialog = pane.getByTestId('stage-prompt-restore-confirm-brief');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Restore the brief prompt?');
+    await expect(dialog).toContainText('OVERWRITTEN');
+    await expect(dialog).toContainText('no undo in-app');
+
+    // Escape dismisses — no call, dialog gone.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // Cancel dismisses — no call.
+    await pane.getByTestId('stage-prompt-restore-brief').click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Outside click dismisses — no call.
+    await pane.getByTestId('stage-prompt-restore-brief').click();
+    await pane.getByRole('heading', { name: 'Stage prompts', level: 2 }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // No request fired; the state is unchanged (the badge still reads
+    // `default` — no project file was written).
+    expect(posts).toEqual([]);
+    await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('default');
+
+    // Cleanup: the project_dir baseline rides back.
+    if (projectDirBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/project_dir', {
+            value: String(projectDirBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+    rmSync(projectDir, { recursive: true, force: true });
+});
+
+test('the Restore default failure toasts and keeps the dialog open (row: settings)', async ({ page, request }) => {
+    // The GENUINE refusal (no mocked backend — the suite's failure pattern):
+    // with project_dir UNSET the restore door 422s ("the project_dir setting
+    // is unset — stage prompts live in the project's files").
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
+    await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-stage-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    await pane.getByTestId('stage-prompt-restore-brief').click();
+    const dialog = pane.getByTestId('stage-prompt-restore-confirm-brief');
+    await dialog.getByRole('button', { name: 'Overwrite with stock' }).click();
+
+    // The refusal toasts through the shared channel (the API's message
+    // verbatim); the dialog STAYS open for correction; the state is unchanged.
+    await expect(page.getByTestId('action-toasts')).toContainText('project_dir');
+    await expect(dialog).toBeVisible();
+    await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('default');
+
+    // Cleanup: the project_dir baseline rides back.
+    if (projectDirBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/project_dir', {
+            value: String(projectDirBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+});
+
+test('the Clear override confirmation opens and every dismissal is inert (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // A file-tier row to clear: the theme override rides the API (the Clear
+    // override control renders only while source=file).
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+    await apiPut(request, '/api/settings/theme', { value: 'dark' });
+
+    // Track DELETEs — dismissal must issue NONE (and with no request, no
+    // config_changed event).
+    const deletes: string[] = [];
+    page.on('request', (req) => {
+        if (req.method() === 'DELETE') deletes.push(req.url());
+    });
+
+    await page.goto('/settings');
+    // Appearance is the default section — the theme row renders there.
+    await expect(page.getByTestId('settings-row-theme').locator('span[title*="tier"]')).toHaveText('file');
+
+    // The trigger opens the confirmation dialog: it names the key + states the
+    // kanbyte.env entry's removal + the fallback + the manual re-entry (no
+    // in-app undo).
+    await page.getByTestId('settings-clear-theme').click();
+    const dialog = page.getByTestId('settings-clear-confirm-theme');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Clear the override for theme?');
+    await expect(dialog).toContainText('REMOVED');
+    await expect(dialog).toContainText('falls back to the built-in default');
+    await expect(dialog).toContainText('no in-app undo');
+
+    // Escape dismisses — no call, dialog gone.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // Cancel dismisses — no call.
+    await page.getByTestId('settings-clear-theme').click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Outside click dismisses — no call.
+    await page.getByTestId('settings-clear-theme').click();
+    await page.getByRole('heading', { name: 'Appearance', level: 2 }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // No request fired; the state is unchanged (the entry stands — the badge
+    // still reads `file`).
+    expect(deletes).toEqual([]);
+    await expect(page.getByTestId('settings-row-theme').locator('span[title*="tier"]')).toHaveText('file');
+
+    // Cleanup: the theme entry rides back to the default tier.
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+});
+
+test('the Clear override failure toasts and keeps the dialog open (row: settings)', async ({ page, request }) => {
+    // The theme override rides the API (the row renders source=file).
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+    await apiPut(request, '/api/settings/theme', { value: 'dark' });
+
+    // DELETE has no UI-reachable genuine refusal (the clear is idempotent —
+    // no invalid input, the key always parses), so this leg injects a
+    // TRANSIENT server failure at the network edge: everything downstream is
+    // real (the request path, performAction, the shared toast channel, the
+    // dialog state). The app under test stays the real served binary.
+    await page.route('**/api/settings/theme', async (route) => {
+        if (route.request().method() === 'DELETE') {
+            await route.fulfill({
+                status: 500,
+                contentType: 'application/json',
+                body: JSON.stringify({ message: 'the kanbyte.env write failed' }),
+            });
+        } else {
+            await route.continue();
+        }
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-clear-theme').click();
+    const dialog = page.getByTestId('settings-clear-confirm-theme');
+    await dialog.getByRole('button', { name: 'Remove the entry' }).click();
+
+    // The refusal toasts through the shared channel (the API's message
+    // verbatim); the dialog STAYS open for correction; the entry stands.
+    await expect(page.getByTestId('action-toasts')).toContainText('the kanbyte.env write failed');
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('settings-row-theme').locator('span[title*="tier"]')).toHaveText('file');
+
+    // Cleanup: unroute + the theme entry rides back to the default tier.
+    await page.unroute('**/api/settings/theme');
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+});
+
+// -- refine-settings-ux-and-prompt-variables (task 5.2): the model select
+// overflow — a native select sizes its CLOSED width to its longest option; a
+// long discovered-model name must never push the control past the card. The
+// fix: min-w-0 + a max-w bound + truncation (the open dropdown + the title
+// keep the full option text). ---------------------------------------------------
+
+test('a long discovered-model name never overflows the Agent runtime pane (row: settings)', async ({ page }) => {
+    // The screenshot's failure case: a NARROW viewport (below the md
+    // breakpoint — the stacked layout; the pane is the card the select must
+    // not exceed).
+    await page.setViewportSize({ width: 700, height: 900 });
+
+    // The failure case: a discovery listing carrying a LONG model name — the
+    // picker's options would size the closed select past the card edge. The
+    // e2e shim has no /api/model route (the setup spec pins the degraded-
+    // warning leg on it), so this leg injects the listing at the network edge
+    // (the same fault-injection family as the Clear-failure leg): everything
+    // downstream — the picker render, the flex row, the constraint — is the
+    // real served app.
+    const longName =
+        'Qwen4 35B A3B Strata — the fastest model running on this node right now, benchmarked at 83 tokens per second (llama-local/qwen4-35b-a3b-strata)';
+    await page.route('**/api/models', async (route) => {
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                models: [{ providerID: 'llama-local', modelID: 'qwen4-35b-a3b-strata', name: longName }],
+                default: null,
+                location: null,
+                warning: null,
+            }),
+        });
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    // Pick the long model — the closed select now carries the long text.
+    const picker = page.getByTestId('settings-model-picker');
+    await picker.selectOption('llama-local/qwen4-35b-a3b-strata');
+    await expect(picker).toHaveValue('llama-local/qwen4-35b-a3b-strata');
+
+    // The closed control stays inside its bound (max-w-64 = 16rem = 256px —
+    // the truncation keeps the visible text within it).
+    const box = await picker.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeLessThanOrEqual(257);
+
+    // NO horizontal overflow on the pane: scrollWidth ≤ clientWidth — the
+    // constrained select never exceeds the card (the pinned no-overflow check).
+    const pane = page.getByTestId('settings-pane-agent-runtime');
+    const overflow = await pane.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.unroute('**/api/models');
+});
+
+// -- refine-settings-ux-and-prompt-variables (task 6.3): the sticky action
+// bar — ALWAYS visible (sticky bottom) on EVERY section, section-aware save.
+// The registry side rides the existing legs (the preserved settings-save /
+// settings-cancel testids: one PUT per changed field — "every enterable key"
+// — + the partial-failure stand-and-toast leg); these pins cover the bar's
+// always-visible contract + the prompts pane's side of the bar (one PUT per
+// changed stage, no config_changed — the cargo side pins the no-event leg:
+// prompt writes emit no events, tests/api_prompts.rs). ------------------------
+
+test('the sticky action bar stays in view at the top and bottom of a long pane (row: settings)', async ({ page }) => {
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-stage-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    const bar = page.getByTestId('settings-action-bar');
+
+    // The pane is LONG (six eight-row editors) — the page scrolls.
+    await expect(pane.getByTestId('stage-prompt-row-done')).toBeVisible();
+
+    // TOP of the scroll: the bar is pinned in the viewport (always visible —
+    // item 5; no scrolling needed to reach Save).
+    await expect(bar).toBeInViewport();
+
+    // BOTTOM of the scroll: the bar rests at the end — still in the viewport.
+    const scrolled = await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        return window.scrollY > 0;
+    });
+    expect(scrolled).toBeTruthy();
+    await expect(bar).toBeInViewport();
+});
+
+test('the Stage prompts pane saves through the sticky bar — one PUT per changed stage, Cancel discards (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // The section's write doors need project_dir (422 when unset); a scratch
+    // dir OUTSIDE the repo (D1 isolation); the baseline rides back at the end.
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
+    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-sticky-bar-'));
+    await apiPut(request, '/api/settings/project_dir', { value: projectDir });
+
+    // The PUT counter (the bar's contract): ONE per changed stage.
+    let putCount = 0;
+    page.on('request', (req) => {
+        if (req.method() === 'PUT' && req.url().includes('/api/prompts/')) {
+            putCount += 1;
+        }
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-stage-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+
+    // Two changed stages in one save — no per-row Save remains (item 5).
+    await expect(pane.getByTestId('stage-prompt-save-brief')).toHaveCount(0);
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Sticky-bar brief — one PUT.');
+    await pane.getByTestId('stage-prompt-editor-spec').fill('Sticky-bar spec — one PUT.');
+
+    // Save commits the ACTIVE section: TWO PUTs (one per changed stage), both
+    // badges flip to `project` (auto-waiting across the post-save reload).
+    putCount = 0;
+    await page.getByTestId('settings-save').click();
+    await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
+    await expect(pane.getByTestId('stage-prompt-source-spec')).toHaveText('project');
+    expect(putCount).toBe(2);
+
+    // Cancel discards the ACTIVE section's drafts — no requests: edit the
+    // review stage, cancel, the editor reverts to the resolved content and the
+    // counter stands (the saved stages are untouched).
+    const reviewEditor = pane.getByTestId('stage-prompt-editor-review');
+    await reviewEditor.fill('Draft that Cancel must discard.');
+    await page.getByTestId('settings-cancel').click();
+    await expect(reviewEditor).not.toHaveValue('Draft that Cancel must discard.');
+    expect(putCount).toBe(2);
+
+    // Cleanup: the project_dir baseline rides back + the scratch dir goes.
     if (projectDirBaseline?.source === 'file') {
         await apiPut(request, '/api/settings/project_dir', {
             value: String(projectDirBaseline.value),

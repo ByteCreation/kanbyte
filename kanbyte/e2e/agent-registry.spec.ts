@@ -213,7 +213,7 @@ test('the settings Agents group adds, edits, disables, and removes registry agen
     // on save — cargo `api_settings`/`settings` carry the refusal legs). The
     // draft model needs no editor close before the toggle's reload — the
     // drafts are client state Inertia preserves across the reload, and the
-    // pane footer's Save fires the one PUT below.
+    // sticky bar's Save fires the one PUT below.
     await row.getByTestId(`agents-toggle-${name}`).click();
     await expect(row).not.toContainText('disabled');
     await defaultRow.locator('select').selectOption(name);
