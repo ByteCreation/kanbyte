@@ -204,7 +204,7 @@ the pre-`a7bddbf` icon-button contract (design.md D4b — the reviewer's
 pre-specified fallback executing). The Switch component STAYS (boolean rows,
 D4a unaffected).
 
-- [ ] 9.1 **Board.tsx**: revert the theme toggle to the icon-button contract —
+- [x] 9.1 **Board.tsx**: revert the theme toggle to the icon-button contract —
   a real `<button type="button">` with SunIcon/MoonIcon (the icon shows the
   TARGET: sun → light, moon → dark), conditional `aria-label`/`title` ('Switch
   to light theme' / 'Switch to dark theme'), `aria-pressed={isDark}` (aria-
@@ -214,15 +214,15 @@ D4a unaffected).
   icon-button treatment if one exists (class-swap discipline); the BEHAVIOR +
   a11y contract is what returns. The header control order + the Live indicator
   stay pinned (UNCHANGED).
-- [ ] 9.2 **Settings.tsx**: the SAME icon-button contract verbatim (the "the
+- [x] 9.2 **Settings.tsx**: the SAME icon-button contract verbatim (the "the
   board's contract verbatim" pattern), plus `data-testid="settings-theme-toggle"`.
   The Appearance pane's theme ROW is untouched (choice-type select, never a
   switch). The boolean-row Switches STAY (D4a).
-- [ ] 9.3 **e2e pins**: revert the theme-toggle pins — `settings.spec.ts` (the
+- [x] 9.3 **e2e pins**: revert the theme-toggle pins — `settings.spec.ts` (the
   theme toggle's `aria-checked` → `aria-pressed`; the conditional theme flip
   returns to the icon-button contract) + `design-system.spec.ts` (any theme
   assertions revert/adjust). The BOOLEAN-switch pins STAY (D4a unaffected).
-- [ ] 9.4 **GLOSSARY** (add-only): the "Switch" entry (L259) currently says
+- [x] 9.4 **GLOSSARY** (add-only): the "Switch" entry (L259) currently says
   Switch is adopted for "the boolean settings … AND both theme toggles" — after
   the revert the theme toggle is NOT a switch. Correct it via the supersession-
   note pattern (the entry stays as the historical record; add a note that the
@@ -240,7 +240,7 @@ Save renders blue-500 @ opacity-50 over the zinc-900/95 bar — a dim blue that
 reads as near-absent on a dark background. Because settings are draft-then-save,
 a missed Save = "nothing will save". (design.md D9.)
 
-- [ ] 9.5 **Button primitive disabled treatment** (design.md D9 — reviewer-
+- [x] 9.5 **Button primitive disabled treatment** (design.md D9 — reviewer-
   adjudicated mechanism (a) via (c)'s token vehicle): ONE disabled treatment
   system-wide, visibly present in BOTH themes — the enabled primary stays blue
   (D5 stands); the disabled primary must NEVER read as absent (H1 + H6). A
@@ -251,7 +251,7 @@ a missed Save = "nothing will save". (design.md D9.)
   saturated variant on dark); (b) raise-opacity is REJECTED (weaker partial fix
   + fractures consistency). The muted fill must stay distinguishable from the
   enabled primary AND legible against the bar in each theme.
-- [ ] 9.6 **Verify the sticky bar's Save in BOTH themes** (light + dark): the
+- [x] 9.6 **Verify the sticky bar's Save in BOTH themes** (light + dark): the
   disabled Save is visibly present (its fill reads against the bar in each
   theme); e2e pin if cheap (e.g. the disabled Save's computed background differs
   from the bar background in dark mode). No requirement-text change — a design
@@ -259,7 +259,7 @@ a missed Save = "nothing will save". (design.md D9.)
 
 ### 9C — gates (shared)
 
-- [ ] 9.7 `npm run types:check` + `npm run check` + `npm run build` clean;
+- [x] 9.7 `npm run types:check` + `npm run check` + `npm run build` clean;
   targeted Playwright (design-system + settings + controls) green;
   `openspec validate --all --strict` green; strays 0/0 before AND after. Cargo
   NOT required (zero Rust files — presentation-only; verify the diff has no

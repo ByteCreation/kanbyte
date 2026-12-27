@@ -42,6 +42,13 @@
     /* primary — save/CTA (blue: the conventional primary-action colour, H4) */
     --kb-primary: #2563eb; /* blue-600 */
     --kb-primary-hover: #1d4ed8; /* blue-700 */
+    /* primary-disabled (D9 — the disabled-Save legibility fix): a MUTED fill
+       at FULL opacity (never a transparency blend — the owner's dark-mode
+       report: the disabled Save "reads as near-absent" on the dark bar).
+       Light: blue-300 fill + blue-900 text — clearly distinct from the
+       enabled blue-600 AND legible on the white/95 bar. */
+    --kb-primary-disabled: #93c5fd; /* blue-300 */
+    --kb-primary-disabled-text: #1e3a8a; /* blue-900 */
 
     /* danger — destructive (red: the universal danger colour, H2/H6) */
     --kb-danger: #dc2626; /* red-600 — solid confirm fill */
@@ -50,6 +57,11 @@
     --kb-danger-text-strong: #b91c1c; /* red-700 — toast text on soft surfaces */
     --kb-danger-soft: #fef2f2; /* red-50 — trigger hover bg, toast bg */
     --kb-danger-border: #fecaca; /* red-200 — toast border */
+    /* danger-disabled (D9 — the SAME vehicle as primary-disabled: the solid
+       red fill has the same transparency-blend failure mode on dark
+       surfaces). Light: red-300 fill + red-900 text. */
+    --kb-danger-disabled: #fca5a5; /* red-300 */
+    --kb-danger-disabled-text: #7f1d1d; /* red-900 */
 
     /* success — go (green: PRESERVED — already semantic as go/advance) */
     --kb-success: #16a34a; /* green-600 — outline border */
@@ -69,6 +81,11 @@
 .dark {
     --kb-primary: #3b82f6; /* blue-500 */
     --kb-primary-hover: #2563eb; /* blue-600 */
+    /* primary-disabled (D9): a DESATURATED slate-blue at full opacity — it
+       reads clearly against the zinc-900/95 bar (the owner's report) while
+       staying clearly muted vs the enabled blue-500. White text: ~4.8:1. */
+    --kb-primary-disabled: #64748b; /* slate-500 */
+    --kb-primary-disabled-text: #ffffff;
 
     --kb-danger: #ef4444; /* red-500 */
     --kb-danger-hover: #dc2626; /* red-600 */
@@ -76,6 +93,11 @@
     --kb-danger-text-strong: #fca5a5; /* red-300 */
     --kb-danger-soft: #450a0a; /* red-950 */
     --kb-danger-border: #7f1d1d; /* red-900 */
+    /* danger-disabled (D9 — the same vehicle): muted red-700 at full
+       opacity — visible against zinc-900, clearly muted vs the enabled
+       red-500. White text: ~6.5:1. */
+    --kb-danger-disabled: #b91c1c; /* red-700 */
+    --kb-danger-disabled-text: #ffffff;
 
     --kb-success: #22c55e; /* green-500 */
     --kb-success-text: #4ade80; /* green-400 */
@@ -102,6 +124,8 @@
 @theme inline {
     --color-primary: var(--kb-primary);
     --color-primary-hover: var(--kb-primary-hover);
+    --color-primary-disabled: var(--kb-primary-disabled);
+    --color-primary-disabled-text: var(--kb-primary-disabled-text);
 
     --color-danger: var(--kb-danger);
     --color-danger-hover: var(--kb-danger-hover);
@@ -109,6 +133,8 @@
     --color-danger-text-strong: var(--kb-danger-text-strong);
     --color-danger-soft: var(--kb-danger-soft);
     --color-danger-border: var(--kb-danger-border);
+    --color-danger-disabled: var(--kb-danger-disabled);
+    --color-danger-disabled-text: var(--kb-danger-disabled-text);
 
     --color-success: var(--kb-success);
     --color-success-text: var(--kb-success-text);

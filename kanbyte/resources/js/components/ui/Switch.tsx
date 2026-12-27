@@ -4,9 +4,13 @@ import { FOCUS_RING } from './Button';
 
 // The Switch primitive (establish-design-system-and-ui-consistency D4): the
 // on/off control — boolean settings render through it (never a true/false
-// select), and the theme toggle is a switch too (dark = checked; the owner's
-// ruling). PRESENTATIONAL: the checked state + the change callback are owned
-// by the caller (the draft mechanism / lib/theme keep their behaviour — D8).
+// select). PRESENTATIONAL: the checked state + the change callback are owned
+// by the caller (the draft mechanism keeps its behaviour — D8).
+//
+// SCOPE (D4b, the owner's SECOND ruling 2026-12-27): BOOLEAN settings ONLY —
+// the theme toggles REVERTED to the iconic sun/moon aria-pressed button (a
+// mode choice, not an on/off setting; the settings control mirrors the board's
+// contract). The Convert ruling's theme-toggle clause is superseded.
 //
 // A11y contract: role="switch", aria-checked carries the state, the accessible
 // name is the `label` (stable — the state rides aria-checked, not the name),
@@ -22,10 +26,10 @@ interface Props {
     onCheckedChange: (next: boolean) => void;
     /** The accessible name (aria-label + title fallback). */
     label: string;
-    /** The visual affordance inside the knob (the theme switch's sun/moon). */
+    /** The visual affordance inside the knob (generic — no current caller). */
     icon?: ReactNode;
     disabled?: boolean;
-    /** The title override (the theme switch's conditional hint). */
+    /** The title override (defaults to the label). */
     title?: string;
     testId?: string;
 }

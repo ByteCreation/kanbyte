@@ -181,8 +181,9 @@ test('the board theme toggle writes the setting and survives a reload (row: sett
     await expect(page.locator('html')).not.toHaveClass(/dark/);
 
     // The board's toggle: optimistic flip + PUT /api/settings/theme.
-    // (D4: the toggle is a Switch — role="switch", aria-checked the state.)
-    await page.getByRole('switch', { name: 'Switch to dark theme' }).click();
+    // (D4b REVERT: the toggle is the icon button again — aria-pressed the
+    // dark state; the conditional label names the TARGET.)
+    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     // Persistence lives SERVER-SIDE (D3): a fresh load still renders dark —
@@ -644,11 +645,12 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
     // Baseline: no override → follow-OS (the Playwright boot renders light).
     await expect(page.locator('html')).not.toHaveClass(/dark/);
     const toggle = page.getByTestId('settings-theme-toggle');
-    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
-    // The board's contract reused (D4): optimistic flip + PUT
-    // /api/settings/theme (the settings e2e pattern) — aria-checked IS the
-    // dark state (the Switch control, D4), and the .dark class flips with it
+    // The board's contract reused (D4b REVERT — the icon button, the mirror
+    // control): optimistic flip + PUT /api/settings/theme (the settings e2e
+    // pattern) — aria-pressed IS the dark state (the main board-ui spec's
+    // assistive-technology wording), and the .dark class flips with it
     // (applyTheme).
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/theme'),
@@ -658,7 +660,7 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
     expect(put.ok()).toBeTruthy();
     // The optimistic write carries the TARGET value (reviewer observation).
     expect(put.request().postDataJSON()).toEqual({ value: 'dark' });
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);

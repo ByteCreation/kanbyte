@@ -1359,19 +1359,23 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         mirroring the board header's theme-then-gear order. Both
                         buttons reuse the board's icon-button classes verbatim. */}
                     <div className="ml-auto flex items-center gap-3">
-                        {/* Theme toggle (D4 — the board's contract verbatim, the
-                            control CONVERTED to the Switch per the owner's
-                            ruling): the icon shows the TARGET (sun → light,
-                            moon → dark); aria-checked IS the dark state; the
-                            toggle writes optimistically through PUT
-                            /api/settings/theme (revert + toast on failure —
+                        {/* Theme toggle (D4 — the board's contract verbatim;
+                            REVERTED to the icon button per the owner's SECOND
+                            ruling in establish-design-system-and-ui-consistency
+                            D4b): the icon shows the TARGET (sun → light, moon →
+                            dark); aria-pressed IS the dark state; the token
+                            system's icon-button treatment via the Button
+                            primitive. The toggle writes optimistically through
+                            PUT /api/settings/theme (revert + toast on failure —
                             lib/theme; the write is unchanged, D8). */}
-                        <Switch
-                            checked={theme === 'dark'}
-                            onCheckedChange={toggle}
-                            label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                        <Button
+                            variant="ghost"
                             icon={theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-                            testId="settings-theme-toggle"
+                            onClick={toggle}
+                            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            aria-pressed={theme === 'dark'}
+                            data-testid="settings-theme-toggle"
                         />
                         {/* Close-x (D3; item 3 reconciled): the project's
                             XIcon (not a raw "×"), labelled "Close settings",

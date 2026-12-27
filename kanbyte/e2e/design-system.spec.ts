@@ -2,11 +2,11 @@
 // tasks 2.4/3.4/4.4 — the component-test leg): the §1–§4 surfaces driven
 // against the app AS SERVED — the boolean Switch contract (role/aria-checked/
 // keyboard + the UNCHANGED wire: the same PUT with the 'true'/'false' string,
-// D8), the theme toggle as a Switch (dark = checked, the optimistic write
-// kept), the AgentRemove unification into the ONE ConfirmPopup (the inline
-// two-step was the outlier — dismissal makes NO call and emits NO event), the
-// outside-click dismissal path, and the ONE red scale (the destructive
-// triggers share the danger text treatment).
+// D8), the theme toggle as the icon button (D4b REVERT — aria-pressed = the
+// dark state, the optimistic write kept), the AgentRemove unification into the
+// ONE ConfirmPopup (the inline two-step was the outlier — dismissal makes NO
+// call and emits NO event), the outside-click dismissal path, and the ONE red
+// scale (the destructive triggers share the danger text treatment).
 //
 // Against the real binary + real SQLite (platform-and-testing R4); the
 // fixtures go through the parity endpoints; the suite runs with
@@ -15,7 +15,7 @@
 // gate server-side and nothing spawns.
 import { expect, test } from '@playwright/test';
 
-import { apiDelete, apiPost, type TicketResource } from './helpers/api';
+import { apiDelete, apiPost, apiPut, type TicketResource } from './helpers/api';
 import { uniqueSlug, uniqueTitle } from './helpers/fixtures';
 
 test('a boolean setting renders as an operable switch with the wire contract unchanged (row: settings)', async ({
@@ -67,22 +67,26 @@ test('a boolean setting renders as an operable switch with the wire contract unc
     await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
 });
 
-test('the board theme toggle is a switch operable from the keyboard (row: settings)', async ({ page, request }) => {
+test('the board theme toggle is an icon button operable from the keyboard (row: settings)', async ({
+    page,
+    request,
+}) => {
     // Idempotent clean slate: no override → follow-OS (the boot renders light).
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
 
     await page.goto('/');
     await expect(page.locator('html')).not.toHaveClass(/dark/);
 
-    // The board's theme control is a Switch (D4b — dark = checked); the board
-    // page carries exactly one switch.
-    const toggle = page.getByRole('switch');
-    await expect(toggle).toHaveCount(1);
-    await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await expect(toggle).toHaveAttribute('aria-label', 'Switch to dark theme');
+    // D4b REVERT: the board's theme control is the icon button again (the
+    // owner's SECOND ruling — a mode choice, not an on/off setting); the
+    // board page carries NO switch at all (the boolean rows live in settings).
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    const toggle = page.getByRole('button', { name: 'Switch to dark theme' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
     // Keyboard activation keeps the optimistic write (lib/theme unchanged,
     // D8): PUT /api/settings/theme with the TARGET value + the .dark class.
+    // (Space/Enter activate a real button — the icon-button contract.)
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/theme'),
     );
@@ -91,9 +95,12 @@ test('the board theme toggle is a switch operable from the keyboard (row: settin
     const put = await putResponse;
     expect(put.ok()).toBeTruthy();
     expect(put.request().postDataJSON()).toEqual({ value: 'dark' });
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    // The label names the TARGET (sun → light): it flips with the state.
-    await expect(toggle).toHaveAttribute('aria-label', 'Switch to light theme');
+    // aria-pressed IS the dark state (the main board-ui spec's wording); the
+    // label names the TARGET (sun → light) — it flips with the state, so the
+    // post-flip assertions re-target by the NEW name.
+    const flipped = page.getByRole('button', { name: 'Switch to light theme' });
+    await expect(flipped).toHaveAttribute('aria-pressed', 'true');
+    await expect(flipped).toHaveAttribute('aria-label', 'Switch to light theme');
     await expect(page.locator('html')).toHaveClass(/dark/);
 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
@@ -200,4 +207,32 @@ test('the destructive triggers share the one red scale (row: board)', async ({ p
     await page.keyboard.press('Escape');
 
     await apiDelete(request, `/api/agents/${name}`).catch(() => undefined);
+});
+
+test('the disabled sticky Save reads as visibly present in BOTH themes (row: settings)', async ({ page, request }) => {
+    // D9 (the owner's dark-mode report — "I cannot see a save button in
+    // setting at all"): the disabled primary Save must NEVER read as absent
+    // on the bar — the muted disabled fill renders at FULL opacity (no
+    // transparency blend) and stays legible against the bar in each theme.
+    // A fresh /settings load carries no drafts → Save is disabled (the
+    // pre-existing disabled-until-hasChanges behaviour). The muted tokens:
+    // light = blue-300 #93c5fd; dark = slate-500 #64748b — each clearly
+    // distinct from the enabled primary (blue-600 / blue-500).
+    const disabledFill = { dark: 'rgb(100, 116, 139)', light: 'rgb(147, 197, 253)' };
+    for (const theme of ['dark', 'light'] as const) {
+        await apiPut(request, '/api/settings/theme', { value: theme });
+        await page.goto('/settings');
+        const save = page.getByTestId('settings-save');
+        await expect(save).toBeDisabled();
+        const [saveFill, barFill] = await Promise.all([
+            save.evaluate((element) => getComputedStyle(element).backgroundColor),
+            page.getByTestId('settings-action-bar').evaluate((element) => getComputedStyle(element).backgroundColor),
+        ]);
+        // The mandatory check: the disabled fill DIFFERS from the bar (and is
+        // the muted token's value — visibly present, not blended away).
+        expect(saveFill).not.toBe(barFill);
+        expect(saveFill).toBe(disabledFill[theme]);
+    }
+
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
 });

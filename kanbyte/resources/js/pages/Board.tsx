@@ -7,7 +7,6 @@ import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
 import { GearIcon, MoonIcon, SunIcon } from '../components/board/icons';
 import { Button } from '../components/ui/Button';
-import { Switch } from '../components/ui/Switch';
 import { useEventStream } from '../hooks/useEventStream';
 import { useTheme } from '../lib/theme';
 import type {
@@ -140,19 +139,23 @@ export default function Board({
 
                     <div className="ml-auto flex items-center gap-3">
                         {/* Theme toggle (add-theme-toggle D4; migrated to the
-                            settings store by add-settings-page D3; CONVERTED to
-                            the Switch per the owner's ruling in
-                            establish-design-system-and-ui-consistency D4): the
-                            icon shows the TARGET — sun → light, moon → dark;
-                            aria-checked IS the dark state (spec: assistive
-                            technology). The toggle writes through PUT
+                            settings store by add-settings-page D3; REVERTED to
+                            the icon button per the owner's SECOND ruling in
+                            establish-design-system-and-ui-consistency D4b —
+                            the icon shows the TARGET, sun → light, moon →
+                            dark; aria-pressed IS the dark state — the main
+                            board-ui spec's assistive-technology wording; the
+                            token system's icon-button treatment via the Button
+                            primitive). The toggle writes through PUT
                             /api/settings/theme (optimistic; revert + toast on
                             failure — lib/theme; the write is unchanged, D8). */}
-                        <Switch
-                            checked={isDark}
-                            onCheckedChange={toggle}
-                            label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                        <Button
+                            variant="ghost"
                             icon={isDark ? <SunIcon /> : <MoonIcon />}
+                            onClick={toggle}
+                            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                            aria-pressed={isDark}
                         />
 
                         {/* Settings affordance (board-ui add-settings-page): the

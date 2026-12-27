@@ -20,6 +20,17 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 // aria-busy + the pending label (the ActionButton pattern — H1 visibility of
 // system status). The focus ring is the system ring (task 1.3: the sticky
 // save bar's treatment).
+//
+// DISABLED treatment (D9 — the owner's dark-mode report: the disabled Save
+// "reads as near-absent" on the dark bar): disabled buttons NEVER blend with
+// transparency. The saturated SOLID-fill variants (primary, destructive)
+// carry a dedicated muted-fill token at FULL opacity per theme (light:
+// *-300 fill + *-900 text; dark: a muted mid-tone fill + white text) — the
+// muted fill still signals "disabled" (H1 + H6) while staying clearly
+// present against the bar in BOTH themes. The neutral OUTLINE/ghost variants
+// keep the `disabled:opacity-50` dim: their disabled signal is the border/
+// text dimming (no saturated fill to blend), and zinc at 50% stays legible
+// against both the white and the zinc-900 surfaces.
 
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'success' | 'ghost';
 export type ButtonSize = 'sm' | 'md';
@@ -30,7 +41,7 @@ export type ButtonAlign = 'center' | 'start';
 export const FOCUS_RING =
     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500';
 
-const BASE = `inline-flex items-center gap-1.5 rounded font-medium transition-colors disabled:opacity-50 ${FOCUS_RING}`;
+const BASE = `inline-flex items-center gap-1.5 rounded font-medium transition-colors ${FOCUS_RING}`;
 
 /** Label alignment: centered like every button by default; `start` left-aligns
  *  full-width menu rows (the TodoRow popup's choice buttons) — a prop, not a
@@ -53,17 +64,26 @@ const ICON_SIZES: Record<ButtonSize, string> = {
 };
 
 const VARIANTS: Record<ButtonVariant, string> = {
-    primary: 'bg-primary text-white hover:bg-primary-hover',
+    // D9: the SOLID-fill variants carry a muted disabled fill at FULL opacity
+    // (never a transparency blend — the disabled state must stay visibly
+    // present on the bar in both themes); the outline/ghost variants keep the
+    // opacity dim (their disabled signal is the border/text dimming — legible
+    // in both themes; no saturated fill to blend).
+    primary:
+        'bg-primary text-white enabled:hover:bg-primary-hover disabled:bg-primary-disabled disabled:text-primary-disabled-text',
     secondary:
-        'border border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800',
-    destructive: 'bg-danger text-white hover:bg-danger-hover',
-    success: 'border border-success text-success-text hover:bg-success-soft',
-    ghost: 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',
+        'border border-zinc-300 text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800',
+    destructive:
+        'bg-danger text-white enabled:hover:bg-danger-hover disabled:bg-danger-disabled disabled:text-danger-disabled-text',
+    success: 'border border-success text-success-text hover:bg-success-soft disabled:opacity-50',
+    ghost: 'text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800',
 };
 
 /** The danger tint (D3's trigger treatment): replaces the variant's colour
- *  classes with the danger text/soft scale — one red family for triggers. */
-const DANGER_GHOST = 'text-danger-text hover:bg-danger-soft';
+ *  classes with the danger text/soft scale — one red family for triggers.
+ *  Disabled keeps the opacity dim (a text treatment, not a saturated fill —
+ *  D9's rule: only the solid fills carry the muted-fill token). */
+const DANGER_GHOST = 'text-danger-text hover:bg-danger-soft disabled:opacity-50';
 
 interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {
     variant?: ButtonVariant;
