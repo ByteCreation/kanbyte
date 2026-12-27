@@ -3,17 +3,18 @@
 **Recorded 2026-12-24 at session close; REFRESHED 2026-12-24 after the
 redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
 (add-stage-prompt-files landed `ea03d4a`; refine-settings-ux-and-prompt-variables
-package `686aa90` green-lit).** Read this first in any
+package `686aa90` green-lit + implementation `1c72178` landed).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `686aa90` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `1c72178` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
-  redesign) + HANDOFF `5c29af8` + refine package `686aa90` (green-lit). This
+  redesign) + HANDOFF `5c29af8` + refine package `686aa90` (green-lit) +
+  **implementation `1c72178`** (the owner's 5-item settings-UX batch). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -26,11 +27,13 @@ in a fully landed, deployed, verified state.
   promote/archive without a deliberate owner decision), **add-stage-prompt-files**
   (package `451b259` + implementation `ea03d4a`; tasks **25/25 checked**; builder
   Reviewer GREEN LIGHT + coordinator gate re-run at commit), and
-  **refine-settings-ux-and-prompt-variables** (package `686aa90`, green-lit
-  2026-12-27 after one corrections round — the owner's 5-item user-testing batch:
-  variables reference + hybrid substitution, destructive-act confirmations,
-  settings header, dropdown overflow, sticky save; implementation IN FLIGHT —
-  builder briefed 2026-12-27). Promotion order is STRICT: redesign →
+  **refine-settings-ux-and-prompt-variables** (package `686aa90` +
+  implementation `1c72178`; tasks **24/24 checked**; builder Reviewer GREEN
+  LIGHT — all six judgment calls admitted, no fold-ins — + coordinator gate
+  re-run at commit: cargo 428/0, Playwright 61, strays 0/0 ×2; the owner's
+  5-item user-testing batch: variables reference + hybrid substitution,
+  destructive-act confirmations, settings header, dropdown overflow, sticky
+  save). Promotion order is STRICT: redesign →
   add-stage-prompt-files → refine (each stacks on the prior's wording) — all
   owner-gated (TODO #4).
 - **Landed since the 2026-12-22 close** (`e3d634a` → `d11d89e`): the settings-UX
@@ -87,7 +90,7 @@ in a fully landed, deployed, verified state.
   `migrate --force` — **`serve` does NOT auto-migrate**; status CHECK now
   `pending/green-lit/in-progress/done/inactive`; `artifacts_ticket_reference_stage_unique`
   + `tickets_reference_unique` present; data preserved: 2 tickets / 3 edges /
-  1 legacy `ticket_closed` event row). **Restarted 2026-12-27 10:17 (PID 456789) onto the add-stage-prompt-files tree** — Builder Reviewer restart per the documented procedure; binary newer than every .rs (`find -newer` verified); current tree serving (new prompts routes live — versions route 404 confirmed); no new migration in the change (stage_prompts table inert); scheduler sweep stays OFF; OpenCode :49374 + herdr up; strays 0/0 at the commit gates. **No post-`ea03d4a` redeploy needed** (the fold-in was docs-only; the running binary matches the committed tree). The earlier 09:38
+  1 legacy `ticket_closed` event row). **Restarted 2026-12-27 10:17 (PID 456789) onto the add-stage-prompt-files tree** — Builder Reviewer restart per the documented procedure; binary newer than every .rs (`find -newer` verified); current tree serving (new prompts routes live — versions route 404 confirmed); no new migration in the change (stage_prompts table inert); scheduler sweep stays OFF; OpenCode :49374 + herdr up; strays 0/0 at the commit gates. **Restarted AGAIN 2026-12-27 ~12:00 (PID 889167) onto the refine-settings-ux-and-prompt-variables tree** — the Builder Reviewer found the 10:17 binary stale (predating the 11:46 build) and restarted per the documented procedure. Coordinator-verified post-commit (`1c72178`): binary newer than every .rs; `public/build` rebuilt 12:06 (the gate's `npm run build`) and the RUNNING server serves the new Settings chunk with the new markers (curl-verified — assets are served from disk under `/build/`, so the rebuild is live with NO further restart); no new migration in the change (`migrate --force` would be a no-op); scheduler sweep stays OFF; strays 0/0 at the commit gates. The earlier 09:38
   redeploy seeded `kanbyte/kanbyte.env` — 3 keys, no secrets, ROOT 200 with NO
   `/setup` redirect.
   Restart pattern (NEVER `pkill -f`): `pgrep -x kanbyte` → `kill <pid>` →
@@ -225,6 +228,16 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   env-only.
 - **Escalation rule**: a test/build never patches the app under test — app gaps
   are STOP-and-report, they become separate changes.
+- **Destructive acts require confirmation** (owner doctrine, binding repo-wide —
+  landed with `1c72178`: settings spec requirement + GLOSSARY "Destructive action
+  confirmation"). Every destructive act without in-app undo MUST present a dialog
+  stating what is destroyed, that there is no undo, and a cancel opportunity
+  (dismiss = no call, no event; the DeleteControl contract). Canonical instance:
+  `resources/js/components/board/DeleteControl.tsx`; the settings-local
+  `DestructiveConfirm` gates Restore-default + Clear-override. Audit rows in
+  `openspec/changes/refine-settings-ux-and-prompt-variables/design.md` record
+  the deferrals (CLI `--force`, agents/destroy, tokens/revoke — confirmation
+  required when that UI ships). New changes inherit the policy.
 - After ANY `src/` change lands: rebuild (`cargo build`) + redeploy dev :8000
   (restart pattern above) + verify endpoints 200. After any frontend change:
   `npm run build` before Playwright (e2e serves from `public/build`).
