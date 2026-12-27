@@ -5,13 +5,14 @@ redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
 (add-stage-prompt-files landed `ea03d4a`; refine-settings-ux-and-prompt-variables
 package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and-stage-models
 package `9207451` + implementation `a0a1005` landed; design-system package
-`3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed).** Read this first in any
+`3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed; branding
+package `b7b1a37` + implementation `28df5e3` landed).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `c38460b` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `28df5e3` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
@@ -21,8 +22,10 @@ in a fully landed, deployed, verified state.
   (the owner's second 5-item batch + the Agent-label fold-in) + HANDOFF `c8849f9`
   + design-system package `3cd61f5` + HANDOFF `b26201b` + implementation
   `a7bddbf` (the owner's UI/UX design-system directive) + HANDOFF `0146fa7`
-  + correction round `58642de` + fold `f419d7f` + **§9 correction round
-  `c38460b`** (D4b theme-toggle revert + D9 disabled-Save legibility). This
+  + correction round `58642de` + fold `f419d7f` + §9 correction round
+  `c38460b` (D4b theme-toggle revert + D9 disabled-Save legibility) + HANDOFF
+  `2641fab` + branding package `b7b1a37` + **implementation `28df5e3`** (the
+  owner's brand directive: KanByte → Kanbyte + Kb monogram + favicon). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -30,7 +33,7 @@ in a fully landed, deployed, verified state.
   NON-empty). The earlier "ADDED-ONLY stacking / archive intentionally EMPTY"
   note predated it. Promotion/archiving remains an owner-gated milestone
   decision — never unprompted; the next candidate is redesign-single-ticket-lifecycle.
-- **Five active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
+- **Six active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
   (package `7f1d5d2` + implementation `868136c`; tasks **47/47 checked** — do NOT
   promote/archive without a deliberate owner decision), **add-stage-prompt-files**
   (package `451b259` + implementation `ea03d4a`; tasks **25/25 checked**; builder
@@ -59,12 +62,32 @@ in a fully landed, deployed, verified state.
   system-wide solid-fills-never-blend rule). The owner's UI/UX design-system
   directive: one component system (ui/ primitives), semantic colour tokens
   (blue=primary/save), unified destructive treatment + ConfirmPopup across
-  all three forms, on/off → switches (theme toggle CONVERTS — owner ruled
-  2026-12-27), both themes systematic + Error.tsx dark-mode fix,
-  HCI-grounded; presentation-only, E-gate OUT, validate 15/15).
+  all three forms, on/off → switches (BOOLEAN settings; the theme toggle
+  REVERTS to the icon button per the owner's second D4b ruling), both themes
+  systematic + Error.tsx dark-mode fix, HCI-grounded; presentation-only,
+  E-gate OUT, validate 15/15), and **normalize-brand-name-and-add-logo**
+  (package `b7b1a37` + implementation `28df5e3`; tasks **28/28 checked**;
+  SPEC-REVIEWER UNCONDITIONAL GREEN LIGHT — R1 + the coordinator's
+  extended-surface addendum applied + confirmed (tickets.rs:148 RENAME —
+  free-text event content, not a parsed channel; E-gate OUT holds) — +
+  builder Reviewer GREEN LIGHT, all eleven judgment calls admitted, no
+  fold-ins — + coordinator gate re-run at commit: cargo 446/0, Playwright
+  70, strays 0/0 ×2. The owner's brand directive: KanByte → Kanbyte across
+  every display surface (headers, page titles, dialog copy, session titles
+  → "KB-7 Kanbyte", CLI, docs, specs) + the "Kb" brand-abbreviation + a
+  hand-authored geometric "Kb" monogram (SVG + 32x32 PNG + apple-touch-icon
+  links in the head; favicon.ico REPLACED with the Kb mark at 16/32/48; NO
+  header mark — favicon-only scope). EXCLUSIONS held: the "KanByte agent"
+  event actor (wire identifier — byte-identical, empty diffs on all four
+  wire files), all KANBYTE_* env identifiers (counts match HEAD; the flagged
+  transient sed incident fully reversed), the KB- ticket prefix. Src
+  touched → cargo gates required + green; the reviewer's restart during its
+  gate run put the branded binary on dev (PID 2584145, served head carries
+  the icon links); the post-commit close-out is a no-op restart (verify +
+  record only). validate 16/16).
   Promotion order is STRICT: redesign →
-  add-stage-prompt-files → refine-settings-ux → stage-models → design-system
-  (each stacks on the
+  add-stage-prompt-files → refine-settings-ux → stage-models → design-system →
+  branding (each stacks on the
   prior's wording) — all owner-gated (TODO #4). OPEN ITEM for the owner
   (non-blocking): the general "settings → md" migration is OUT of scope (would
   contradict `d15332a`) — recorded in the proposal, never unprompted.
@@ -203,9 +226,11 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   requirement lineage — fourth in the order), THEN
   **establish-design-system-and-ui-consistency** (package `3cd61f5` +
   implementation `a7bddbf` + §9 correction `c38460b`; presentation-only — its "Draft-then-save editing" MODIFIED is a
-  triple-stack on the same lineage, its other two settings MODIFIEDs + the
-  board-ui MODIFIED sit on clean bases; fifth/last in the order). Never do it
-  unprompted.
+  triple-stack on the same lineage, its other two settings MODIFIEDs sit on
+  clean bases; the board-ui delta DROPPED per the D4b reversal; fifth in the
+  order), THEN **normalize-brand-name-and-add-logo** (package `b7b1a37` +
+  implementation `28df5e3`; a NEW branding capability, ADDED-only — no
+  MODIFIEDs, clean base; sixth/last in the order). Never do it unprompted.
 - **Ticket-content-edit follow-up** (add-agent-registry D4 pushback): spec as a
   small change only if the UX gap bites.
 - **Known cosmetic items** (park unless they bite): `agent-registry.spec.ts`
@@ -272,9 +297,12 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   protocol** — a lane does not act on a ruling until it has acked (the cross-fire
   lesson of the 2026-12-24 arc).
 - **`openspec validate --all --strict` green** on any artifact change (currently
-  21/21). GLOSSARY **ADD-ONLY** (supersession entries added; existing definitions
-  untouched — two owner-approved precision-fix exceptions kept: the "Live spawn"
-  fix `34f8dcf`, and the `kanbyte.env` entry's `KANBYTE_ENV` name fix `869fd2c`).
+  16/16 = 10 main specs + 6 active changes). GLOSSARY **ADD-ONLY** (supersession
+  entries added; existing definitions untouched — owner-approved precision-fix
+  exceptions kept: the "Live spawn" fix `34f8dcf`, the `kanbyte.env` entry's
+  `KANBYTE_ENV` name fix `869fd2c`, and the branding in-place spelling
+  correction `28df5e3` — the glossary describes the CURRENT brand, and a new
+  "Brand name" entry preserves the rename history).
   Flow diagrams pinned/untouched. Landed deltas are NOT rewritten — the only
   exception pattern is a mechanical owner-approved name precision fix (the
   proposal's rename-note pattern).
