@@ -2,31 +2,37 @@
 
 **Recorded 2026-12-24 at session close; REFRESHED 2026-12-24 after the
 redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
-(add-stage-prompt-files: package `451b259` green-lit; implementation
-`ea03d4a` landed).** Read this first in any
+(add-stage-prompt-files landed `ea03d4a`; refine-settings-ux-and-prompt-variables
+package `686aa90` green-lit).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `ea03d4a` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `686aa90` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
-  + package `451b259`, then **implementation `ea03d4a`** (the first code commit
-  since the redesign). This HANDOFF amendment follows as the next docs commit
-  (the `6f2c5ad` pattern: the snapshot records the head, not its own commit).
+  + package `451b259` + implementation `ea03d4a` (first code commit since the
+  redesign) + HANDOFF `5c29af8` + refine package `686aa90` (green-lit). This
+  HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
+  snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
   into the 10 main specs and archived all 21 (`openspec/changes/archive/` is
   NON-empty). The earlier "ADDED-ONLY stacking / archive intentionally EMPTY"
   note predated it. Promotion/archiving remains an owner-gated milestone
   decision — never unprompted; the next candidate is redesign-single-ticket-lifecycle.
-- **Two active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
+- **Three active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
   (package `7f1d5d2` + implementation `868136c`; tasks **47/47 checked** — do NOT
-  promote/archive without a deliberate owner decision) and **add-stage-prompt-files**
+  promote/archive without a deliberate owner decision), **add-stage-prompt-files**
   (package `451b259` + implementation `ea03d4a`; tasks **25/25 checked**; builder
-  Reviewer GREEN LIGHT + coordinator gate re-run at commit). Promotion order is
-  STRICT: redesign FIRST (its delta rewords the requirements add-stage-prompt-files'
-  MODIFIEDs stack on), then add-stage-prompt-files — both owner-gated (TODO #4).
+  Reviewer GREEN LIGHT + coordinator gate re-run at commit), and
+  **refine-settings-ux-and-prompt-variables** (package `686aa90`, green-lit
+  2026-12-27 after one corrections round — the owner's 5-item user-testing batch:
+  variables reference + hybrid substitution, destructive-act confirmations,
+  settings header, dropdown overflow, sticky save; implementation IN FLIGHT —
+  builder briefed 2026-12-27). Promotion order is STRICT: redesign →
+  add-stage-prompt-files → refine (each stacks on the prior's wording) — all
+  owner-gated (TODO #4).
 - **Landed since the 2026-12-22 close** (`e3d634a` → `d11d89e`): the settings-UX
   arc (add-developer-section-deep-links `bd0e14a` + restructure-settings-rows
   `55417dd` + add-settings-header-controls `04d1baa` + owner-directed no-delta
@@ -153,7 +159,10 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   history-delta one-liner if the history delta is reopened — residue R4),
   THEN **add-stage-prompt-files** (package `451b259` + implementation
   `ea03d4a`, 25/25; its agent-integration + history MODIFIEDs stack on the
-  redesign's reworded text — it cannot promote first). Never do it unprompted.
+  redesign's reworded text — it cannot promote first), THEN
+  **refine-settings-ux-and-prompt-variables** (package `686aa90`, green-lit;
+  its settings delta MODIFIES the requirement add-stage-prompt-files added in
+  its own settings delta — third in the order). Never do it unprompted.
 - **Ticket-content-edit follow-up** (add-agent-registry D4 pushback): spec as a
   small change only if the UX gap bites.
 - **Known cosmetic items** (park unless they bite): `agent-registry.spec.ts`
