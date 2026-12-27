@@ -40,7 +40,7 @@ Brief cards SHALL offer Create Spec; Spec cards Create Tasks; Tasks/Review/Test 
 
 ### Requirement: Review link prompt channel
 
-The Review link on every card SHALL open a central prompt to the owning KanByte agent to review and edit the ticket.
+The Review link on every card SHALL open a central prompt to the owning Kanbyte agent to review and edit the ticket.
 
 #### Scenario: Review prompt sent
 
@@ -226,7 +226,7 @@ Each artifact row SHALL render the wireframe's expand chevron and SHALL expand t
 
 ### Requirement: Board header control order
 
-The board header SHALL lay out its controls left to right: the KanByte brand title, the Live connection indicator, the New Brief creation affordance, and the tag filter (the All control plus the tag tabs as they appear). The theme toggle and the settings affordance SHALL be right-aligned, with the settings affordance at the furthest-right position. Repositioning SHALL NOT change any control's behavior, endpoint wiring, or assistive-technology labels.
+The board header SHALL lay out its controls left to right: the Kanbyte brand title, the Live connection indicator, the New Brief creation affordance, and the tag filter (the All control plus the tag tabs as they appear). The theme toggle and the settings affordance SHALL be right-aligned, with the settings affordance at the furthest-right position. Repositioning SHALL NOT change any control's behavior, endpoint wiring, or assistive-technology labels.
 
 #### Scenario: Header renders in the pinned order
 

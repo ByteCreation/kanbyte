@@ -210,7 +210,7 @@ async fn the_ui_and_agent_paths_produce_identical_pipeline_events(app: Applicati
     app.post("/api/tickets/KB-1/create-spec").await.assert_ok();
     app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
 
-    // Ticket B — the agent API path (scoped token ⇒ KanByte agent), identical
+    // Ticket B — the agent API path (scoped token ⇒ Kanbyte agent), identical
     // input on equivalent state.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)

@@ -49,7 +49,7 @@ pub struct UpdateTicket {
 }
 
 /// Review-prompt channel input (board-ui R4): the text submitted through
-/// the Review link to the owning KanByte agent.
+/// the Review link to the owning Kanbyte agent.
 #[laravel::input]
 #[validate(anyone)]
 pub struct ReviewPrompt {
@@ -163,7 +163,7 @@ pub async fn restore(Params(reference): Params<String>) -> laravel::Result<Json<
 }
 
 /// `POST /api/tickets/{reference}/review-prompt` — the review-link channel
-/// (board-ui R4/F8): a central prompt to the owning KanByte agent to review
+/// (board-ui R4/F8): a central prompt to the owning Kanbyte agent to review
 /// and edit the ticket; the submitted text is logged as an event. Phase
 /// E-1b: after the event is recorded, the message is ALSO delivered to the
 /// owning agent's OpenCode session when there is one to deliver to

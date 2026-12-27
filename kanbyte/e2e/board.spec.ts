@@ -21,6 +21,17 @@ test('the board renders the six stage columns in pipeline order (row 1)', async 
     }
 });
 
+test('the served head emits the Kb brand icon links (branding)', async ({ page }) => {
+    await page.goto('/');
+    // normalize-brand-name-and-add-logo D5: explicit icon <link> tags — SVG
+    // primary + PNG fallback + apple-touch-icon, all pointing at the Kb mark.
+    await expect(page.locator('link[rel="icon"][type="image/svg+xml"][href="/favicon.svg"]')).toHaveCount(1);
+    await expect(
+        page.locator('link[rel="icon"][type="image/png"][sizes="32x32"][href="/favicon-32x32.png"]'),
+    ).toHaveCount(1);
+    await expect(page.locator('link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]')).toHaveCount(1);
+});
+
 test('the tag filter narrows the board and keeps the full vocabulary (row 2)', async ({ page, request }) => {
     const tag = uniqueSlug('e2e-filter');
     const firstTitle = uniqueTitle('filtered a');

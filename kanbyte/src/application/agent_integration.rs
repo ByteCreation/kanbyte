@@ -76,9 +76,9 @@ impl AgentIntegrationService {
         Self::default()
     }
 
-    /// R1 — owning-agent acceptance: the owning KanByte agent renames its
-    /// OpenCode session to `{ref} KANBYTE` (the domain naming helper — the
-    /// ticket's single reference plus the KANBYTE role; the name stays fixed
+    /// R1 — owning-agent acceptance: the owning Kanbyte agent renames its
+    /// OpenCode session to `{ref} Kanbyte` (the domain naming helper — the
+    /// ticket's single reference plus the Kanbyte role; the name stays fixed
     /// across every stage of the ticket's life), the owning [`AgentRun`]
     /// (role `None`) is minted as the pairing record, the ticket's herdr
     /// workspace is ensured (created on this FIRST tab-opening spawn, reused
@@ -314,7 +314,7 @@ impl AgentIntegrationService {
     /// Idempotent: already-archived sub-agents are skipped, so a retried stage
     /// start never duplicates archival, driver calls, or events. Fail-soft on
     /// the OpenCode side: a driver failure is warned and never fails the
-    /// committed stage start — the KanByte-side archival stands.
+    /// committed stage start — the Kanbyte-side archival stands.
     pub async fn archive_outgoing_roster<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -346,7 +346,7 @@ impl AgentIntegrationService {
     /// Idempotent: `live_for_ticket` skips already-archived sub-agents, so a
     /// retried Done close never duplicates the archival, the driver calls, or
     /// the events. Fail-soft PER SESSION on the OpenCode side: a driver
-    /// failure is warned and the KanByte-side archival stands.
+    /// failure is warned and the Kanbyte-side archival stands.
     pub async fn archive_ticket_sub_agents<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -368,7 +368,7 @@ impl AgentIntegrationService {
     /// (align-agent-lifecycle D3.1): herdr-side session archival (the
     /// stateless label close catches tabs an earlier instance opened) + the
     /// run's tab closed with its handle cleared, the OpenCode session
-    /// soft-archive (fail-soft — a driver failure is warned, the KanByte-side
+    /// soft-archive (fail-soft — a driver failure is warned, the Kanbyte-side
     /// archival stands), the local archived mark, and the
     /// [`EventKind::SubAgentArchived`] event on the sub-agent's ticket
     /// History (`event_detail` tailors the line: stage advance vs chain
@@ -408,13 +408,13 @@ impl AgentIntegrationService {
             // archive): the sub-agent's session soft-archives on the
             // server too, through the documented OpenAPI — never a
             // hard delete. Fail-soft (D4): a driver failure is warned
-            // and the KanByte-side archival stands.
+            // and the Kanbyte-side archival stands.
             let session_id = run.opencode_session_id.as_deref();
             if let Err(error) = archive_sub_agent_session(driver, session_id).await {
                 tracing::warn!(
                     ticket = %sub_agent.ticket_reference,
                     session = session_id.unwrap_or_default(),
-                    "OpenCode sub-agent session archive failed — the KanByte-side archival stands: {error}"
+                    "OpenCode sub-agent session archive failed — the Kanbyte-side archival stands: {error}"
                 );
             }
         }

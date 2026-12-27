@@ -123,7 +123,7 @@ impl TicketService {
     }
 
     /// The review-prompt channel (board-ui R4/F8): a central prompt to the
-    /// owning KanByte agent to review and edit the ticket. The submitted
+    /// owning Kanbyte agent to review and edit the ticket. The submitted
     /// text is logged as a `MessageInjected` event on the ticket — the
     /// parity surface both paths share (design decision 9).
     ///
@@ -145,7 +145,7 @@ impl TicketService {
                 reference,
                 EventKind::MessageInjected,
                 actor,
-                format!("review prompt to the owning KanByte agent: {message}"),
+                format!("review prompt to the owning Kanbyte agent: {message}"),
             )
             .await?;
         Ok(ticket)

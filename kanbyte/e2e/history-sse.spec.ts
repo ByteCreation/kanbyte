@@ -36,7 +36,7 @@ test('the History dropdown shows the event timeline and the database reference (
     await expect(panel).toContainText('Ticket created');
 
     // Outside click closes too.
-    await page.locator('h1', { hasText: 'KanByte' }).click();
+    await page.locator('h1', { hasText: 'Kanbyte' }).click();
     await expect(panel).toHaveCount(0);
 });
 

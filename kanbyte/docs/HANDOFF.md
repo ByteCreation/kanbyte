@@ -85,7 +85,7 @@ in a fully landed, deployed, verified state.
   **redesign-single-ticket-lifecycle** — `7f1d5d2` (package: 32 deltas / 6
   capabilities) + `868136c` (implementation, 67 files): one ticket KB-1 advances
   Brief→Spec→Tasks→Review→Test→Done IN PLACE on one unique ref; lifetime
-  `{ref} KANBYTE` agent (fixed at acceptance, no per-stage rename) +
+  `{ref} Kanbyte` agent (fixed at acceptance, no per-stage rename) +
   `{ref} {Stage} {ROLE}` rosters; one herdr workspace (open at Brief, closed at
   Done); `Closed` status dropped (Done terminal); dead chain Rust deleted
   (`ticket_edges` table + migration stay, rows inert); `TicketClosed` /
@@ -140,7 +140,7 @@ in a fully landed, deployed, verified state.
 The last unproven path combination: dev-server instance + the real OpenCode server
 + real herdr + the live-spawn gate ON. The runbook **`docs/LIVE_SMOKE_RUNBOOK.md`**
 is RE-ANCHORED to the single-ticket model (2026-12-24, post-`868136c`): lifetime
-`KB-<n> KANBYTE` fixed at acceptance, in-place stage advance (no successor
+`KB-<n> Kanbyte` fixed at acceptance, in-place stage advance (no successor
 generation), Done-close archives the owning session — re-verify expectations at
 run time (residue R6 done). WAIT for the
 owner's explicit "go" — it is cost-bearing (~5–8 real LLM sessions, 10–20 min) and
@@ -154,7 +154,7 @@ does NOT carry `live_spawn` (3 keys; verified 2026-12-27) — it resolves to the
 built-in default `false`, so A2 is a REAL flip, not a confirmation; A8's
 `DELETE` drops it back to `source: default` — PUT it back or edit the file if
 live spawn should stay ON after the smoke) → walk A3–A7 (brief → lifetime
-agent `KB-<n> KANBYTE` + BRIEF roster → green light → create-spec → reconnect
+agent `KB-<n> Kanbyte` + BRIEF roster → green light → create-spec → reconnect
 test → restart test) → cleanup A8 (soft-delete the test ticket, soft-archive EVERY
 created session, close the herdr workspace by label, `DELETE /api/settings/live_spawn`,
 stray probe 0/0) → report per-step verdicts + actual session cost. Runs are never
@@ -219,7 +219,7 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
 
 - **R1** (`opencode.rs` doc comments): `src/domain/opencode.rs:4/:78` still
   describe acceptance as renaming the session to `<REF> <very short title>`
-  (stale; the single-ticket model names it `{ref} KANBYTE` at acceptance with
+  (stale; the single-ticket model names it `{ref} Kanbyte` at acceptance with
   no per-stage rename). Pre-existing residue, untouched by the redesign.
 - **R2** (seed prompts): CLOSED by `ea03d4a` — the DB seed tier was retired
   outright (`FLOW_SEED_PROMPTS` + `kanbyte:seed-prompts` + the store are gone;

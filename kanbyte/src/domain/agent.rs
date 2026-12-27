@@ -149,12 +149,12 @@ impl Roster for StandardRoster {
     }
 }
 
-/// The owning KanByte agent's session name: `{ref} KANBYTE` (single-ticket
-/// lifecycle) — the ticket's single reference plus the KANBYTE role, fixed
+/// The owning Kanbyte agent's session name: `{ref} Kanbyte` (single-ticket
+/// lifecycle) — the ticket's single reference plus the Kanbyte role, fixed
 /// across every stage of the ticket's life (no separate short-title element,
 /// no per-stage churn — the lifetime agent keeps one identity).
 pub fn owning_session_name(reference: &str) -> String {
-    format!("{reference} KANBYTE")
+    format!("{reference} Kanbyte")
 }
 
 /// One execution attempt of a stage ticket (GLOSSARY "AgentRun").
@@ -174,7 +174,7 @@ pub trait AgentRun {
     /// R1; design decision 5).
     fn ticket_reference(&self) -> &str;
 
-    /// `None` for the owning KanByte agent's run; `Some(role)` for a roster
+    /// `None` for the owning Kanbyte agent's run; `Some(role)` for a roster
     /// sub-agent run.
     fn role(&self) -> Option<SubAgentRole>;
 
@@ -485,9 +485,9 @@ mod tests {
 
     #[test]
     fn owning_session_is_reference_kanbyte() {
-        // The ticket's single reference plus the KANBYTE role — fixed at
+        // The ticket's single reference plus the Kanbyte role — fixed at
         // acceptance, no per-stage churn, no chain-root "Brief" element.
-        assert_eq!(owning_session_name("KB-7"), "KB-7 KANBYTE");
+        assert_eq!(owning_session_name("KB-7"), "KB-7 Kanbyte");
     }
 
     #[test]
@@ -587,7 +587,7 @@ mod tests {
         );
 
         assert_eq!(owner.role(), None);
-        assert_eq!(owner.session_name(), "KB-7 KANBYTE");
+        assert_eq!(owner.session_name(), "KB-7 Kanbyte");
         assert_eq!(executor.role(), Some(SubAgentRole::TaskExecutor));
         assert_eq!(executor.session_name(), "KB-7 Tasks TASK-EXECUTOR");
         assert_eq!(owner.ticket_reference(), executor.ticket_reference());
@@ -684,7 +684,7 @@ mod tests {
         assert_eq!(
             herdr.opened,
             [
-                ("KB-7 KANBYTE".to_string(), "ses_7_owner".to_string()),
+                ("KB-7 Kanbyte".to_string(), "ses_7_owner".to_string()),
                 ("KB-7 Tasks TASK-EXECUTOR".to_string(), "ses_7_ada".to_string()),
                 ("KB-7 Tasks TASK-EXECUTOR-REVIEWER".to_string(), "ses_7_bo".to_string()),
             ],

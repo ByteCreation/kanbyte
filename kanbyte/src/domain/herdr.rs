@@ -27,7 +27,7 @@ impl HerdrTabId {
 }
 
 /// The ticket's herdr workspace handle — mirrors [`HerdrTabId`]: an opaque
-/// `u64` the adapter maps to herdr's workspace id string (`wN`). KanByte
+/// `u64` the adapter maps to herdr's workspace id string (`wN`). Kanbyte
 /// stores NO workspace ids (herdr holds the truth; resolution survives
 /// restarts via the ticket reference's label).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -67,7 +67,7 @@ pub trait Herdr {
     /// idempotent per ticket (one workspace per reference, stable handle).
     /// The real adapter caches per instance, then resolves by label via
     /// `workspace list` (herdr holds the truth — a fresh instance re-resolves
-    /// with NO kanbyte-side state), creating on a miss. KanByte never closes
+    /// with NO kanbyte-side state), creating on a miss. Kanbyte never closes
     /// a workspace while the ticket lives (design D4; superseded at chain
     /// close by align-agent-lifecycle D3.3 — see [`Herdr::close_workspace`]).
     fn ensure_workspace(&mut self, ticket_ref: &str) -> HerdrWorkspaceId;
@@ -107,7 +107,7 @@ pub trait Herdr {
     /// Done transition stands. Callers needing a hard "only once" guarantee
     /// gate on their own local record (the runs' `Completed` stamp).
     ///
-    /// Scope: KanByte closes a workspace ONLY at chain close, AFTER the
+    /// Scope: Kanbyte closes a workspace ONLY at chain close, AFTER the
     /// chain's tabs are gone (this supersedes add-herdr-ticket-workspaces'
     /// never-close requirement, scoped to Done) — every non-Done ticket's
     /// workspace stays open as the organization surface.
@@ -263,7 +263,7 @@ mod tests {
         let mut herdr = RecordingHerdr::new();
         let workspace = herdr.ensure_workspace("KB-1");
 
-        let first = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
+        let first = herdr.open_tab_in_workspace(workspace, "KB-1 Brief Kanbyte", "ses_own");
         let second = herdr.open_tab_in_workspace(workspace, "KB-1 Spec SPEC-WRITER", "ses_sub");
 
         assert_ne!(first, second);
@@ -290,7 +290,7 @@ mod tests {
         // is gone (a retried chain close finds nothing — idempotent).
         let mut herdr = RecordingHerdr::new();
         let workspace = herdr.ensure_workspace("KB-7");
-        herdr.open_tab_in_workspace(workspace, "KB-7 Brief KANBYTE", "ses_own");
+        herdr.open_tab_in_workspace(workspace, "KB-7 Brief Kanbyte", "ses_own");
 
         herdr.close_workspace("KB-7");
 
@@ -318,7 +318,7 @@ mod tests {
     fn the_trait_is_object_safe_for_adapter_swap() {
         fn lifecycle(herdr: &mut dyn Herdr) -> HerdrTabId {
             let workspace = herdr.ensure_workspace("KB-1");
-            let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
+            let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief Kanbyte", "ses_own");
             // The chain-close leg rides the same trait object (align-agent-
             // lifecycle D3.3): object safety covers close_workspace too.
             herdr.close_workspace("KB-1");
@@ -330,7 +330,7 @@ mod tests {
 
         assert_eq!(
             herdr.opened_sessions,
-            [("KB-1 Brief KANBYTE".to_string(), "ses_own".to_string())]
+            [("KB-1 Brief Kanbyte".to_string(), "ses_own".to_string())]
         );
         assert_eq!(herdr.closed_workspaces, ["KB-1"]);
         assert_eq!(tab.as_u64(), 1);

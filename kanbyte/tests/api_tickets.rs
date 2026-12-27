@@ -112,7 +112,7 @@ async fn an_agent_token_creates_tickets_with_its_channel(app: Application) {
 
     app.post("/api/tickets")
         .token(KANBYTE_AGENT_TOKEN)
-        .json(json!({ "title": "agent-created", "description": "from the KanByte agent" }))
+        .json(json!({ "title": "agent-created", "description": "from the Kanbyte agent" }))
         .await
         .assert_created();
 
@@ -270,7 +270,7 @@ async fn the_review_prompt_channel_logs_the_message(app: Application) {
     assert_eq!(events[1].actor, "KanByte agent");
     assert_eq!(
         events[1].detail,
-        "review prompt to the owning KanByte agent: please tighten the spec"
+        "review prompt to the owning Kanbyte agent: please tighten the spec"
     );
 
     // Done is terminal.

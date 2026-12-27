@@ -8,7 +8,7 @@
 
 ## What kanbyte is
 
-kanbyte is a work-organizer for teams of humans and AI coding agents. Every piece of work is a **ticket**. A ticket travels a pipeline of stages; each stage is itself a ticket in a chain, produced and executed by a **KanByte agent** running in [OpenCode](https://opencode.ai), while a human watches and steers from the **Web UI** (board) or drives the same state through the **API** as an **Overseer Agent**.
+kanbyte is a work-organizer for teams of humans and AI coding agents. Every piece of work is a **ticket**. A ticket travels a pipeline of stages; each stage is itself a ticket in a chain, produced and executed by a **Kanbyte agent** running in [OpenCode](https://opencode.ai), while a human watches and steers from the **Web UI** (board) or drives the same state through the **API** as an **Overseer Agent**.
 
 The core promise: **there is one state, two doors.** Every capability in the UI is an API endpoint, and every endpoint is a UI control — agents and humans read and write the same resources, and the full history of every ticket is recorded in an append-only event log.
 
@@ -62,7 +62,7 @@ The full stage flow — triggers, agent prompts, failure behaviour and rework br
 
 In text form:
 
-1. **Create** — a human (or agent) starts a KanByte agent in OpenCode; the human writes a prompt and a Brief ticket is created with title, unique reference, description, tags, references and dependencies.
+1. **Create** — a human (or agent) starts a Kanbyte agent in OpenCode; the human writes a prompt and a Brief ticket is created with title, unique reference, description, tags, references and dependencies.
 2. **Green light** — the human reviews the Brief; the gate event releases the pipeline.
 3. **Spec → Tasks** — `Create Spec` / `Create Tasks` prompt the owning agent; each generated ticket closes its predecessor.
 4. **Execute & review** — `Go` runs the Tasks; the owning agent spawns a builder + reviewer roster (`<REF> <ROLE-IN-CAPS> <name>`, e.g. `KB-12 TASK-BUILDER`), iterates until the reviewer signs off, archives the previous roster's tabs, and creates the next ticket. The ticket's agent tabs group inside a herdr **workspace** labeled with the ticket reference — created on the ticket's first spawn, reused by every later one, never closed by kanbyte (closure is a manual herdr operation).

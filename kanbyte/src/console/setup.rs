@@ -26,7 +26,7 @@ async fn setup(console: &mut Console) -> laravel::Result<()> {
     // them — the re-run path sees the seeded values.
     settings.ensure_first_start().await?;
 
-    console.line("KanByte setup — the min config set (the same doors as the /setup wizard).");
+    console.line("Kanbyte setup — the min config set (the same doors as the /setup wizard).");
 
     // 1. project_dir — REQUIRED: without a docroot the spawn steering is
     //    undefined (the connection header has no working root to give).
@@ -138,14 +138,14 @@ async fn setup(console: &mut Console) -> laravel::Result<()> {
     if !secrets.kanbyte_seed_token_set {
         console.line(
             "warning: KANBYTE_SEED_TOKEN is unset — spawned agents can't authenticate with the \
-             KanByte API. Set it in the environment.",
+             Kanbyte API. Set it in the environment.",
         );
     }
     if !secrets.opencode_password_set || !secrets.kanbyte_seed_token_set {
         console.line("Secrets are env-only — setup never collects them into kanbyte.env.");
     }
     console.line("live_spawn stays OFF — the cost gate is an explicit later opt-in (Settings → Developer).");
-    console.success("KanByte setup complete — kanbyte.env written.");
+    console.success("Kanbyte setup complete — kanbyte.env written.");
     Ok(())
 }
 

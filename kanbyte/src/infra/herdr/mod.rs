@@ -801,7 +801,7 @@ fi
         let dir = shim_dir("open");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let first = open_tab(&mut herdr, "KB-1 Brief KANBYTE", "ses_own");
+        let first = open_tab(&mut herdr, "KB-1 Brief Kanbyte", "ses_own");
         let second = open_tab(&mut herdr, "KB-1 Tasks TASK-BUILDER", "ses_sub");
 
         assert_eq!(first.as_u64(), 1, "handles start at 1 and increment");
@@ -809,7 +809,7 @@ fi
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-1 Brief KANBYTE --no-focus",
+                "tab create --label KB-1 Brief Kanbyte --no-focus",
                 "agent start kb-1-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_own",
                 "tab create --label KB-1 Tasks TASK-BUILDER --no-focus",
                 "agent start kb-1-tasks-task-builder --kind opencode --pane w7:p2 --timeout 10000 -- --session ses_sub",
@@ -847,12 +847,12 @@ fi
         std::fs::write(dir.join("agent_start_fail"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 Brief Kanbyte", "ses_7");
 
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-7 Brief KANBYTE --no-focus",
+                "tab create --label KB-7 Brief Kanbyte --no-focus",
                 "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7",
                 "pane run w7:p1 opencode --session ses_7",
             ],
@@ -876,7 +876,7 @@ fi
         std::fs::write(dir.join("pane_run_fail"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 Brief Kanbyte", "ses_7");
 
         assert_eq!(tab.as_u64(), 1, "the tab handle stands");
         assert_eq!(calls(&dir).len(), 3, "create + agent start + pane run, nothing more");
@@ -891,13 +891,13 @@ fi
         std::fs::write(dir.join("agent_start_conflict"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
+        open_tab(&mut herdr, "KB-7 Brief Kanbyte", "ses_7");
 
         let suffix = dedup_suffix("ses_7");
         assert_eq!(
             calls(&dir),
             vec![
-                "tab create --label KB-7 Brief KANBYTE --no-focus".to_string(),
+                "tab create --label KB-7 Brief Kanbyte --no-focus".to_string(),
                 "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7"
                     .to_string(),
                 format!(
@@ -918,13 +918,13 @@ fi
         std::fs::write(dir.join("agent_start_not_ready"), "").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
-        let tab = open_tab(&mut herdr, "KB-7 Brief KANBYTE", "ses_7");
+        let tab = open_tab(&mut herdr, "KB-7 Brief Kanbyte", "ses_7");
 
         assert_eq!(tab.as_u64(), 1);
         assert_eq!(
             calls(&dir),
             [
-                "tab create --label KB-7 Brief KANBYTE --no-focus",
+                "tab create --label KB-7 Brief Kanbyte --no-focus",
                 "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_7",
             ],
             "no pane run — the pane already runs the agent"
@@ -936,7 +936,7 @@ fi
     fn close_closes_the_tab_and_deregisters_it() {
         let dir = shim_dir("close");
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
-        let first = open_tab(&mut herdr, "KB-1 Brief KANBYTE", "ses_own");
+        let first = open_tab(&mut herdr, "KB-1 Brief Kanbyte", "ses_own");
         let second = open_tab(&mut herdr, "KB-1 Spec SPEC-WRITER", "ses_spec");
         assert_eq!(second.as_u64(), 2);
 
@@ -1010,7 +1010,7 @@ fi
         let shim = dir.join("herdr-shim").to_string_lossy().into_owned();
 
         let mut instance_a = RealHerdr::new(shim.clone());
-        open_tab(&mut instance_a, "KB-1 Brief KANBYTE", "ses_own");
+        open_tab(&mut instance_a, "KB-1 Brief Kanbyte", "ses_own");
         open_tab(&mut instance_a, "KB-1 Tasks TASK-BUILDER", "ses_builder");
 
         // A fresh instance (instance B's registry is empty) archives one of
@@ -1030,7 +1030,7 @@ fi
             "the label match closes, not the owner's tab"
         );
         let remaining = std::fs::read_to_string(dir.join("tabs")).unwrap();
-        assert!(remaining.contains("KB-1 Brief KANBYTE"), "the owner's tab survives");
+        assert!(remaining.contains("KB-1 Brief Kanbyte"), "the owner's tab survives");
         assert!(!remaining.contains("TASK-BUILDER"), "the archived tab is gone");
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1043,10 +1043,10 @@ fi
         // The workspace leg degrades too: list + create both fail, the
         // synthetic handle stands, and the tab opens in the default workspace.
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = open_tab(&mut herdr, "KB-1 Brief KANBYTE", "ses_own");
+        let tab = open_tab(&mut herdr, "KB-1 Brief Kanbyte", "ses_own");
         assert_eq!(tab.as_u64(), 1, "a synthetic handle keeps the contract");
         herdr.close_tab(tab);
-        herdr.archive_session("KB-1 Brief KANBYTE");
+        herdr.archive_session("KB-1 Brief Kanbyte");
         let _ = workspace;
     }
 
@@ -1057,11 +1057,11 @@ fi
         // is Live — a reconnect on it is an idempotent no-op.
         let dir = shim_dir("liveness-live");
         std::fs::write(dir.join("workspaces"), "w7|KB-1\n").unwrap();
-        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Brief KANBYTE\n").unwrap();
+        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Brief Kanbyte\n").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         assert_eq!(
-            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            herdr.tab_liveness("KB-1", "KB-1 Brief Kanbyte"),
             TabLiveness::Live,
             "the session's tab is in the ticket's workspace"
         );
@@ -1078,7 +1078,7 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         assert_eq!(
-            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            herdr.tab_liveness("KB-1", "KB-1 Brief Kanbyte"),
             TabLiveness::Gone,
             "no tab carries the session's label in the workspace"
         );
@@ -1090,11 +1090,11 @@ fi
         // The workspace itself is gone (closed in herdr): no tab can exist in
         // it — Gone; the restore path recreates the workspace AND the tab.
         let dir = shim_dir("liveness-gone-no-workspace");
-        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Brief KANBYTE\n").unwrap();
+        std::fs::write(dir.join("tabs"), "w7:t1|KB-1 Brief Kanbyte\n").unwrap();
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         assert_eq!(
-            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            herdr.tab_liveness("KB-1", "KB-1 Brief Kanbyte"),
             TabLiveness::Gone,
             "no workspace labeled with the reference"
         );
@@ -1111,7 +1111,7 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         assert_eq!(
-            herdr.tab_liveness("KB-1", "KB-1 Brief KANBYTE"),
+            herdr.tab_liveness("KB-1", "KB-1 Brief Kanbyte"),
             TabLiveness::Unknown,
             "an unreachable herdr answers unknown, not gone"
         );
@@ -1151,14 +1151,14 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         let workspace = herdr.ensure_workspace("KB-7");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-7 Brief KANBYTE", "ses_own");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-7 Brief Kanbyte", "ses_own");
 
         let logged = calls(&dir);
         assert_eq!(
             logged,
             [
                 "workspace list",
-                "tab create --workspace w9 --label KB-7 Brief KANBYTE --no-focus",
+                "tab create --workspace w9 --label KB-7 Brief Kanbyte --no-focus",
                 "agent start kb-7-brief-kanbyte --kind opencode --pane w7:p1 --timeout 10000 -- --session ses_own",
             ],
             "the label match resolves the workspace; the tab lands inside it"
@@ -1218,7 +1218,7 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief Kanbyte", "ses_own");
 
         assert_eq!(tab.as_u64(), 1, "the tab handle stands — the spawn did not fail");
         let logged = calls(&dir);
@@ -1232,7 +1232,7 @@ fi
             "the ladder's first rung: a failed list falls through to create: {logged:?}"
         );
         assert!(
-            logged.contains(&"tab create --label KB-1 Brief KANBYTE --no-focus".to_string()),
+            logged.contains(&"tab create --label KB-1 Brief Kanbyte --no-focus".to_string()),
             "the fallback tab create carries NO --workspace: {logged:?}"
         );
         // The tab is registered like any other — closable.
@@ -1252,7 +1252,7 @@ fi
         let mut herdr = RealHerdr::new(dir.join("herdr-shim").to_string_lossy().into_owned());
 
         let workspace = herdr.ensure_workspace("KB-1");
-        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief KANBYTE", "ses_own");
+        let tab = herdr.open_tab_in_workspace(workspace, "KB-1 Brief Kanbyte", "ses_own");
         assert!(
             std::fs::read_to_string(dir.join("tabs"))
                 .unwrap()
@@ -1260,13 +1260,13 @@ fi
             "herdr's root tab exists alongside"
         );
 
-        // KanByte's lifecycle touches only its own tab: close + archive.
+        // Kanbyte's lifecycle touches only its own tab: close + archive.
         herdr.close_tab(tab);
-        herdr.archive_session("KB-1 Brief KANBYTE");
+        herdr.archive_session("KB-1 Brief Kanbyte");
 
         let remaining = std::fs::read_to_string(dir.join("tabs")).unwrap();
         assert!(remaining.contains("w1:t1|root"), "the root tab survives");
-        assert!(!remaining.contains("KB-1 Brief KANBYTE"), "the session tab closed");
+        assert!(!remaining.contains("KB-1 Brief Kanbyte"), "the session tab closed");
         // The workspace stays open — only the chain-close leg closes it.
         assert!(
             !calls(&dir).iter().any(|call| call.starts_with("workspace close")),
@@ -1365,7 +1365,7 @@ fi
     #[test]
     fn sanitize_maps_session_names_onto_the_herdr_name_shape() {
         // Uppercase → lowercase.
-        assert_eq!(sanitize_agent_name("KB-1 Brief KANBYTE"), "kb-1-brief-kanbyte");
+        assert_eq!(sanitize_agent_name("KB-1 Brief Kanbyte"), "kb-1-brief-kanbyte");
         // Spaces and punctuation → '-', runs collapsed.
         assert_eq!(
             sanitize_agent_name("KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)"),
@@ -1390,7 +1390,7 @@ fi
 
         // Every output conforms to `[a-z][a-z0-9_-]{0,31}`.
         for name in [
-            "KB-1 Brief KANBYTE",
+            "KB-1 Brief Kanbyte",
             "KB-7 Tasks TASK-EXECUTOR-REVIEWER (seeded)",
             "7-foo",
             "",

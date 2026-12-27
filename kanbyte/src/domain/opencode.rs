@@ -1,6 +1,6 @@
 //! OpenCode session-driving port (Phase D-part-3a; agent-integration R1–R4).
 //!
-//! The agent-run session lifecycle is domain knowledge: an owning KanByte agent
+//! The agent-run session lifecycle is domain knowledge: an owning Kanbyte agent
 //! accepts a ticket by renaming its session (`<REF> <very short title>`), spawns
 //! its roster as sub-agent sessions, prompts them, and archives them on stage
 //! advance. GLOSSARY "OpenCode" makes OpenCode the agent runtime the app drives,
@@ -94,7 +94,7 @@ pub trait SessionDriver {
     fn archive_session(&mut self, session: &SessionId) -> impl Future<Output = Result<(), SessionDriverError>> + Send;
 
     /// Whether the session is still AVAILABLE (exists and is not archived —
-    /// the soft-archive state KanByte's own closures produce): the "if it is
+    /// the soft-archive state Kanbyte's own closures produce): the "if it is
     /// still available" check session recovery names (add-session-recovery
     /// D1). Fail-soft by contract: a failing endpoint reads as unavailable
     /// (`false`), never as an error that blocks recovery.
@@ -198,7 +198,7 @@ mod tests {
 
     /// Adapter-agnostic lifecycle: the same code drives any `SessionDriver`.
     async fn roster_lifecycle<D: SessionDriver + ?Sized>(driver: &mut D) -> (SessionId, SessionId) {
-        let owner = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
+        let owner = driver.create_session("KB-7 Brief Kanbyte").await.unwrap();
         let sub = driver
             .spawn_sub_agent(&owner, "KB-7 Spec SPEC-WRITER", ThinkingLevel::Default)
             .await
@@ -210,10 +210,10 @@ mod tests {
     async fn create_returns_an_opaque_session_id() {
         let mut driver = RecordingDriver::new();
 
-        let session = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
+        let session = driver.create_session("KB-7 Brief Kanbyte").await.unwrap();
 
         assert_eq!(session.as_str(), "ses_1");
-        assert_eq!(driver.created, ["KB-7 Brief KANBYTE"]);
+        assert_eq!(driver.created, ["KB-7 Brief Kanbyte"]);
     }
 
     #[tokio::test]
@@ -221,13 +221,13 @@ mod tests {
         let mut driver = RecordingDriver::new();
         let session = driver.create_session("old title").await.unwrap();
 
-        driver.rename_session(&session, "KB-7 Brief KANBYTE").await.unwrap();
+        driver.rename_session(&session, "KB-7 Brief Kanbyte").await.unwrap();
         driver.send_prompt(&session, "brief the spec writer").await.unwrap();
         driver.archive_session(&session).await.unwrap();
 
         assert_eq!(
             driver.renamed,
-            [("ses_1".to_string(), "KB-7 Brief KANBYTE".to_string())]
+            [("ses_1".to_string(), "KB-7 Brief Kanbyte".to_string())]
         );
         assert_eq!(
             driver.prompted,
@@ -239,7 +239,7 @@ mod tests {
     #[tokio::test]
     async fn spawn_sub_agent_carries_parent_title_and_thinking() {
         let mut driver = RecordingDriver::new();
-        let owner = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
+        let owner = driver.create_session("KB-7 Brief Kanbyte").await.unwrap();
 
         let reviewer = driver
             .spawn_sub_agent(&owner, "KB-7 Spec SPEC-REVIEWER", ThinkingLevel::High)
@@ -263,7 +263,7 @@ mod tests {
         // check is a fail-soft bool (never an error), and every check is
         // recorded — the reconnect path keys off it.
         let mut driver = RecordingDriver::new();
-        let live = driver.create_session("KB-7 Brief KANBYTE").await.unwrap();
+        let live = driver.create_session("KB-7 Brief Kanbyte").await.unwrap();
         let gone = driver.create_session("KB-7 gone").await.unwrap();
         driver.mark_unavailable(gone.as_str());
 

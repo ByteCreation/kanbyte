@@ -21,7 +21,7 @@
 //!   schema has no actor column): `actor:overseer-agent` ⇒
 //!   [`Actor::OverseerAgent`], `actor:kanbyte-agent` ⇒
 //!   [`Actor::KanByteAgent`]. A token declaring no channel defaults to the
-//!   KanByte-agent channel (the KanByte agent is the primary API consumer;
+//!   Kanbyte-agent channel (the Kanbyte agent is the primary API consumer;
 //!   the Overseer declares its channel explicitly).
 //!
 //! Secrets hygiene (reviewer N2): issuance mints the value with the
@@ -83,7 +83,7 @@ impl Scope {
     pub const WILDCARD: &'static str = "*";
     /// Reserved channel declaration: the token acts as the Overseer Agent.
     pub const ACTOR_OVERSEER_AGENT: &'static str = "actor:overseer-agent";
-    /// Reserved channel declaration: the token acts as a KanByte agent.
+    /// Reserved channel declaration: the token acts as a Kanbyte agent.
     pub const ACTOR_KANBYTE_AGENT: &'static str = "actor:kanbyte-agent";
 
     /// Every resource scope.
@@ -145,7 +145,7 @@ impl Scope {
     }
 
     /// The actor channel a token's scopes declare (reserved channel entries;
-    /// no declaration ⇒ the KanByte-agent default — see the module docs).
+    /// no declaration ⇒ the Kanbyte-agent default — see the module docs).
     pub fn actor_channel(scopes: &[String]) -> Actor {
         if scopes.iter().any(|entry| entry == Scope::ACTOR_OVERSEER_AGENT) {
             Actor::OverseerAgent

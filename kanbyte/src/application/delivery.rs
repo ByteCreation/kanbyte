@@ -45,7 +45,7 @@ use crate::infra::sqlite::artifacts::ArtifactRepository;
 use crate::infra::sqlite::runs::AgentRunRepository;
 use crate::infra::sqlite::todos::TodoRepository;
 
-/// Delivers `message` to the owning KanByte agent's OpenCode session for
+/// Delivers `message` to the owning Kanbyte agent's OpenCode session for
 /// `ticket_reference`, fail-soft (module docs). Called by the review-prompt
 /// endpoint after its event is recorded.
 pub async fn deliver_to_owning_agent(ticket_reference: &str, message: &str) {

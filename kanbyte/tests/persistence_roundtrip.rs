@@ -217,7 +217,7 @@ async fn agent_run_lifecycle_round_trips(_app: Application) {
         .await
         .unwrap();
     assert_eq!(owner.role(), None);
-    assert_eq!(owner.session_name(), "KB-7 KANBYTE");
+    assert_eq!(owner.session_name(), "KB-7 Kanbyte");
     assert_eq!(
         owner.opencode_session_id.as_deref(),
         Some("ses_owner_7"),

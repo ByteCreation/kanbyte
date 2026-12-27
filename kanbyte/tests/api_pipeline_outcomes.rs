@@ -430,7 +430,7 @@ async fn the_ui_and_agent_paths_produce_identical_outcome_events(app: Applicatio
         .await
         .assert_ok();
 
-    // Ticket B — the agent API path (scoped token ⇒ KanByte agent), identical
+    // Ticket B — the agent API path (scoped token ⇒ Kanbyte agent), identical
     // input on equivalent state: the SECOND ticket (KB-1 was ticket A's), one
     // reference walking the same in-place stages.
     app.post("/api/tickets")

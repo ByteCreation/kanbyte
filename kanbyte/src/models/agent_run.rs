@@ -44,7 +44,7 @@ pub struct AgentRun {
     /// The ticket this run executes; owning-agent pairing is discoverable
     /// through this reference plus the ticket's event history.
     pub ticket_reference: String,
-    /// `None` for the owning KanByte agent's run; `Some(role)` for a roster
+    /// `None` for the owning Kanbyte agent's run; `Some(role)` for a roster
     /// sub-agent run.
     pub role: Option<SubAgentRole>,
     pub session_name: String,

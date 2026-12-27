@@ -313,13 +313,13 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     // with its session id, the tab attached.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        [("ses_1".to_string(), "KB-1 Kanbyte".to_string())],
         "the owning session follows the session-naming format (add-session-naming)"
     );
     let runs = AgentRunRepository.for_ticket(&reference).await.unwrap();
     assert_eq!(runs.len(), 3, "the owning run + the two roster runs");
     assert_eq!(runs[0].role, None, "the owning run is the pairing record");
-    assert_eq!(runs[0].session_name, "KB-1 KANBYTE");
+    assert_eq!(runs[0].session_name, "KB-1 Kanbyte");
     assert_eq!(
         runs[0].opencode_session_id.as_deref(),
         Some("ses_1"),
@@ -348,7 +348,7 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     assert_eq!(*builder_thinking, ThinkingLevel::Default, "builders run on default");
     assert_eq!(*reviewer_thinking, ThinkingLevel::High, "reviewers run on high");
     assert_eq!(herdr.opened.len(), 3, "the owner's tab + one per roster sub-agent");
-    assert_eq!(herdr.opened[0], "KB-1 KANBYTE");
+    assert_eq!(herdr.opened[0], "KB-1 Kanbyte");
     assert_eq!(
         herdr.opened_ids,
         ["ses_1", "ses_2", "ses_3"],
@@ -384,7 +384,7 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     let (session_id, prompt) = &driver.prompted[0];
     assert_eq!(session_id, "ses_1", "the prompt goes to the OWNING session");
     assert!(
-        prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
+        prompt.starts_with("You are the owning Kanbyte agent for ticket KB-1."),
         "the header names the ticket: {prompt}"
     );
     let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review).replace("{ticket_ref}", &reference);
@@ -459,7 +459,7 @@ async fn the_stock_prompt_delivers_without_any_seeding(_app: Application) {
     assert!(
         driver.prompted[0]
             .1
-            .starts_with("You are the owning KanByte agent for ticket KB-1."),
+            .starts_with("You are the owning Kanbyte agent for ticket KB-1."),
         "the header still names the ticket"
     );
     let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review).replace("{ticket_ref}", &reference);
@@ -508,7 +508,7 @@ async fn the_project_prompt_file_is_delivered_when_present(_app: Application) {
         "the project's review prompt file is delivered: {prompt}"
     );
     assert!(
-        prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
+        prompt.starts_with("You are the owning Kanbyte agent for ticket KB-1."),
         "the connection header still rides in front: {prompt}"
     );
 }
@@ -681,7 +681,7 @@ async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_
         .unwrap();
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        [("ses_1".to_string(), "KB-1 Kanbyte".to_string())],
         "the lifetime agent is resolved on the ticket"
     );
     let reviewer_spawns: Vec<_> = driver
@@ -1136,7 +1136,7 @@ async fn go_without_the_flag_is_state_machine_only(app: Application) {
 }
 
 /// add-agent-lifecycle-archive task 3 (single-ticket lifecycle) — the Done
-/// close archives the ticket's LIFETIME owning session (the one `{ref} KANBYTE`
+/// close archives the ticket's LIFETIME owning session (the one `{ref} Kanbyte`
 /// agent that survives every stage transition). One `owning_session_archived`
 /// event on the ticket's History, with the transition's actor; the run is
 /// stamped `Completed` (the D3 local record).
@@ -1437,7 +1437,7 @@ async fn done_closes_every_roster_the_owning_agent_and_the_workspaces(_app: Appl
     // Every agent's herdr tab closed (4 roster tabs + the owning tab).
     assert_eq!(herdr.closed.len(), 5, "every tab closes");
     for session_name in [
-        "KB-1 KANBYTE",
+        "KB-1 Kanbyte",
         "KB-1 Tasks TASK-BUILDER",
         "KB-1 Tasks TASK-EXECUTOR",
         "KB-1 Test TEST-BUILDER",
@@ -1576,7 +1576,7 @@ async fn done_close_attempted_when_herdr_is_absent(_app: Application) {
     );
     assert!(
         SubAgentRepository.live_for_ticket(&reference).await.unwrap().is_empty(),
-        "the KanByte-side roster archival stands"
+        "the Kanbyte-side roster archival stands"
     );
 }
 
@@ -1642,7 +1642,7 @@ async fn stage_ticket(stage: Stage, title: &str) -> String {
 /// Task 2.1 + task 4.4 routing — brief creation spawns the ticket's LIFETIME
 /// owning agent (owning run on the ticket itself + session + tab) alongside
 /// the BRIEF roster (BRIEF-REVIEWER), with NO prompt (the brief is not
-/// green-lit yet). The 4.4 split: the lifetime agent ({ref} KANBYTE) owns,
+/// green-lit yet). The 4.4 split: the lifetime agent ({ref} Kanbyte) owns,
 /// coordinates, AND authors the opening Brief — BRIEF-REVIEWER is its
 /// reviewer, so the Brief roster is the reviewer alone (no author pair).
 #[laravel::test]
@@ -1660,8 +1660,8 @@ async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Applica
     // The lifetime owning agent: session created + renamed on the ticket.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
-        "the lifetime agent is renamed to the ticket ref + ' KANBYTE' (add-session-naming)"
+        [("ses_1".to_string(), "KB-1 Kanbyte".to_string())],
+        "the lifetime agent is renamed to the ticket ref + ' Kanbyte' (add-session-naming)"
     );
     // The BRIEF roster: BRIEF-REVIEWER spawns under the lifetime session.
     assert_eq!(driver.spawned.len(), 1, "the BRIEF roster is one reviewer");
@@ -1806,7 +1806,7 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
     // The lifetime agent is lazily ensured on the ticket itself.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        [("ses_1".to_string(), "KB-1 Kanbyte".to_string())],
         "the lifetime agent is minted on the ticket itself"
     );
     // The TASKS authoring roster: builder + reviewer on the ticket.
@@ -1904,7 +1904,7 @@ async fn go_lazily_ensures_the_lifetime_agent_on_a_ticket_without_one(_app: Appl
     // The lifetime agent is minted on the ticket itself.
     assert_eq!(
         driver.renamed,
-        [("ses_1".to_string(), "KB-1 KANBYTE".to_string())],
+        [("ses_1".to_string(), "KB-1 Kanbyte".to_string())],
         "the lifetime agent is ensured on the ticket itself"
     );
     let ticket_runs = AgentRunRepository.for_ticket(&tasks_ref).await.unwrap();

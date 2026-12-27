@@ -1,6 +1,6 @@
 # Deployment
 
-KanByte ships as a single container image: nginx front listener + Laravel
+Kanbyte ships as a single container image: nginx front listener + Laravel
 Rust binary under supervisord, with SQLite on a portable named volume
 (build plan A3; design decisions 10 + 12). Every host-specific value is
 environment-driven — see `.env.example` for the full list (listen ports,

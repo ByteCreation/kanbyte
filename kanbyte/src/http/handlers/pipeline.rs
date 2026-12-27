@@ -5,7 +5,7 @@
 //! the agent API can drive the pipeline past Review/Test to Done). Every
 //! trigger maps 1:1 to a [`PipelineEngine`](crate::application::pipeline::PipelineEngine)
 //! entry point with the request's actor channel — the dual-channel rule (R6):
-//! the Web UI button path (no token ⇒ HumanUi) and the Overseer/KanByte agent
+//! the Web UI button path (no token ⇒ HumanUi) and the Overseer/Kanbyte agent
 //! API path (scoped token ⇒ its channel) produce identical state and event
 //! shape, differing only in the recorded actor.
 

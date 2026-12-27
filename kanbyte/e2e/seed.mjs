@@ -161,7 +161,7 @@ try {
             .run(
                 args.ticket,
                 args.role,
-                `${args.ticket} KANBYTE`,
+                `${args.ticket} Kanbyte`,
                 args.session,
                 args.runStatus,
                 'default',

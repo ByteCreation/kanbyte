@@ -31,7 +31,7 @@ import { WarningIcon } from './icons';
 //   - the Assign control (add-agent-registry; board-ui — the enabled agents +
 //     "unassigned" dropdown, footer control row; Done cards render none),
 //   - stage controls (board-ui R3/R5), the Review button (board-ui R4 —
-//     the review-prompt channel to the owning KanByte agent), the red X
+//     the review-prompt channel to the owning Kanbyte agent), the red X
 //     delete with confirmation, and the launch menu (add-session-recovery
 //     D6 — the session management rocket) sharing the footer control slot —
 //     one row: the Assign control first, then the launch menu, then the
@@ -266,14 +266,14 @@ export function TicketCard({
                         </>
                     )}
                     {/* Review (board-ui R4): the review-prompt channel to the
-                        owning KanByte agent — a footer-row button on every
+                        owning Kanbyte agent — a footer-row button on every
                         card that renders a footer (all non-Done cards; the
                         link-under-summary placement is superseded). Done
                         cards render no Review control (R7); the endpoint's
                         409 refusal on Done stays as API defense. */}
                     <PromptDialog
                         label="Review"
-                        heading="Review prompt — to the owning KanByte agent"
+                        heading="Review prompt — to the owning Kanbyte agent"
                         placeholder="What should the owning agent review or edit on this ticket?"
                         endpoint={api('/review-prompt')}
                         bodyKey="message"

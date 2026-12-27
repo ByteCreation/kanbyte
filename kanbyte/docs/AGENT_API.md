@@ -1,7 +1,7 @@
 # Agent API
 
 How to drive kanbyte as an agent — the teaching doc for the Overseer Agent
-and the KanByte agents (build-plan E5; task 5.5; api-parity R3). kanbyte is
+and the Kanbyte agents (build-plan E5; task 5.5; api-parity R3). kanbyte is
 **one state, two doors**: every capability in the Web UI is ONE parity
 endpoint here, and every endpoint is either a UI control's parity endpoint or
 a documented agent-API-only capability. There is no privileged human-only
@@ -29,7 +29,7 @@ path (api-parity R4).
 
 - **`KB-{n}` — the unique reference**: the stable, human-readable ticket
   identifier (GLOSSARY "unique reference"). Used in every ticket URL path,
-  in agent session names (the lifetime agent `{ref} KANBYTE`, a stage agent
+  in agent session names (the lifetime agent `{ref} Kanbyte`, a stage agent
   `{ref} {stage} {ROLE}` — GLOSSARY "Session naming"), and in event details.
   Minted by the persistence layer at ticket creation — never supplied by the
   caller, and unchanged across the ticket's whole life (the ticket never
@@ -69,7 +69,7 @@ request and the channel travels with it into every service call:
 | --- | --- | --- |
 | HumanUi | `human-UI` | No bearer token — the Web UI path (single user, no login; gap G5) |
 | OverseerAgent | `Overseer-Agent` | The seeded bootstrap token, or a scoped token declaring `actor:overseer-agent` |
-| KanByteAgent | `KanByte agent` | A scoped token declaring `actor:kanbyte-agent` — or declaring NO channel (the default: the KanByte agent is the primary API consumer) |
+| KanByteAgent | `KanByte agent` | A scoped token declaring `actor:kanbyte-agent` — or declaring NO channel (the default: the Kanbyte agent is the primary API consumer) |
 | Auto | `auto` | System auto-advance (ungated stage completion — pipeline-orchestration R4) |
 
 The parity invariant (api-parity R2): the SAME action via the UI path (no
@@ -182,7 +182,7 @@ the middleware compares the request bearer value against it.
 
 The review-prompt, update-prompt, and todo send-message endpoints record their
 `MessageInjected` event (the parity source of truth — unchanged shape) and
-then ALSO deliver the message to the ticket's owning KanByte agent when there
+then ALSO deliver the message to the ticket's owning Kanbyte agent when there
 is one to deliver to (an Active owning run carrying its OpenCode session id)
 — best-effort, **fail-soft by contract**: no owning run, no session, run not
 active, or OpenCode unreachable NEVER fails the request; a failed attempt is
@@ -224,7 +224,7 @@ status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
 | `PATCH /api/tickets/{reference}` | **tickets:write** — content update. Body: every field optional (`title`, `description`, `tags`), at least one required. → `{ticket}`. 422 empty update / inactive ticket (restore first); 409 Done. |
 | `DELETE /api/tickets/{reference}` | **tickets:write** — the CONFIRMED soft delete (ticket-lifecycle R4): status → `inactive` + `ticket_soft_deleted` event; never hard-deletes. The UI confirm popup is client-side — dismissing it never calls this endpoint. Idempotent on `inactive`. → `{ticket}`. 409 Done. |
 | `POST /api/tickets/{reference}/restore` | **tickets:write** — agent-API-only: returns an `inactive` ticket to active + `ticket_restored` event. → `{ticket}`. 409 unless inactive. |
-| `POST /api/tickets/{reference}/review-prompt` | **tickets:write** — the Review-link channel (board-ui R4/F8): a central prompt to the owning KanByte agent to review/edit the ticket. Body `{message (required)}`. → `{ticket}`; logs `message_injected` + best-effort live delivery (§2.5). 409 Done; 422 inactive. |
+| `POST /api/tickets/{reference}/review-prompt` | **tickets:write** — the Review-link channel (board-ui R4/F8): a central prompt to the owning Kanbyte agent to review/edit the ticket. Body `{message (required)}`. → `{ticket}`; logs `message_injected` + best-effort live delivery (§2.5). 409 Done; 422 inactive. |
 | `POST /api/tickets/{reference}/update-prompt` | **tickets:write** — the Update control's channel (board-ui R3/F3): a prompt to the agent executing this ticket (Tasks/Review/Test cards) — distinct from the review-prompt channel (R4 is a review/edit request): the event carries the update-specific detail. Body `{message (required)}`. → `{ticket}`; logs `message_injected` ("update prompt to the executing agent: …") + best-effort live delivery (§2.5). 409 Done; 422 inactive / empty message. |
 | `POST /api/tickets/{reference}/assign-agent` | **tickets:write** — the board's Assign control (add-agent-registry): sets or clears the ticket's assigned agent. Body `{agent (required; "" or absent unassigns)}` — the name must exist in the registry (§3.8). → `{ticket}` (carries `assigned_agent`); logs `agent_assigned` (`{agent, previous}`) on the ticket's History. Idempotent — an unchanged assignment stands as-is, no second event. 404 unknown ticket / unknown agent name; 409 Done. |
 | `POST /api/tickets/{reference}/reconnect-session` | **tickets:write** — the launch menu's Reconnect (add-session-recovery): restores the binding of the run's still-available OpenCode session — its herdr tab (re)opens in the ticket's workspace and attaches to the run; NO new session, NO prompt. Body `{run_id (optional; absent ⇒ the ticket's OWNING run)}`. → `{run}` (the run summary: `{db_id, role, session_name, status, has_tab, has_session, owning}`); logs `session_recovered` (`{action: "reconnected", run_id, session_id}`) on the ticket's History. Idempotent on an already-bound run (no duplicate tab, no duplicate event). 404 unknown ticket/run or a run belonging to another ticket; 409 Done / run without a session / UNAVAILABLE session (availability is probed server-side — the UI then offers restart); 422 inactive. |
@@ -251,7 +251,7 @@ unreachable, herdr absent) is audited as an
 `agent_spawn_failed` event on the ticket + warned — the response never changes.
 
 The ticket has ONE **lifetime owning agent** (align-agent-lifecycle): the owning
-OpenCode session (`{ref} KANBYTE` — the ticket's one reference + the KANBYTE
+OpenCode session (`{ref} Kanbyte` — the ticket's one reference + the Kanbyte
 role; the name is fixed at acceptance, no per-stage churn), its herdr
 tab in the ticket's ONE workspace, and the owning `AgentRun` (role `None`) —
 spawned at **brief creation** (§3.1) alongside the BRIEF roster. It survives

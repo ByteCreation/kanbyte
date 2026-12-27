@@ -66,7 +66,7 @@ test('the first-start wizard collects the min set and the board stays usable (ro
     //    the wizard owns the file from here).
     await page.goto('/');
     await expect(page).toHaveURL(/\/setup$/);
-    await expect(page.getByRole('heading', { name: 'Welcome to KanByte' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to Kanbyte' })).toBeVisible();
 
     // 4. Step 1 — the connection panel: the min set's first two fields.
     await expect(page.getByTestId('setup-panel-connection')).toBeVisible();

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Kanbyte">
+  <!-- Kanbyte "Kb" monogram — geometric, hand-authored (normalize-brand-name-and-add-logo D4).
+       K-cap + b-lower on a 32-unit grid; stroke weights >= 3.3 units keep the mark
+       crisp at 16px (2px-ish strokes at icon size). Two-colour brand mark:
+       K in the primary blue token (#2563eb, blue-600), b in a mid zinc (#71717a,
+       zinc-500) — both read on light AND dark browser tabs (static mark; no
+       media-query theme swap, which favicon contexts do not reliably honour).
+       Generous K-to-b separation (~2.9 units) keeps the letters distinct at 16px. -->
+  <!-- K: full-height stem + the two arms meeting mid-stem (the "<" vertex sits
+       inside the stem so the union reads as one letter). -->
+  <g fill="none" stroke="#2563eb">
+    <path d="M4.25 4 V28" stroke-width="4.5" stroke-linecap="butt"/>
+    <path d="M13.5 4.5 L5 16 L13.5 27.5" stroke-width="4.25" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- b: full-height stem + an open bowl (ring) attached at its lower right —
+       the counter keeps the bowl reading as a "b" at larger sizes. -->
+  <g fill="none" stroke="#71717a">
+    <path d="M20.75 4 V28" stroke-width="4.5" stroke-linecap="butt"/>
+    <circle cx="26" cy="21.2" r="4.3" stroke-width="3.3"/>
+  </g>
+</svg>

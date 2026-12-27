@@ -60,7 +60,7 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 // source badge (file/env/default — add-file-driven-config D4: the db tier
 // retired, secrets stay env-only valueless) + validation + take-effect per
 // item; secrets (D5) listed valueless with the "edit via environment" note;
-// the KanByte brand top-left with the close-x as the SOLE exit (item 3 — the
+// the Kanbyte brand top-left with the close-x as the SOLE exit (item 3 — the
 // "← Board" button is removed); the theme row in Appearance (server-backed —
 // the head script is untouched). The parity surface is unchanged: the same
 // three endpoints (plus the two add-file-driven-config additions: the model
@@ -829,7 +829,7 @@ function StagePromptRow({
                     triggerTitle="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git; the model selection is preserved)"
                     popupTestId={`stage-prompt-restore-confirm-${prompt.stage}`}
                     heading={`Restore the ${prompt.stage} prompt?`}
-                    description={`The ${prompt.stage} prompt's CONTENT will be OVERWRITTEN with kanbyte's stock default — your model selection is PRESERVED. KanByte offers no undo in-app for the content; if the file is committed to git, you can restore it from its history.`}
+                    description={`The ${prompt.stage} prompt's CONTENT will be OVERWRITTEN with kanbyte's stock default — your model selection is PRESERVED. Kanbyte offers no undo in-app for the content; if the file is committed to git, you can restore it from its history.`}
                     confirmLabel="Overwrite with stock"
                     pendingLabel="Restoring…"
                     pending={restoring}
@@ -1335,16 +1335,16 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
 
     return (
         <>
-            <Head title="KanByte Settings" />
+            <Head title="Kanbyte Settings" />
 
             <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
                 <header className="flex items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
                     {/* Left side (refine-settings-ux-and-prompt-variables item
-                        3): the KanByte brand — the board header's treatment
+                        3): the Kanbyte brand — the board header's treatment
                         verbatim — with the "Settings" page label muted beside
                         it (the pane headings stay as they are). The "← Board"
                         button is REMOVED: the close-x (right) is the SOLE exit. */}
-                    <h1 className="text-lg font-semibold">KanByte</h1>
+                    <h1 className="text-lg font-semibold">Kanbyte</h1>
                     {/* Live indicator (refine-settings-prompts-and-stage-models
                         item 5 — F5): the board's treatment VERBATIM (title
                         strings + dot classes), matching the board's pinned

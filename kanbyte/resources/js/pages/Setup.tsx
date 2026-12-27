@@ -172,11 +172,11 @@ export default function Setup({
 
     return (
         <>
-            <Head title="KanByte Setup" />
+            <Head title="Kanbyte Setup" />
 
             <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
                 <header className="border-b border-zinc-200 bg-white px-6 py-4 dark:border-zinc-800 dark:bg-zinc-900">
-                    <h1 className="text-lg font-semibold">Welcome to KanByte</h1>
+                    <h1 className="text-lg font-semibold">Welcome to Kanbyte</h1>
                     <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                         First start — <code>kanbyte.env</code> is missing. This wizard collects the min config set;
                         every value lands in the file (the settings storage) and the board stays usable either way — you
@@ -378,7 +378,7 @@ export default function Setup({
                                         {!secrets.kanbyte_seed_token_set && (
                                             <p>
                                                 KANBYTE_SEED_TOKEN is unset — spawned agents can't authenticate with the
-                                                KanByte API. Set it in the environment.
+                                                Kanbyte API. Set it in the environment.
                                             </p>
                                         )}
                                         <p className="mt-1 text-amber-700 dark:text-amber-300">

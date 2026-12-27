@@ -363,7 +363,7 @@ fn refuse_secret(key: SettingKey) -> laravel::Result<()> {
 }
 
 /// The env-secret STATUS (add-file-driven-config D6 — warned about, never
-/// collected): whether the OpenCode server password and the KanByte seed
+/// collected): whether the OpenCode server password and the Kanbyte seed
 /// token are present in the PROCESS environment. The first-start wizard and
 /// the `kanbyte:setup` CLI surface this as a warning when either is unset
 /// (spawn auth fails closed / agents can't authenticate); neither door ever

@@ -47,7 +47,7 @@ test('contract: the stage trigger via both paths differs only in actor (api-pari
     expect(specA.ticket.stage).toBe('spec');
     expect(specA.ticket.reference).toBe(briefA);
 
-    // Side B — the API path (scoped token ⇒ KanByte agent) on equivalent
+    // Side B — the API path (scoped token ⇒ Kanbyte agent) on equivalent
     // state: identical input, a different minted reference.
     const briefB = await apiPost<{ ticket: TicketResource }>(
         request,

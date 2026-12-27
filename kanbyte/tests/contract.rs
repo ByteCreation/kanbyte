@@ -91,7 +91,7 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
         .assert_created();
     app.post("/api/tickets/KB-1/green-light").await.assert_ok();
 
-    // Side B — the agent API path (scoped token ⇒ KanByte agent) on
+    // Side B — the agent API path (scoped token ⇒ Kanbyte agent) on
     // equivalent state: identical input, references shifted by one.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)
@@ -180,7 +180,7 @@ async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Appli
     app.post("/api/tickets/KB-1/create-tasks").await.assert_ok();
     app.post("/api/tickets/KB-1/go").await.assert_ok();
 
-    // Side B — the agent API path (scoped token ⇒ KanByte agent): KB-2,
+    // Side B — the agent API path (scoped token ⇒ Kanbyte agent): KB-2,
     // identical input on equivalent state.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)
@@ -491,7 +491,7 @@ async fn the_assign_agent_pilot_ui_and_agent_paths_differ_only_in_actor(app: App
         .assert_ok()
         .assert_json(json!({ "ticket": { "reference": "KB-1", "assigned_agent": "ada" } }));
 
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // Chain B — the agent API path (scoped token ⇒ Kanbyte agent) on
     // equivalent state.
     app.post("/api/tickets")
         .token(AGENT_TOKEN)
@@ -713,7 +713,7 @@ async fn the_reconnect_session_pilot_ui_and_agent_paths_differ_only_in_actor(app
         .await
         .assert_ok();
 
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // Chain B — the agent API path (scoped token ⇒ Kanbyte agent) on
     // equivalent state: identical input, references shifted by one.
     app.post("/api/tickets")
         .token(RECOVERY_TOKEN)
@@ -793,7 +793,7 @@ async fn the_restart_session_pilot_ui_and_agent_paths_differ_only_in_actor(app: 
         .await
         .assert_ok();
 
-    // Chain B — the agent API path (scoped token ⇒ KanByte agent) on
+    // Chain B — the agent API path (scoped token ⇒ Kanbyte agent) on
     // equivalent state: identical input, references shifted by one.
     app.post("/api/tickets")
         .token(RECOVERY_TOKEN)

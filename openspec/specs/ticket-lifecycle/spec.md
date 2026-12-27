@@ -8,7 +8,7 @@ Defines the kanbyte ticket as a work item: how it is created, how it advances th
 
 ### Requirement: Ticket creation via agent or API
 
-The KanByte agent (running in OpenCode) or the Web UI/Overseer SHALL create a ticket (including its opening Brief), populating the UI required fields: title, unique reference, description, tags, references and dependencies.
+The Kanbyte agent (running in OpenCode) or the Web UI/Overseer SHALL create a ticket (including its opening Brief), populating the UI required fields: title, unique reference, description, tags, references and dependencies.
 
 #### Scenario: Agent creates a ticket
 

@@ -236,7 +236,7 @@ async fn the_full_lifecycle_via_the_agent_path_produces_identical_events(app: Ap
 
     // Lifecycle A — the UI path (no token ⇒ HumanUi): KB-1.
     let side_a = drive_full_lifecycle(&app, None, 1).await;
-    // Lifecycle B — the agent API path (scoped token ⇒ KanByte agent): KB-2.
+    // Lifecycle B — the agent API path (scoped token ⇒ Kanbyte agent): KB-2.
     let side_b = drive_full_lifecycle(&app, Some(AGENT_TOKEN), 2).await;
 
     let all = EventLogService::new().all_events().await.unwrap();

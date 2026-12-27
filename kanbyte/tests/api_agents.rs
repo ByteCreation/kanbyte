@@ -507,6 +507,6 @@ async fn assign_agent_follows_the_auth_contract(app: Application) {
     assert_eq!(
         events[0].actor_channel(),
         Some(app::domain::Actor::KanByteAgent),
-        "the token's channel (no declaration ⇒ KanByte agent; declared here)"
+        "the token's channel (no declaration ⇒ Kanbyte agent; declared here)"
     );
 }

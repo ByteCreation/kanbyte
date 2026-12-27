@@ -134,7 +134,7 @@ recorded; `<WS>` created; app + shim booted; health checks `GET /up`,
   `PATCH /api/tickets/KB-1` embeds the MINTED reference + the D5 contract into the
   description (the content-update endpoint; the flow's agents "know" the deliverable).
 - Live spawn: the lifetime owning agent + the BRIEF roster — shim sessions
-  `KB-1 Brief KANBYTE` + `KB-1 Brief BRIEF-REVIEWER`; events `ticket_created`
+  `KB-1 Brief Kanbyte` + `KB-1 Brief BRIEF-REVIEWER`; events `ticket_created`
   (actor Overseer-Agent), the owning acceptance rename (`sub_agent_renamed`), the
   roster's `sub_agent_spawned`, the owning `AgentRun` on the root (board `runs` prop).
 - **Gate leg (negative)**: `POST /api/tickets/KB-1/create-spec` → **422** +
@@ -242,7 +242,7 @@ recorded; `<WS>` created; app + shim booted; health checks `GET /up`,
   actor attribution per leg (HumanUi green light, Overseer-Agent triggers, `auto`
   advance).
 - Session-naming assertion over the WHOLE recording: every title matches
-  `^KB-\d+ (Brief|Spec|Tasks|Review|Test|Done) (KANBYTE|BRIEF-REVIEWER|SPEC-WRITER|SPEC-REVIEWER|TASK-BUILDER|TASK-REVIEWER|TASK-EXECUTOR|TASK-EXECUTOR-REVIEWER|REVIEWER-BUILDER|REVIEWER-REVIEWER|TEST-BUILDER|TEST-REVIEWER)$`.
+  `^KB-\d+ (Brief|Spec|Tasks|Review|Test|Done) (Kanbyte|BRIEF-REVIEWER|SPEC-WRITER|SPEC-REVIEWER|TASK-BUILDER|TASK-REVIEWER|TASK-EXECUTOR|TASK-EXECUTOR-REVIEWER|REVIEWER-BUILDER|REVIEWER-REVIEWER|TEST-BUILDER|TEST-REVIEWER)$`.
 - Repo re-asserted clean (porcelain = baseline).
 
 ### Phase 8 — the two-run proof (D4/D6)

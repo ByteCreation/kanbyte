@@ -61,7 +61,7 @@ pub struct KanbyteEnv {
     pub path: Option<String>,
 }
 
-/// KanByte runtime tuning (Phase D agent integration; the live-spawn fields
+/// Kanbyte runtime tuning (Phase D agent integration; the live-spawn fields
 /// land with add-live-agent-spawn).
 #[derive(Debug, Clone, Section)]
 pub struct Kanbyte {
@@ -88,7 +88,7 @@ pub struct Kanbyte {
     #[env("KANBYTE_HIGH_THINKING", default = true)]
     pub high_thinking_available: bool,
 
-    /// The KanByte API base URL embedded in the live-spawn connection header
+    /// The Kanbyte API base URL embedded in the live-spawn connection header
     /// (add-live-agent-spawn L6) — the endpoint spawned agents work through.
     #[env("KANBYTE_API_BASE", default = "http://127.0.0.1:8000/api")]
     pub api_base_url: String,

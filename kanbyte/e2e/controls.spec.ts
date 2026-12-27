@@ -153,7 +153,7 @@ test('the Brief action resets the ticket to Brief from learnings (row 19)', asyn
     expect(kinds).toContain('ticket_created');
 });
 
-test('the Review button on the footer row prompts the owning KanByte agent (row 21)', async ({ page, request }) => {
+test('the Review button on the footer row prompts the owning Kanbyte agent (row 21)', async ({ page, request }) => {
     const title = uniqueTitle('review button');
     const created = await apiPost<{ ticket: TicketResource }>(request, '/api/tickets', {
         title,
@@ -183,7 +183,7 @@ test('the Review button on the footer row prompts the owning KanByte agent (row 
     const body = await apiGet<{ history: { events: EventRow[] } }>(request, `/api/tickets/${reference}/history`);
     const injected = body.history.events.find((event) => event.kind === 'message_injected');
     expect(injected, 'the review prompt logged no message_injected event').toBeDefined();
-    expect(injected?.detail).toBe('review prompt to the owning KanByte agent: please review the acceptance criteria');
+    expect(injected?.detail).toBe('review prompt to the owning Kanbyte agent: please review the acceptance criteria');
 });
 
 test('delete confirmation DISMISSAL makes no call and emits no event (row 20)', async ({ page, request }) => {

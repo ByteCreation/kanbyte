@@ -63,7 +63,7 @@ Gated actions SHALL NOT auto-continue; the gate set is the human green-light gat
 
 ### Requirement: Dual-channel triggers
 
-Every stage trigger SHALL be available both as a Web UI button (which generates a prompt to the KanByte agent that owns delivery for that ticket) and as an Overseer Agent API call, and the event log SHALL record the actor channel (human-UI or Overseer-Agent).
+Every stage trigger SHALL be available both as a Web UI button (which generates a prompt to the Kanbyte agent that owns delivery for that ticket) and as an Overseer Agent API call, and the event log SHALL record the actor channel (human-UI or Overseer-Agent).
 
 #### Scenario: Trigger via Overseer Agent API
 
@@ -73,7 +73,7 @@ Every stage trigger SHALL be available both as a Web UI button (which generates 
 #### Scenario: Button click prompts the owning agent
 
 - **WHEN** a stage button (Create Spec, Create Tasks, Go) is clicked
-- **THEN** a prompt is generated in the KanByte agent that owns delivery for that ticket and the trigger event is logged
+- **THEN** a prompt is generated in the Kanbyte agent that owns delivery for that ticket and the trigger event is logged
 
 ### Requirement: Every stage-action refusal is audit-logged
 

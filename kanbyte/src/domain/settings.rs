@@ -254,7 +254,7 @@ impl SettingKey {
             Self::HeartbeatTimeoutSeconds => "Heartbeat timeout (seconds)",
             Self::StallTimeoutSeconds => "Stall timeout (seconds)",
             Self::HighThinking => "High thinking",
-            Self::KanbyteApiBase => "KanByte API base",
+            Self::KanbyteApiBase => "Kanbyte API base",
             Self::OpencodePassword => "OpenCode password",
             Self::AgentDefaultAssigned => "Default assigned agent",
             Self::ProjectDir => "Project directory",

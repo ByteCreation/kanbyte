@@ -41,9 +41,9 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await page.getByTestId('open-settings').click();
     await expect(page).toHaveURL(/\/settings$/);
     // The header's left side (refine-settings-ux-and-prompt-variables item
-    // 3): the KanByte brand (the board header's treatment) + the muted
+    // 3): the Kanbyte brand (the board header's treatment) + the muted
     // "Settings" page label beside it.
-    await expect(page.getByRole('heading', { name: 'KanByte', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Kanbyte', level: 1 })).toBeVisible();
     await expect(page.locator('header').getByText('Settings', { exact: true })).toBeVisible();
 
     // The nav lists the registry's groups in registry order; the first
@@ -495,7 +495,7 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await page.getByLabel('herdr binary value').fill(TARGETS.herdr_bin);
     await page.getByLabel('Heartbeat timeout (seconds) value').fill(TARGETS.heartbeat_timeout_seconds);
     await page.getByLabel('Stall timeout (seconds) value').fill(TARGETS.stall_timeout_seconds);
-    await page.getByLabel('KanByte API base value').fill(TARGETS.kanbyte_api_base);
+    await page.getByLabel('Kanbyte API base value').fill(TARGETS.kanbyte_api_base);
     await page.getByLabel('Project directory value').fill(TARGETS.project_dir);
 
     putCount = 0;
@@ -582,7 +582,7 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
 // -- add-settings-header-controls (design D7) + refine-settings-ux-and-
 // prompt-variables item 3: the header's top-right control group — the theme
 // toggle + the close-x (furthest right), mirroring the board header's
-// theme-then-gear order — with the KanByte brand top-left + the muted
+// theme-then-gear order — with the Kanbyte brand top-left + the muted
 // "Settings" label; the "← Board" button is REMOVED and the close-x is the
 // SOLE exit. --------------------------------------
 
@@ -609,11 +609,11 @@ test('the header right group renders with the close-x furthest right (row: setti
     expect(closeBox).not.toBeNull();
     expect(closeBox!.x).toBeGreaterThan(toggleBox!.x);
 
-    // The left side (item 3): the KanByte brand (the board header's treatment)
+    // The left side (item 3): the Kanbyte brand (the board header's treatment)
     // top-left + the muted "Settings" page label beside it — and NO "← Board"
     // button anywhere in the header (the close-x is the SOLE exit: the header
     // carries exactly the two right-group buttons).
-    await expect(header.getByRole('heading', { name: 'KanByte', level: 1 })).toBeVisible();
+    await expect(header.getByRole('heading', { name: 'Kanbyte', level: 1 })).toBeVisible();
     await expect(header.getByText('Settings', { exact: true })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Back to the board' })).toHaveCount(0);
     await expect(header.locator('button')).toHaveCount(2);
@@ -668,12 +668,12 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
 
 // -- refine-settings-prompts-and-stage-models (item 5 — F5): the settings
 // header's Live indicator — the board's treatment VERBATIM, IMMEDIATELY AFTER
-// the KanByte brand (the board's pinned brand → Live order); the page
+// the Kanbyte brand (the board's pinned brand → Live order); the page
 // subscribes its OWN event stream (the stream is a read-only per-connection
 // replay — multi-client tolerated). Additive: the board header's pinned order
 // is untouched (the board spec's pins stand). ---------------------------------
 
-test('the settings header shows the Live indicator after the KanByte brand (row: settings)', async ({ page }) => {
+test('the settings header shows the Live indicator after the Kanbyte brand (row: settings)', async ({ page }) => {
     await page.goto('/settings');
     const header = page.locator('header');
 

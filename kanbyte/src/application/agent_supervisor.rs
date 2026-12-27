@@ -67,7 +67,7 @@ use crate::infra::sqlite::tickets::TicketRepository;
 /// with a prompt").
 fn nudge_prompt(run: &AgentRunView) -> String {
     format!(
-        "KanByte supervisor: this run on ticket {} has stopped sending heartbeats. Resume the stage work and keep heartbeating; if you cannot continue, say why.",
+        "Kanbyte supervisor: this run on ticket {} has stopped sending heartbeats. Resume the stage work and keep heartbeating; if you cannot continue, say why.",
         run.ticket_reference()
     )
 }

@@ -9,7 +9,7 @@ itself.
 
 **Re-anchored 2026-12-24 to the single-ticket lifecycle** (`868136c`): one
 ticket advances Brief→Spec→Tasks→Review→Test→Done IN PLACE on one reference;
-one lifetime `{ref} KANBYTE` agent (fixed at acceptance) + `{ref} {Stage}
+one lifetime `{ref} Kanbyte` agent (fixed at acceptance) + `{ref} {Stage}
 {ROLE}` rosters; one herdr workspace per ticket; no successor generation;
 Done-close archives every live agent + the owning session and closes the
 workspace.
@@ -63,7 +63,7 @@ doors on the real deployment. ~5–8 real sessions.
 |---|---|---|
 | A1 | Baseline: strays 0/0; record the dev board's ticket count + the next minted ref (`KB-<n>`) | notes |
 | A2 | `PUT /api/settings/live_spawn` → true | `GET /api/settings` shows `live_spawn` `source: file` |
-| A3 | `POST /api/tickets` — brief "LIVE SMOKE A" | lifetime session **`KB-<n> KANBYTE`** exists on the real server (the acceptance rename lands it — `{ref} KANBYTE`, no separate short title); herdr workspace **`KB-<n>`** exists with the lifetime tab; owning run (role `None`) on the ticket; roster session **`KB-<n> Brief BRIEF-REVIEWER`**; events: `ticket_created`, `sub_agent_spawned`, `sub_agent_renamed` (the lifetime acceptance — the rename to `{ref} KANBYTE`) |
+| A3 | `POST /api/tickets` — brief "LIVE SMOKE A" | lifetime session **`KB-<n> Kanbyte`** exists on the real server (the acceptance rename lands it — `{ref} Kanbyte`, no separate short title); herdr workspace **`KB-<n>`** exists with the lifetime tab; owning run (role `None`) on the ticket; roster session **`KB-<n> Brief BRIEF-REVIEWER`**; events: `ticket_created`, `sub_agent_spawned`, `sub_agent_renamed` (the lifetime acceptance — the rename to `{ref} Kanbyte`) |
 | A4 | Green light (`POST KB-<n>/green-light`) | status `green-lit`; `human_green_light` event (actor per the channel used); the lifetime session receives the BRIEF-stage prompt |
 | A5 | `POST KB-<n>/create-spec` | the SAME ticket **`KB-<n>`** advances to stage `spec` (status `pending`) **IN PLACE** — no successor ticket, no close; roster **`KB-<n> Spec SPEC-WRITER`** + **`KB-<n> Spec SPEC-REVIEWER`** spawned; `BRIEF-REVIEWER` archived (`sub_agent_archived`, tab closed); **the lifetime agent's tab SURVIVES** and receives the SPEC-stage prompt |
 | A6 | **Reconnect**: close the lifetime tab in herdr (or the whole workspace — reconnect re-ensures it) → `POST KB-<n>/reconnect-session` | tab restored in the workspace; `session_recovered {action: "reconnected"}`; retry → **no-op, no duplicate event** (idempotent) |
@@ -76,7 +76,7 @@ doors on the real deployment. ~5–8 real sessions.
 Walk the full Brief→Done lifecycle on **ONE ticket** — the dev board's `KB-<n>`
 advances IN PLACE through the six stages (natural issuance — rework branches fire
 only if the agents produce findings; do not seed them). At every stage verify:
-canonical naming (`{ref} {Stage} {ROLE}`; the lifetime session `{ref} KANBYTE`
+canonical naming (`{ref} {Stage} {ROLE}`; the lifetime session `{ref} Kanbyte`
 persists — the SAME session at every stage), roster swaps (each trigger archives
 the OUTGOING roster's sub-agents — Go-on-Tasks swaps the authoring
 TASK-BUILDER/TASK-REVIEWER pair for the executing TASK-EXECUTOR/TASK-EXECUTOR-
@@ -93,7 +93,7 @@ preference (leave as demo data, or soft-delete).
 
 ## Verification checklist (both scopes)
 
-- [ ] Lifetime agent spawned at brief, named `{ref} KANBYTE` (fixed at acceptance
+- [ ] Lifetime agent spawned at brief, named `{ref} Kanbyte` (fixed at acceptance
       — the acceptance rename lands it; no per-stage rename)
 - [ ] Roster sessions named `{ref} {Stage} {ROLE}` (the ticket's CURRENT stage at spawn)
 - [ ] Lifetime agent survives EVERY stage transition (its tab persists; each

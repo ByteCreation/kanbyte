@@ -356,11 +356,11 @@ async function setTodoStatus(todoId, status) {
 // ===========================================================================
 
 // The canonical session naming (single-ticket lifecycle): the LIFETIME owning
-// agent `{ref} KANBYTE` (no stage word — fixed across the ticket's whole life)
+// agent `{ref} Kanbyte` (no stage word — fixed across the ticket's whole life)
 // + each stage roster `{ref} {Stage} {ROLE}` (the ticket's CURRENT stage at
 // spawn time).
 const SESSION_NAMING =
-    /^KB-\d+ (KANBYTE|(Brief|Spec|Tasks|Review|Test) (BRIEF-REVIEWER|SPEC-WRITER|SPEC-REVIEWER|TASK-BUILDER|TASK-REVIEWER|TASK-EXECUTOR|TASK-EXECUTOR-REVIEWER|REVIEWER-BUILDER|REVIEWER-REVIEWER|TEST-BUILDER|TEST-REVIEWER))$/;
+    /^KB-\d+ (Kanbyte|(Brief|Spec|Tasks|Review|Test) (BRIEF-REVIEWER|SPEC-WRITER|SPEC-REVIEWER|TASK-BUILDER|TASK-REVIEWER|TASK-EXECUTOR|TASK-EXECUTOR-REVIEWER|REVIEWER-BUILDER|REVIEWER-REVIEWER|TEST-BUILDER|TEST-REVIEWER))$/;
 
 /** Every recorded create carrying the title (a stepped-back ticket RESPAWNS
  *  its rosters — the count is the respawn proof; `createByTitle` takes the
@@ -423,7 +423,7 @@ async function walkLegA() {
     );
 
     // The brief-time spawn: the LIFETIME owning agent + the BRIEF roster.
-    const owningSession = createByTitle(`${ref} KANBYTE`);
+    const owningSession = createByTitle(`${ref} Kanbyte`);
     const briefReviewerSession = createByTitle(`${ref} Brief BRIEF-REVIEWER`);
     check('the owning session was created', owningSession !== null);
     check('the BRIEF-REVIEWER session was created', briefReviewerSession !== null);
@@ -1453,7 +1453,7 @@ async function legB() {
     const pinnedTicket = await createTicket('probe: default_assigned pin', 'pin expected');
     const pinnedOwn = recording()
         .creates.slice(createsBefore)
-        .find((event) => event.title === `${pinnedTicket.body.ticket.reference} KANBYTE`);
+        .find((event) => event.title === `${pinnedTicket.body.ticket.reference} Kanbyte`);
     check(
         'the default-assigned pin reaches the create body',
         JSON.stringify(pinnedOwn?.model) === JSON.stringify({ providerID: 'llama-local', id: 'probe-model' }),
@@ -1466,7 +1466,7 @@ async function legB() {
     const globalTicket = await createTicket('probe: global model tier', 'pin expected');
     const globalOwn = recording()
         .creates.slice(createsBefore)
-        .find((event) => event.title === `${globalTicket.body.ticket.reference} KANBYTE`);
+        .find((event) => event.title === `${globalTicket.body.ticket.reference} Kanbyte`);
     check(
         'the global opencode_model tier reaches the create body',
         JSON.stringify(globalOwn?.model) === JSON.stringify({ providerID: 'llama-local', id: 'global-model' }),
@@ -1480,7 +1480,7 @@ async function legB() {
     const headerTicket = await createTicket('probe: connection header', 'header marker expected');
     const headerRef = headerTicket.body.ticket.reference;
     await api('POST', `/api/tickets/${headerRef}/green-light`, { token: false, body: {} });
-    const headerOwn = recording().creates.find((event) => event.title === `${headerRef} KANBYTE`);
+    const headerOwn = recording().creates.find((event) => event.title === `${headerRef} Kanbyte`);
     const headerPrompt = recording().prompts.find((event) => event.id === headerOwn?.id);
     assertEq(
         'the connection header carries the overridden base',

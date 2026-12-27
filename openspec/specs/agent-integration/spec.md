@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Defines how KanByte agents and their sub-agent rosters run the ticket's stages: ownership and session naming, roster naming with thinking-level fallback, herdr tab lifecycle, project-committed stage prompt files, supervision, and run control.
+Defines how Kanbyte agents and their sub-agent rosters run the ticket's stages: ownership and session naming, roster naming with thinking-level fallback, herdr tab lifecycle, project-committed stage prompt files, supervision, and run control.
 
 ## Requirements
 
 ### Requirement: Owning agent and session naming
 
-Each stage ticket SHALL have an owning KanByte agent paired with the ticket through its history; the owning agent SHALL rename its session to the ticket reference plus a very short title.
+Each stage ticket SHALL have an owning Kanbyte agent paired with the ticket through its history; the owning agent SHALL rename its session to the ticket reference plus a very short title.
 
 #### Scenario: Session rename on acceptance
 
@@ -17,7 +17,7 @@ Each stage ticket SHALL have an owning KanByte agent paired with the ticket thro
 
 ### Requirement: Sub-agent roster with thinking fallback
 
-The owning KanByte agent SHALL spawn a builder on default thinking and a reviewer on high thinking "if available", naming sub-agents "<REF> <ROLE-IN-CAPS> <name>", adding them to the herdr session just after itself, and iterating until the reviewer signs off. When high thinking is unavailable the reviewer SHALL fall back to the best available level and record the fallback as an event.
+The owning Kanbyte agent SHALL spawn a builder on default thinking and a reviewer on high thinking "if available", naming sub-agents "<REF> <ROLE-IN-CAPS> <name>", adding them to the herdr session just after itself, and iterating until the reviewer signs off. When high thinking is unavailable the reviewer SHALL fall back to the best available level and record the fallback as an event.
 
 #### Scenario: Roster spawn and sign-off iteration
 
@@ -95,7 +95,7 @@ The system SHALL pause a run on pause, resume on unpause, and inject typed messa
 
 ### Requirement: Agent registry
 
-KanByte SHALL maintain a server-side registry of named agent configurations — unique name, role label, optional model pin, optional icon, enabled flag — persisted on the portable SQLite volume. The registry SHALL be readable/writable through parity endpoints (`GET`/`POST /api/agents`, `PATCH`/`DELETE /api/agents/{name}`) behind new scopes `agents:read` / `agents:write`, every mutation appending an `agent_registry_changed` audit event (`{action, name, fields}`).
+Kanbyte SHALL maintain a server-side registry of named agent configurations — unique name, role label, optional model pin, optional icon, enabled flag — persisted on the portable SQLite volume. The registry SHALL be readable/writable through parity endpoints (`GET`/`POST /api/agents`, `PATCH`/`DELETE /api/agents/{name}`) behind new scopes `agents:read` / `agents:write`, every mutation appending an `agent_registry_changed` audit event (`{action, name, fields}`).
 
 #### Scenario: Configuring an agent
 
@@ -174,7 +174,7 @@ The live-spawn connection header SHALL carry the resolved `project_dir` as the a
 
 ### Requirement: Ticket workspaces group a ticket's sessions
 
-When KanByte spawns a herdr session for a ticket, the session's tab SHALL be created inside a herdr workspace labeled with the ticket's reference. The workspace SHALL be created on the ticket's first tab-opening spawn and reused for every later tab-opening spawn of that ticket, resolved by label so it survives KanByte restarts without KanByte-side state.
+When Kanbyte spawns a herdr session for a ticket, the session's tab SHALL be created inside a herdr workspace labeled with the ticket's reference. The workspace SHALL be created on the ticket's first tab-opening spawn and reused for every later tab-opening spawn of that ticket, resolved by label so it survives Kanbyte restarts without Kanbyte-side state.
 
 #### Scenario: First spawn creates the workspace
 
@@ -193,7 +193,7 @@ When KanByte spawns a herdr session for a ticket, the session's tab SHALL be cre
 
 ### Requirement: Ticket workspaces outlive ticket completion
 
-KanByte SHALL close sub-agent tabs on stage advance and archival as specified, but SHALL NOT close a ticket's workspace — at Done or otherwise. Workspace closure is a manual herdr operation belonging to the user.
+Kanbyte SHALL close sub-agent tabs on stage advance and archival as specified, but SHALL NOT close a ticket's workspace — at Done or otherwise. Workspace closure is a manual herdr operation belonging to the user.
 
 #### Scenario: Done ticket keeps its group
 
@@ -258,7 +258,7 @@ A session's herdr tab label SHALL be its session name; the herdr agent name SHAL
 
 ### Requirement: Session availability detection
 
-KanByte SHALL be able to check whether an OpenCode session is still available (exists and not archived) through the session driver's availability check, before any reconnect. The check SHALL be fail-soft (a failing endpoint reads as unavailable, never as an error that blocks recovery).
+Kanbyte SHALL be able to check whether an OpenCode session is still available (exists and not archived) through the session driver's availability check, before any reconnect. The check SHALL be fail-soft (a failing endpoint reads as unavailable, never as an error that blocks recovery).
 
 #### Scenario: An available session
 
@@ -272,7 +272,7 @@ KanByte SHALL be able to check whether an OpenCode session is still available (e
 
 ### Requirement: Reconnect a ticket's session
 
-KanByte SHALL expose `POST /api/tickets/{ref}/reconnect-session` (tickets:write; optional `run_id`, defaulting to the owning run): when the run's session is available, its herdr tab SHALL be (re)opened in the ticket's workspace bound to that session and attached to the run — no new prompt, no new session. The action SHALL be idempotent, SHALL refuse Done and unavailable sessions with 409, and SHALL log a `session_recovered` event (`{action: "reconnected"}`).
+Kanbyte SHALL expose `POST /api/tickets/{ref}/reconnect-session` (tickets:write; optional `run_id`, defaulting to the owning run): when the run's session is available, its herdr tab SHALL be (re)opened in the ticket's workspace bound to that session and attached to the run — no new prompt, no new session. The action SHALL be idempotent, SHALL refuse Done and unavailable sessions with 409, and SHALL log a `session_recovered` event (`{action: "reconnected"}`).
 
 #### Scenario: Reconnecting a session closed in herdr
 
@@ -286,7 +286,7 @@ KanByte SHALL expose `POST /api/tickets/{ref}/reconnect-session` (tickets:write;
 
 ### Requirement: Restart a ticket's session with a fresh one
 
-KanByte SHALL expose `POST /api/tickets/{ref}/restart-session` (tickets:write; optional `run_id` + `model`): a fresh OpenCode session on the chosen model (else the pin chain) SHALL be created, re-paired to the ticket as a new run record carrying the ticket history, and given its herdr tab in the ticket's workspace. The action SHALL refuse Done with 409, malformed models with 422, SHALL be fail-soft on herdr failure, and SHALL log a `session_recovered` event (`{action: "restarted"}`).
+Kanbyte SHALL expose `POST /api/tickets/{ref}/restart-session` (tickets:write; optional `run_id` + `model`): a fresh OpenCode session on the chosen model (else the pin chain) SHALL be created, re-paired to the ticket as a new run record carrying the ticket history, and given its herdr tab in the ticket's workspace. The action SHALL refuse Done with 409, malformed models with 422, SHALL be fail-soft on herdr failure, and SHALL log a `session_recovered` event (`{action: "restarted"}`).
 
 #### Scenario: Restarting after the session is gone
 
@@ -304,7 +304,7 @@ A stall-recovered (regenerated) run SHALL have its herdr tab restored in the tic
 
 ### Requirement: Lifetime ticket agent
 
-When a brief ticket is created, KanByte SHALL spawn the chain's owning agent (OpenCode session + herdr tab in the brief ticket's workspace + owning run) — gated by the live-spawn setting, fail-soft, idempotent per chain. The owning run SHALL survive every stage transition and be archived only at chain close. This supersedes the per-Go owning session of the live-spawn change.
+When a brief ticket is created, Kanbyte SHALL spawn the chain's owning agent (OpenCode session + herdr tab in the brief ticket's workspace + owning run) — gated by the live-spawn setting, fail-soft, idempotent per chain. The owning run SHALL survive every stage transition and be archived only at chain close. This supersedes the per-Go owning session of the live-spawn change.
 
 #### Scenario: Brief creation spawns the lifetime agent
 
@@ -345,7 +345,7 @@ When the Done ticket is born, chain close SHALL close every live agent of the ch
 
 ### Requirement: Done removes the chain's workspaces
 
-After the chain's agent tabs are closed, KanByte SHALL close the chain's herdr workspaces (label-resolved per the chain's ticket references). This SUPERSEDES the never-close-workspaces requirement at Done: workspaces stay open for every non-Done ticket; at chain end the empty groups are removed so the user is not overwhelmed.
+After the chain's agent tabs are closed, Kanbyte SHALL close the chain's herdr workspaces (label-resolved per the chain's ticket references). This SUPERSEDES the never-close-workspaces requirement at Done: workspaces stay open for every non-Done ticket; at chain end the empty groups are removed so the user is not overwhelmed.
 
 #### Scenario: Workspaces vanish at chain end
 
@@ -401,7 +401,7 @@ When a ticket chain closes — the Done ticket is born terminal and its predeces
 
 ### Requirement: Session lifecycle operations use documented OpenAPI only
 
-Agent-session lifecycle operations (create, rename, prompt, archive) SHALL go through the OpenCode server's documented OpenAPI endpoints; there SHALL be no CLI shortcuts for OpenCode session operations. KanByte SHALL NOT use hard-delete (`DELETE /api/session/{id}`) — it archives, never destroys. herdr tab operations (CLI) are tab/UI operations and outside this requirement.
+Agent-session lifecycle operations (create, rename, prompt, archive) SHALL go through the OpenCode server's documented OpenAPI endpoints; there SHALL be no CLI shortcuts for OpenCode session operations. Kanbyte SHALL NOT use hard-delete (`DELETE /api/session/{id}`) — it archives, never destroys. herdr tab operations (CLI) are tab/UI operations and outside this requirement.
 
 #### Scenario: Archive via the documented endpoint
 

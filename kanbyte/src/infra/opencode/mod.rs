@@ -25,11 +25,11 @@
 //!   `parentID`). The domain [`ThinkingLevel`](crate::domain::ThinkingLevel)
 //!   is not a first-class spawn parameter in OpenCode (per-model reasoning
 //!   config only), so the adapter records it in the child session's `metadata`
-//!   — a real `POST /api/session` field — while KanByte's AgentRun stays the
+//!   — a real `POST /api/session` field — while Kanbyte's AgentRun stays the
 //!   authoritative record of the level run.
 //! - **Archive**: `PATCH /api/session/{id}` `{archived: true}` → 204, a SOFT
 //!   archive (`time.archived` stamped, session stays queryable). `DELETE` is a
-//!   hard delete and is NOT used: KanByte archives, never destroys.
+//!   hard delete and is NOT used: Kanbyte archives, never destroys.
 //! - **Availability** (add-session-recovery D1): `GET /api/session/{id}` →
 //!   200 `{"data": {...}}` carrying the session record — a live session's
 //!   `time` carries NO `archived` key, an archived one stamps
@@ -238,7 +238,7 @@ impl OpenCodeAdapter {
 
 /// The availability read (add-session-recovery D1): available = the session
 /// record EXISTS and its `time.archived` stamp is absent/null — the soft-
-/// archive state KanByte's own closures produce (spike-verified wire shape:
+/// archive state Kanbyte's own closures produce (spike-verified wire shape:
 /// `{"data": {..., "time": {...}}}`). A response without a `data` record is
 /// not confirmable available, so it reads unavailable (fail-soft).
 fn session_not_archived(response: &Value) -> bool {
@@ -299,7 +299,7 @@ impl SessionDriver for OpenCodeAdapter {
 
     async fn archive_session(&mut self, session: &SessionId) -> Result<(), SessionDriverError> {
         // Soft archive (spike-verified): the session stays queryable; DELETE
-        // would hard-delete and KanByte never destroys sessions.
+        // would hard-delete and Kanbyte never destroys sessions.
         self.request(
             reqwest::Method::PATCH,
             &format!("/session/{}", session.as_str()),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boots the KanByte app for the Playwright suite (Phase G4; build plan 7.4).
+# Boots the Kanbyte app for the Playwright suite (Phase G4; build plan 7.4).
 #
 # Design (documented in docs/click-through-checklist.md, G4 section):
 #

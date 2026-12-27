@@ -22,7 +22,7 @@
 //        {event:"prompt",  id, chars, marker:{owning, apiBase, hasAuthLine, heartbeatRunId?}}
 //        {event:"archive", id}
 //      The prompt marker records ONLY the connection-header's safe facts —
-//      whether the owning-agent prefix is present, the `KanByte API:` base,
+//      whether the owning-agent prefix is present, the `Kanbyte API:` base,
 //      the auth-line PRESENCE (never the bearer token — N2 hygiene), and the
 //      heartbeat run id. The recording is the evidence for session naming,
 //      stage-prompt delivery, the pin chain (the create body's model), the
@@ -66,12 +66,12 @@ function record(event) {
 /** The connection-header marker facts — safe fields only (never the token). */
 function promptMarker(text) {
     const marker = {
-        owning: text.startsWith('You are the owning KanByte agent for ticket'),
+        owning: text.startsWith('You are the owning Kanbyte agent for ticket'),
         apiBase: null,
         hasAuthLine: text.includes('Authenticate with: Authorization: Bearer'),
         heartbeatRunId: null,
     };
-    const base = text.match(/KanByte API: ([^\n]*)/);
+    const base = text.match(/Kanbyte API: ([^\n]*)/);
     if (base) {
         marker.apiBase = base[1];
     }

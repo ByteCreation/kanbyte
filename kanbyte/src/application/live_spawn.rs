@@ -2,7 +2,7 @@
 //! lifecycle): the production trigger the agent-integration service layer was
 //! built for — pressing Go AFTER `start_execution` commits (ticket In-progress
 //! with `StageTriggered`) resolves the ticket's LIFETIME owning agent
-//! (`{ref} KANBYTE` — created on first need, fixed across every stage),
+//! (`{ref} Kanbyte` — created on first need, fixed across every stage),
 //! archives the ticket's OUTGOING sub-agents (R4 — every live sub-agent whose
 //! role is not the incoming roster's), spawns the stage's roster (R2/R3) into
 //! the ticket's ONE herdr workspace, and delivers the stage's prompt (the
@@ -60,7 +60,7 @@
 //!   generation triggers (green light / create-spec / create-tasks) deliver
 //!   their own stage's prompt unchanged.
 //! - Session naming (single-ticket lifecycle): every session is named from
-//!   the ticket's one reference — the lifetime owning session `{ref} KANBYTE`
+//!   the ticket's one reference — the lifetime owning session `{ref} Kanbyte`
 //!   (fixed at acceptance, no per-stage churn) and roster sessions
 //!   `{ref} {stage} {role display name}` (deterministic by construction;
 //!   reproducibility over charm).
@@ -363,7 +363,7 @@ impl LiveSpawnService {
 
     /// The green-light trigger (align-agent-lifecycle D1): deliver the
     /// BRIEF stage prompt to the lifetime session ("it's over to the agent to
-    /// generate KanByte actions"). No roster spawns (the BRIEF roster already
+    /// generate Kanbyte actions"). No roster spawns (the BRIEF roster already
     /// landed at brief creation). Gated + fail-soft; the lifetime agent is
     /// lazily ensured when the ticket has none (gate-off history).
     pub async fn try_prompt_after_green_light(&self, brief_ref: &str, actor: Actor) -> laravel::Result<()> {
@@ -448,7 +448,7 @@ impl LiveSpawnService {
     /// itself — the one that survives every stage transition — or, when the
     /// ticket has none (pre-change tickets, gate-off history), lazily ensure
     /// one through the same gated/fail-soft path: create the owning OpenCode
-    /// session (`{ref} KANBYTE` — fixed at acceptance) and accept it on the
+    /// session (`{ref} Kanbyte` — fixed at acceptance) and accept it on the
     /// ticket reference. Returns the lifetime run + its session.
     async fn resolve_or_ensure_lifetime<D: SessionDriver>(
         &self,
@@ -936,12 +936,12 @@ fn connection_header(
     seed_token: Option<String>,
     project_dir: Option<&str>,
 ) -> String {
-    let mut header = format!("You are the owning KanByte agent for ticket {ticket_ref}. KanByte API: {api_base}\n");
+    let mut header = format!("You are the owning Kanbyte agent for ticket {ticket_ref}. Kanbyte API: {api_base}\n");
     match seed_token {
         Some(token) => header.push_str(&format!("Authenticate with: Authorization: Bearer {token}.\n")),
         None => tracing::warn!(
             ticket = ticket_ref,
-            "KANBYTE_SEED_TOKEN is unset — the spawned agent cannot authenticate with the KanByte API"
+            "KANBYTE_SEED_TOKEN is unset — the spawned agent cannot authenticate with the Kanbyte API"
         ),
     }
     match project_dir {

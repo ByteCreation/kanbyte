@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boots the KanByte app for the full-flow suite (add-e2e-flow-suite; task 1.2;
+# Boots the Kanbyte app for the full-flow suite (add-e2e-flow-suite; task 1.2;
 # design D1/D2 — the `e2e/webserver.sh` pattern, extended for the full-flow run).
 #
 # The isolation contract (D1 — project directory management): the PROJECT

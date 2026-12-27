@@ -8,7 +8,7 @@ Proves the application works end to end: a full-flow e2e suite walks Brief → D
 
 ### Requirement: Full-flow coverage
 
-KanByte SHALL provide a full-flow e2e suite walking Brief → Spec → Tasks → execute → Review → Test → Done through the parity API with live-spawn mechanics on, covering the ticket lifecycle (pending through done), the full todo status vocabulary (including paused/resumed and record-only findings), the gate and precondition refusals, the per-stage roster lifecycle, session naming, both rework branches (review and test-failure), and chain close at Done — every Flow.drawio phase.
+Kanbyte SHALL provide a full-flow e2e suite walking Brief → Spec → Tasks → execute → Review → Test → Done through the parity API with live-spawn mechanics on, covering the ticket lifecycle (pending through done), the full todo status vocabulary (including paused/resumed and record-only findings), the gate and precondition refusals, the per-stage roster lifecycle, session naming, both rework branches (review and test-failure), and chain close at Done — every Flow.drawio phase.
 
 #### Scenario: The happy-path walk
 
@@ -69,7 +69,7 @@ The suite SHALL clean up after every run by default (trap: workspace removal, pr
 
 ### Requirement: Settings coverage
 
-KanByte SHALL verify every registry setting through both the settings page and its parity API endpoint: each of the 11 keys SHALL be enterable (a valid value saves with the db source, an invalid value refuses naming the key's rule, clearing falls back), the secret SHALL stay locked (valueless, writes refused), and behavior-driving settings' effects SHALL be observed (spawn gating, endpoint connection, pin chain, connection header). No setting SHALL be stored-but-inert.
+Kanbyte SHALL verify every registry setting through both the settings page and its parity API endpoint: each of the 11 keys SHALL be enterable (a valid value saves with the db source, an invalid value refuses naming the key's rule, clearing falls back), the secret SHALL stay locked (valueless, writes refused), and behavior-driving settings' effects SHALL be observed (spawn gating, endpoint connection, pin chain, connection header). No setting SHALL be stored-but-inert.
 
 #### Scenario: A setting entered through the page
 

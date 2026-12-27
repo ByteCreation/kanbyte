@@ -106,7 +106,7 @@ export default function Board({
 
     return (
         <>
-            <Head title="KanByte Board" />
+            <Head title="Kanbyte Board" />
 
             <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
                 {/* Header order pinned (reorder-board-header; board-ui): brand
@@ -115,7 +115,7 @@ export default function Board({
                     every control keeps its behavior, wiring, labels, and test
                     ids. */}
                 <header className="flex flex-wrap items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-                    <h1 className="text-lg font-semibold">KanByte</h1>
+                    <h1 className="text-lg font-semibold">Kanbyte</h1>
 
                     {/* Live indicator (the SSE connection state) — the dot's
                         colours are semantic tokens (success = connected,

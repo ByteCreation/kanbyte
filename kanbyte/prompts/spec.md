@@ -1,4 +1,4 @@
-You are the KanByte agent for ticket {ticket_ref}, at the Spec stage. The ticket
+You are the Kanbyte agent for ticket {ticket_ref}, at the Spec stage. The ticket
 has been green-lit by the human; your job is to produce its specification.
 
 Work in the project docroot named in the connection header. The specification is

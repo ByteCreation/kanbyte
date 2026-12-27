@@ -204,7 +204,7 @@ impl Herdr for RecordingHerdr {
 }
 
 /// R1 — acceptance: the owning agent's session is renamed to
-/// `{REF} KANBYTE` (add-session-naming), the owning run (role `None`) is
+/// `{REF} Kanbyte` (add-session-naming), the owning run (role `None`) is
 /// minted as the
 /// pairing record, the herdr tab opens and attaches, and the rename is logged
 /// as a `SubAgentRenamed` event with the caller's actor.
@@ -222,10 +222,10 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
         .await
         .unwrap();
 
-    assert_eq!(driver.renamed, [("ses_owner".to_string(), "KB-9 KANBYTE".to_string())]);
+    assert_eq!(driver.renamed, [("ses_owner".to_string(), "KB-9 Kanbyte".to_string())]);
     assert_eq!(run.role, None, "the owning run is the pairing record");
-    assert_eq!(run.session_name, "KB-9 KANBYTE");
-    assert_eq!(herdr.opened, ["KB-9 KANBYTE"], "roster tabs follow the owner's");
+    assert_eq!(run.session_name, "KB-9 Kanbyte");
+    assert_eq!(herdr.opened, ["KB-9 Kanbyte"], "roster tabs follow the owner's");
     assert_eq!(
         herdr.opened_ids,
         ["ses_owner"],
@@ -237,7 +237,7 @@ async fn acceptance_renames_the_owning_session_and_mints_the_pairing_run(_app: A
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].event_kind(), Some(EventKind::SubAgentRenamed));
     assert_eq!(recorded[0].actor_channel(), Some(Actor::OverseerAgent));
-    assert!(recorded[0].detail.contains("KB-9 KANBYTE"));
+    assert!(recorded[0].detail.contains("KB-9 Kanbyte"));
 
     // The run is discoverable as the ticket's owning run.
     let ticket_runs = runs.for_ticket("KB-9").await.unwrap();
@@ -534,7 +534,7 @@ async fn owning_and_roster_tabs_land_inside_the_tickets_workspace(_app: Applicat
     );
     assert_eq!(
         herdr.opened,
-        ["KB-9 KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"]
+        ["KB-9 Kanbyte", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"]
     );
 }
 
@@ -625,7 +625,7 @@ async fn a_workspace_failure_never_fails_the_spawn(_app: Application) {
     assert_eq!(runs.len(), 2, "the roster spawns stand despite the degraded workspace");
     assert_eq!(
         herdr.opened,
-        ["KB-9 KANBYTE", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
+        ["KB-9 Kanbyte", "KB-9 Spec SPEC-WRITER", "KB-9 Spec SPEC-REVIEWER"],
         "the tabs open in the default workspace (the degradation rung)"
     );
 }
@@ -780,7 +780,7 @@ async fn stage_advance_archives_the_outgoing_rosters_sub_agents(_app: Applicatio
     );
 
     // Idempotent: a retried stage start archives nothing new — neither
-    // KanByte-side nor on the OpenCode server.
+    // Kanbyte-side nor on the OpenCode server.
     let again = service
         .archive_outgoing_roster(
             &mut driver,
@@ -951,7 +951,7 @@ async fn a_respawned_rosters_archival_targets_the_respawns_own_run(_app: Applica
 
 /// add-agent-lifecycle-archive task 2 — fail-soft (D4): an OpenCode archive
 /// failure NEVER fails the stage start. The driver IS called, the failure is
-/// swallowed (warned), and the KanByte-side archival stands in full: herdr
+/// swallowed (warned), and the Kanbyte-side archival stands in full: herdr
 /// close, `archived_at` stamp, and the `SubAgentArchived` events.
 #[laravel::test]
 async fn an_opencode_archive_failure_never_fails_the_stage_start(_app: Application) {
@@ -1054,7 +1054,7 @@ async fn sub_agents_without_a_session_never_touch_the_driver(_app: Application) 
         )
         .await
         .unwrap();
-    assert_eq!(archived, 1, "the KanByte-side archival completes");
+    assert_eq!(archived, 1, "the Kanbyte-side archival completes");
     assert!(driver.archived.is_empty(), "no session id — no driver call");
     assert_eq!(herdr.archived, ["KB-9 Spec SPEC-REVIEWER"]);
 }
