@@ -240,14 +240,17 @@ Save renders blue-500 @ opacity-50 over the zinc-900/95 bar — a dim blue that
 reads as near-absent on a dark background. Because settings are draft-then-save,
 a missed Save = "nothing will save". (design.md D9.)
 
-- [ ] 9.5 **Button primitive disabled treatment** (design.md D9): ONE disabled
-  treatment system-wide, visibly present in BOTH themes — the enabled primary
-  stays blue (D5 stands); the disabled primary must NEVER read as absent
-  (H1 visibility of system status + H6 recognition). Candidates (the reviewer
-  adjudicates the mechanism): (a) a dedicated disabled fill — muted-blue at
-  reduced-but-visible contrast at FULL opacity instead of opacity-50 over the
-  variant colour; (b) raise the disabled opacity for primary specifically;
-  (c) a subdued-but-visible fill token (primary-soft/disabled role).
+- [ ] 9.5 **Button primitive disabled treatment** (design.md D9 — reviewer-
+  adjudicated mechanism (a) via (c)'s token vehicle): ONE disabled treatment
+  system-wide, visibly present in BOTH themes — the enabled primary stays blue
+  (D5 stands); the disabled primary must NEVER read as absent (H1 + H6). A
+  `primary-disabled` token (muted blue, explicit light + dark values) REPLACES
+  `disabled:opacity-50` for the primary variant — FULL opacity eliminates the
+  transparency blend that read as absent on the dark bar; the muted fill still
+  signals "disabled." Apply system-wide (the opacity-50 problem affects every
+  saturated variant on dark); (b) raise-opacity is REJECTED (weaker partial fix
+  + fractures consistency). The muted fill must stay distinguishable from the
+  enabled primary AND legible against the bar in each theme.
 - [ ] 9.6 **Verify the sticky bar's Save in BOTH themes** (light + dark): the
   disabled Save is visibly present (its fill reads against the bar in each
   theme); e2e pin if cheap (e.g. the disabled Save's computed background differs

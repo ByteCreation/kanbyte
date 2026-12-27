@@ -301,16 +301,21 @@ legible on the dark bar. Because settings are draft-then-save (edits persist
 only on Save), a missed Save = "nothing will save". (Light mode: blue-500@50%
 over white/95 is more legible, but the same fix covers BOTH themes.)
 
-**Resolution: D5's pin STANDS — the enabled primary stays blue. What changes is
-the DISABLED treatment's legibility:** the disabled primary must stay visibly
-present in BOTH themes. ONE disabled treatment system-wide (the Button
-primitive's disabled styling), HCI-grounded — **H1 visibility of system status +
-H6 recognition: the save control must never read as absent.** Candidates (the
-reviewer adjudicates the mechanism):
-- **(a)** a dedicated disabled fill — a muted blue at reduced-but-visible
-  contrast at FULL opacity, instead of opacity-50 over the variant colour;
-- **(b)** raise the disabled opacity for the primary specifically;
-- **(c)** a subdued-but-visible fill token (e.g. a `primary-soft`/disabled role).
+**Resolution (reviewer-adjudicated, 2026-12-27): mechanism (a) via (c)'s token
+vehicle — a DEDICATED muted disabled fill at FULL OPACITY.** A `primary-disabled`
+token (muted blue, explicit light + dark values) REPLACES `disabled:opacity-50`
+for the primary variant. The crux is FULL opacity — it eliminates the
+transparency blend that made the button read as absent on the dark bar, while the
+muted fill still clearly signals "disabled" (H1 visibility + H6 recognition).
+**Mechanism (b) — raising opacity — is REJECTED:** a weaker partial fix (still
+opacity-blended, still dim on dark), and scoping it to primary alone would
+fracture the one-disabled-treatment consistency. Apply as the SYSTEM-WIDE Button
+disabled treatment (the opacity-50 problem affects every saturated variant on
+dark); the primary Save is the MANDATORY, verified fix (task 9.6 pins it in BOTH
+themes — keep it an e2e/component assertion, e.g. the disabled Save's computed
+background differs from the bar background in dark mode). The builder balances
+two constraints: the muted fill must stay clearly distinguishable from the
+enabled primary (state visibility) AND legible against the bar in each theme.
 
 This is a design detail under the EXISTING "One component system" requirement
 (which already pins "pending/disabled states") — NO requirement-text change. It
