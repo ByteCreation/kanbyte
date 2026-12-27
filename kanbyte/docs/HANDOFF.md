@@ -5,13 +5,13 @@ redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
 (add-stage-prompt-files landed `ea03d4a`; refine-settings-ux-and-prompt-variables
 package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and-stage-models
 package `9207451` + implementation `a0a1005` landed; design-system package
-`3cd61f5` + implementation `a7bddbf` landed).** Read this first in any
+`3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `a7bddbf` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `c38460b` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
@@ -19,8 +19,10 @@ in a fully landed, deployed, verified state.
   `1c72178` (the owner's 5-item settings-UX batch) + HANDOFF `ce1a789` +
   stage-models package `9207451` + HANDOFF `ff3d5b1` + implementation `a0a1005`
   (the owner's second 5-item batch + the Agent-label fold-in) + HANDOFF `c8849f9`
-  + design-system package `3cd61f5` + HANDOFF `b26201b` + **implementation
-  `a7bddbf`** (the owner's UI/UX design-system directive). This
+  + design-system package `3cd61f5` + HANDOFF `b26201b` + implementation
+  `a7bddbf` (the owner's UI/UX design-system directive) + HANDOFF `0146fa7`
+  + correction round `58642de` + fold `f419d7f` + **§9 correction round
+  `c38460b`** (D4b theme-toggle revert + D9 disabled-Save legibility). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -44,11 +46,17 @@ in a fully landed, deployed, verified state.
   "Default model" label, per-stage model selector + spawn-chain top tier,
   frontmatter md persistence, "Prompts" rename, settings-header Live
   indicator), and **establish-design-system-and-ui-consistency** (package
-  `3cd61f5` + implementation `a7bddbf`; tasks **31/31 checked**; SPEC-REVIEWER
-  GREEN LIGHT — R1 correction applied + independently verified, cap-forced
-  trim approved — + builder Reviewer GREEN LIGHT, all 18 judgment calls
-  admitted, no fold-ins — + coordinator gate re-run at commit: cargo 446/0,
-  Playwright 68, strays 0/0 ×2; the owner's UI/UX design-system
+  `3cd61f5` + implementation `a7bddbf` + §9 correction round `c38460b`; tasks
+  **38/38 checked**; SPEC-REVIEWER GREEN LIGHT (R1 correction applied +
+  verified; cap-forced trim approved) — + builder Reviewer GREEN LIGHT twice
+  (18 judgment calls for the main landing; 6 for §9), no fold-ins — +
+  coordinator gate re-runs at both commits (cargo 446/0; Playwright 68 then
+  69; strays 0/0 ×2 each). §9 = the owner's post-landing feedback round:
+  D4b theme-toggle REVERT to the sun/moon aria-pressed icon button (owner's
+  SECOND ruling — CONVERT tested then reversed; board-ui delta DROPPED;
+  switches scope to booleans only) + D9 disabled-Save legibility (the
+  owner's "no save button" report: primary-disabled token at FULL opacity,
+  system-wide solid-fills-never-blend rule). The owner's UI/UX design-system
   directive: one component system (ui/ primitives), semantic colour tokens
   (blue=primary/save), unified destructive treatment + ConfirmPopup across
   all three forms, on/off → switches (theme toggle CONVERTS — owner ruled
@@ -194,7 +202,7 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   implementation `a0a1005`; its settings delta triple-stacks on the same
   requirement lineage — fourth in the order), THEN
   **establish-design-system-and-ui-consistency** (package `3cd61f5` +
-  implementation `a7bddbf`; presentation-only — its "Draft-then-save editing" MODIFIED is a
+  implementation `a7bddbf` + §9 correction `c38460b`; presentation-only — its "Draft-then-save editing" MODIFIED is a
   triple-stack on the same lineage, its other two settings MODIFIEDs + the
   board-ui MODIFIED sit on clean bases; fifth/last in the order). Never do it
   unprompted.
