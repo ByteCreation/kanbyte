@@ -54,9 +54,10 @@ in a fully landed, deployed, verified state.
   secrets (`OPENCODE_PASSWORD`, `KANBYTE_SEED_TOKEN`) stay env-only, never served,
   never seeded. The one-shot first-load migration seeds the file from db overrides
   (db wins) + the process-env settings keys (empties skipped, booleans normalized)
-  — **the dev instance seeded 2026-12-24: `theme = dark` (db) + the dev env trio
-  (`opencode_api_url`, `opencode_model`, `live_spawn = true`), 4 keys, no secrets,
-  no wizard redirect**. The deferred spawn-time workspace-injection TODO is
+  — **the dev instance seeded 2026-12-24: 3 keys (`opencode_api_url`,
+  `opencode_model`, `theme = dark`), no secrets, no wizard redirect —
+  `live_spawn` NOT seeded (resolves to the built-in default `false`;
+  verified 2026-12-27 post-boot)**. The deferred spawn-time workspace-injection TODO is
   RESOLVED by `project_dir` (the production docroot rides the connection header;
   D1 test-output isolation unchanged — `E2E_FF_WS_BASE`/workspaces stand).
 - **Gates at refresh**: cargo **416/0** · validate **11/11** (10 main specs +
@@ -67,13 +68,16 @@ in a fully landed, deployed, verified state.
   PATCH `archived:true`, never hard-delete) — future stray probes should read 0,
   not 92. (Re-confirmed 0/0 before AND after the redesign gate re-run.)
 - **Dev server**: redeployed 2026-12-24 **14:44** onto the single-ticket binary
-  (PID **1957477**; both forward-only migrations applied via explicit
+  (both forward-only migrations applied via explicit
   `migrate --force` — **`serve` does NOT auto-migrate**; status CHECK now
   `pending/green-lit/in-progress/done/inactive`; `artifacts_ticket_reference_stage_unique`
   + `tickets_reference_unique` present; data preserved: 2 tickets / 3 edges /
-  1 legacy `ticket_closed` event row; ROOT + `/up` + `/api/board` all 200).
-  The earlier 09:38 redeploy (PID 685483) seeded `kanbyte/kanbyte.env` — 4 keys,
-  no secrets, ROOT 200 with NO `/setup` redirect.
+  1 legacy `ticket_closed` event row). **Restarted 2026-12-27 after a boot
+  cycle (PID 21783; binary unchanged — docs-only commits since the build;
+  DB migrations survived; `/` + `/up` + `/api/board` all 200; scheduler sweep
+  stays OFF; OpenCode :49374 + herdr both up; strays 0).** The earlier 09:38
+  redeploy seeded `kanbyte/kanbyte.env` — 3 keys, no secrets, ROOT 200 with NO
+  `/setup` redirect.
   Restart pattern (NEVER `pkill -f`): `pgrep -x kanbyte` → `kill <pid>` →
   `setsid nohup env SERVER_HOST=0.0.0.0 ./target/debug/kanbyte serve > /tmp/opencode/kanbyte-dev.log 2>&1 &`.
   The scheduler sweep is NOT running on dev — do NOT start it without owner
@@ -98,10 +102,11 @@ owner-present, never unsupervised). The old blocker (dev :8000 ran the pre-file-
 binary) is CLEARED — the redeploy landed 2026-12-24. Execution: baseline strays 0/0
 (now truly clean) → provision token (`tickets:write` + `settings:write` +
 `agents:write`) → `PUT /api/settings/live_spawn` true (FILE tier — `GET
-/api/settings` shows `source: file`; no restart. NOTE: the seeded dev `kanbyte.env`
-already carries `live_spawn = true` from the dev `.env`, so A2 is a confirmation,
-not a change; A8's `DELETE` drops it to `source: default` — PUT it back or edit the
-file if live spawn should stay ON after the smoke) → walk A3–A7 (brief → lifetime
+/api/settings` shows `source: file`; no restart. NOTE: the dev `kanbyte.env`
+does NOT carry `live_spawn` (3 keys; verified 2026-12-27) — it resolves to the
+built-in default `false`, so A2 is a REAL flip, not a confirmation; A8's
+`DELETE` drops it back to `source: default` — PUT it back or edit the file if
+live spawn should stay ON after the smoke) → walk A3–A7 (brief → lifetime
 agent `KB-<n> KANBYTE` + BRIEF roster → green light → create-spec → reconnect
 test → restart test) → cleanup A8 (soft-delete the test ticket, soft-archive EVERY
 created session, close the herdr workspace by label, `DELETE /api/settings/live_spawn`,
