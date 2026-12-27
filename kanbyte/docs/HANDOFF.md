@@ -85,7 +85,7 @@ in a fully landed, deployed, verified state.
   2 active changes) · Playwright **53/53** (spawn-off) ·
   fmt/clippy/types/check/build clean · strays 0/0 — all re-verified 2026-12-27
   at the `ea03d4a` implementation commit (coordinator gate re-run: 44 cargo
-  result-lines incl. the parity E-gate; strays 0/0 before AND after) — and the OpenCode baseline is
+  result-lines incl. the parity E-gate; strays 0/0 before AND after). (Historical `ea03d4a` record — the CURRENT committed baseline lives in the active-changes bullet: cargo 428/0 + validate 14/14 at `1c72178`/`9207451`.) — and the OpenCode baseline is
   NOW truly clean: the 92 historical `KB-*` sessions (Dec-22 live-leg era,
   `/home/adam` project) were bulk SOFT-ARCHIVED with owner sign-off (2026-12-24;
   PATCH `archived:true`, never hard-delete) — future stray probes should read 0,
@@ -206,6 +206,15 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
   as non-gating; the implementation followed the authoritative roster mapping).
 - **R6** (cross-ref): LIVE_SMOKE_RUNBOOK re-anchored to the single-ticket model
   (2026-12-24) — DONE; re-verify expectations at run time.
+- **R7** (`prompts-init --force` vs frontmatter): `src/console/prompts_init.rs
+  --force` writes bare stock content via `std::fs::write` — NO frontmatter
+  preservation, inconsistent with the F3-i content-only-restore convention (the
+  stage-models change `9207451`: Restore preserves the stage's `model:`
+  frontmatter). Surfaced by the builder during the stage-models implementation
+  (2026-12-27) — OUT of that change's task list; the coder correctly left it
+  untouched (no scope expansion). FOLLOW-UP CANDIDATE (owner direction or a
+  future change): align `prompts-init --force` with the content-only-restore
+  convention (preserve a stage's `model:` frontmatter across the overwrite).
 
 ## Standing rules (binding — full history in the commit messages)
 
