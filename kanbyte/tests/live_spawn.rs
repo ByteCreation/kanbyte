@@ -15,7 +15,7 @@ use laravel::testing::prelude::*;
 
 use app::application::live_spawn::LiveSpawnService;
 use app::application::settings::SettingsService;
-use app::application::stage_prompts::StagePromptStore;
+use app::application::stage_prompts;
 use app::domain::{
     Actor, AgentRegistryEntry, AgentRepository, AgentRun, Herdr, HerdrTabId, HerdrWorkspaceId, Roster, RosterKey,
     RunStatus, SessionDriver, SessionDriverError, SessionId, SettingKey, Stage, StandardRoster, SubAgentRole,
@@ -294,12 +294,11 @@ async fn tasks_ticket(title: &str) -> String {
 /// the ticket's LIFETIME owning agent is resolved/lazily ensured on the ticket
 /// ITSELF (one per ticket — it survives every stage transition), the owning run
 /// + tab are minted, the stage's EXECUTE roster spawns on its own tabs under
-/// the lifetime session, and the executed work's versioned prompt (task 4.4
+/// the lifetime session, and the executed work's prompt (task 4.4
 /// routing — the TASK-EXECUTOR execution brief) reaches the LIFETIME session
 /// behind the connection header (carrying the lifetime run's id).
 #[laravel::test]
 async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let reference = tasks_ticket("refresh token auth refactor").await;
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
@@ -375,11 +374,12 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         herdr.opened_in
     );
 
-    // R5 + task 4.4 work routing — the EXECUTED WORK's versioned prompt,
-    // behind the connection header (L6): Go on Tasks delivers the brief keyed
-    // to the stage the execution PRODUCES (the Flow.drawio lane whose cell
-    // briefs TASK-EXECUTOR to execute the todo items), to the LIFETIME
-    // session, which passes the work to the execute roster's specialist.
+    // R5 + task 4.4 work routing — the EXECUTED WORK's prompt (the stock
+    // review brief — project_dir unset ⇒ stock), behind the connection header
+    // (L6): Go on Tasks delivers the brief keyed to the stage the execution
+    // PRODUCES (the Flow.drawio lane whose cell briefs TASK-EXECUTOR to
+    // execute the todo items), to the LIFETIME session, which passes the work
+    // to the execute roster's specialist.
     assert_eq!(driver.prompted.len(), 1);
     let (session_id, prompt) = &driver.prompted[0];
     assert_eq!(session_id, "ses_1", "the prompt goes to the OWNING session");
@@ -387,13 +387,9 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the header names the ticket: {prompt}"
     );
-    let execution_prompt = StagePromptStore::new()
-        .current(app::domain::Stage::Review)
-        .await
-        .unwrap()
-        .unwrap();
+    let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review);
     assert!(
-        prompt.ends_with(&execution_prompt.content),
+        prompt.ends_with(execution_prompt),
         "the execution brief follows the header"
     );
     assert!(
@@ -401,7 +397,7 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
         "the execution work is briefed to the TASK-EXECUTOR specialist, not the authoring pair: {prompt}"
     );
     assert!(
-        prompt.contains("briefs the builder agent to execute"),
+        prompt.contains("Brief the executor with the todo items"),
         "the prompt's routing passes the todo items to the executor FOR EXECUTION (task 4.4 — not the authoring brief): {prompt}"
     );
 
@@ -444,14 +440,12 @@ async fn spawn_for_stage_mints_the_owning_run_roster_and_prompt(_app: Applicatio
     );
 }
 
-/// The review finding's closure: the spawn core self-heals an unseeded prompt
-/// store — a fresh install's first Go seeds the stage prompts lazily (the
-/// seeder has no boot hook) and the stage prompt still reaches the owning
-/// session behind the header.
+/// Task 5.2 — the stock fallback can never 404: a fresh install (nothing
+/// seeded — the retired DB store is gone; `project_dir` unset) delivers the
+/// EMBEDDED stock brief behind the header on the first Go. The self-heal
+/// seeding path is retired with the store.
 #[laravel::test]
-async fn spawn_self_heals_an_unseeded_prompt_store(_app: Application) {
-    // Deliberately NO seed_if_empty: the store starts empty — the fresh-install
-    // state the review found.
+async fn the_stock_prompt_delivers_without_any_seeding(_app: Application) {
     let reference = tasks_ticket("fresh install").await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
@@ -468,19 +462,54 @@ async fn spawn_self_heals_an_unseeded_prompt_store(_app: Application) {
             .starts_with("You are the owning KanByte agent for ticket KB-1."),
         "the header still names the ticket"
     );
-    let execution_prompt = StagePromptStore::new()
-        .current(app::domain::Stage::Review)
-        .await
-        .unwrap()
-        .unwrap();
+    let execution_prompt = stage_prompts::stock_prompt(app::domain::Stage::Review);
     assert!(
-        driver.prompted[0].1.ends_with(&execution_prompt.content),
-        "the lazily seeded execution brief follows the header"
+        driver.prompted[0].1.ends_with(execution_prompt),
+        "the embedded stock execution brief follows the header"
     );
-    assert_eq!(
-        StagePromptStore::new().seed_if_empty().await.unwrap(),
-        0,
-        "the lazy seed left nothing more to seed"
+}
+
+/// An app with `project_dir` pointed at a scratch project directory carrying
+/// a custom review prompt file (the project-file delivery fixture).
+fn app_live_spawn_with_project_prompts() -> Application {
+    let dir = std::env::temp_dir().join(format!("kanbyte-live-spawn-prompts-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("kanbyte/prompts")).unwrap();
+    std::fs::write(
+        dir.join("kanbyte/prompts/review.md"),
+        "the custom execution brief for this project",
+    )
+    .unwrap();
+    app::testing::configure_with_conf(&format!(
+        "live_spawn = true\nopencode_api_url = http://127.0.0.1:1\nproject_dir = {}\n",
+        dir.display()
+    ))
+    .create()
+}
+
+/// Task 5.2 — delivery resolves the PROJECT file when present: with
+/// `project_dir` set and a custom review prompt file in the project, Go on
+/// Tasks delivers the custom content behind the header (the stock fallback
+/// never fires while a non-blank project file exists).
+#[laravel::test(app = app_live_spawn_with_project_prompts)]
+async fn the_project_prompt_file_is_delivered_when_present(_app: Application) {
+    let reference = tasks_ticket("custom prompt").await;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    LiveSpawnService::new()
+        .spawn_for_stage_with(&mut driver, &mut herdr, &reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(driver.prompted.len(), 1, "the stage prompt was delivered");
+    let prompt = &driver.prompted[0].1;
+    assert!(
+        prompt.ends_with("the custom execution brief for this project"),
+        "the project's review prompt file is delivered: {prompt}"
+    );
+    assert!(
+        prompt.starts_with("You are the owning KanByte agent for ticket KB-1."),
+        "the connection header still rides in front: {prompt}"
     );
 }
 
@@ -495,7 +524,6 @@ async fn spawn_self_heals_an_unseeded_prompt_store(_app: Application) {
 /// LIFETIME session, which passes the work to the roster specialist.
 #[laravel::test]
 async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let review_ref = stage_ticket(Stage::Review, "review execution").await; // KB-1
     let test_ref = stage_ticket(Stage::Test, "test execution").await; // KB-2
     let service = LiveSpawnService::new();
@@ -540,9 +568,9 @@ async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_
         "the execution brief reaches the lifetime session"
     );
     assert_eq!(driver.prompted[0].0, "ses_1");
-    let review_execution_prompt = StagePromptStore::new().current(Stage::Test).await.unwrap().unwrap();
+    let review_execution_prompt = stage_prompts::stock_prompt(Stage::Test);
     assert!(
-        driver.prompted[0].1.ends_with(&review_execution_prompt.content),
+        driver.prompted[0].1.ends_with(review_execution_prompt),
         "the Test-keyed execution brief follows the header"
     );
     assert!(
@@ -573,9 +601,9 @@ async fn go_on_review_and_test_tickets_routes_execution_to_the_execute_rosters(_
     assert!(test_spawns[1].1.contains("TEST-REVIEWER"), "{}", test_spawns[1].1);
     assert_eq!(driver.prompted.len(), 1);
     assert_eq!(driver.prompted[0].0, "ses_1");
-    let test_execution_prompt = StagePromptStore::new().current(Stage::Done).await.unwrap().unwrap();
+    let test_execution_prompt = stage_prompts::stock_prompt(Stage::Done);
     assert!(
-        driver.prompted[0].1.ends_with(&test_execution_prompt.content),
+        driver.prompted[0].1.ends_with(test_execution_prompt),
         "the Done-keyed execution brief follows the header"
     );
     assert!(
@@ -765,7 +793,6 @@ async fn archived_runs_never_block_a_respawn(_app: Application) {
 /// previous stage's roster, the authoring pair, a rework's stale rosters).
 #[laravel::test]
 async fn go_on_an_authored_ticket_swaps_the_outgoing_roster_for_the_execute_pair(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let reference = tasks_ticket("authored then executed").await;
     let mut driver = RecordingDriver::default();
     let mut herdr = RecordingHerdr::default();
@@ -1478,7 +1505,6 @@ async fn stage_ticket(stage: Stage, title: &str) -> String {
 /// reviewer, so the Brief roster is the reviewer alone (no author pair).
 #[laravel::test]
 async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let brief_ref = stage_ticket(Stage::Brief, "lifetime work").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
@@ -1523,11 +1549,10 @@ async fn brief_creation_spawns_the_lifetime_agent_and_brief_roster(_app: Applica
 
 /// Task 2.3 + 3.2 — the create-spec trigger swaps the BRIEF-REVIEWER out
 /// (session archived), spawns the SPEC roster in the ticket's ONE workspace
-/// (the SAME ticket — the stage advanced in place), and delivers the versioned
+/// (the SAME ticket — the stage advanced in place), and delivers the
 /// SPEC prompt to the LIFETIME session (not a fresh one).
 #[laravel::test]
 async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let ticket_ref = stage_ticket(Stage::Brief, "spec swap").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
@@ -1583,9 +1608,9 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
         prompted_session, "ses_1",
         "the prompt goes to the LIFETIME session, not a freshly created one"
     );
-    let spec_prompt = StagePromptStore::new().current(Stage::Spec).await.unwrap().unwrap();
+    let spec_prompt = stage_prompts::stock_prompt(Stage::Spec);
     assert!(
-        prompt.ends_with(&spec_prompt.content),
+        prompt.ends_with(spec_prompt),
         "the SPEC stage prompt follows the header"
     );
     // Task 4.4 routing — the spec authoring work is briefed to the
@@ -1596,7 +1621,7 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
         "the spec authoring work is briefed to the SPEC-WRITER specialist (task 4.4): {prompt}"
     );
     assert!(
-        prompt.contains("briefs the spec writer agent"),
+        prompt.contains("Brief the spec writer"),
         "the prompt's routing passes the spec work to the spec writer (task 4.4): {prompt}"
     );
     // ONE workspace for the ticket: every tab — the lifetime agent's, the
@@ -1612,11 +1637,10 @@ async fn spec_trigger_swaps_the_brief_reviewer_for_the_spec_roster(_app: Applica
 /// Task 3.1 — the create-tasks trigger spawns the tasks-AUTHORING roster
 /// (TASK-BUILDER / TASK-REVIEWER — `RosterKey::Tasks`, distinct from the Go
 /// trigger's `ExecuteTasks` pair) in the ticket's ONE workspace, and delivers
-/// the versioned TASKS prompt to the lifetime agent (lazily ensured on the
+/// the TASKS prompt to the lifetime agent (lazily ensured on the
 /// ticket itself).
 #[laravel::test]
 async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agent(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let ticket_ref = stage_ticket(Stage::Spec, "tasks authoring").await; // KB-1
     // The ticket's stage advances in place (what the create-tasks trigger does
     // before this core fires).
@@ -1655,9 +1679,9 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
     // The TASKS prompt reaches the lifetime session.
     assert_eq!(driver.prompted.len(), 1);
     assert_eq!(driver.prompted[0].0, "ses_1");
-    let tasks_prompt = StagePromptStore::new().current(Stage::Tasks).await.unwrap().unwrap();
+    let tasks_prompt = stage_prompts::stock_prompt(Stage::Tasks);
     assert!(
-        driver.prompted[0].1.ends_with(&tasks_prompt.content),
+        driver.prompted[0].1.ends_with(tasks_prompt),
         "the TASKS stage prompt follows the header"
     );
     // Task 4.4 routing — the task-AUTHORING work is briefed to the
@@ -1671,14 +1695,13 @@ async fn tasks_trigger_spawns_the_authoring_roster_and_prompts_the_lifetime_agen
 }
 
 /// Task 2.3 + task 4.4 routing — the green-light trigger delivers the
-/// versioned BRIEF prompt to the LIFETIME session and spawns NO roster (the
+/// BRIEF prompt to the LIFETIME session and spawns NO roster (the
 /// BRIEF roster already landed at brief creation). The 4.4 routing point:
 /// the opening-Brief authoring work is briefed to the lifetime agent itself
 /// (it authors the Brief; BRIEF-REVIEWER reviews it) — never passed to a
 /// sub-agent.
 #[laravel::test]
 async fn green_light_prompts_the_lifetime_agent_without_a_roster(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let brief_ref = stage_ticket(Stage::Brief, "green work").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();
@@ -1701,16 +1724,16 @@ async fn green_light_prompts_the_lifetime_agent_without_a_roster(_app: Applicati
     // The BRIEF prompt is delivered to the lifetime session.
     assert_eq!(driver.prompted.len(), 1, "the BRIEF prompt is delivered");
     assert_eq!(driver.prompted[0].0, "ses_1", "to the lifetime session");
-    let brief_prompt = StagePromptStore::new().current(Stage::Brief).await.unwrap().unwrap();
+    let brief_prompt = stage_prompts::stock_prompt(Stage::Brief);
     assert!(
-        driver.prompted[0].1.ends_with(&brief_prompt.content),
+        driver.prompted[0].1.ends_with(brief_prompt),
         "the BRIEF stage prompt follows the header"
     );
     // Task 4.4 routing — the prompt IS the opening-Brief authoring work, and
     // it went to the LIFETIME agent (which authors the Brief; BRIEF-REVIEWER
     // reviews it), not to a sub-agent.
     assert!(
-        driver.prompted[0].1.contains("populate the UI required fields"),
+        driver.prompted[0].1.contains("Populate the ticket's UI fields"),
         "the BRIEF prompt is the Brief authoring work briefed to the lifetime agent (task 4.4): {}",
         driver.prompted[0].1
     );
@@ -1724,7 +1747,6 @@ async fn green_light_prompts_the_lifetime_agent_without_a_roster(_app: Applicati
 /// owning session).
 #[laravel::test]
 async fn go_lazily_ensures_the_lifetime_agent_on_a_ticket_without_one(_app: Application) {
-    StagePromptStore::new().seed_if_empty().await.unwrap();
     let tasks_ref = tasks_ticket("lazy ensure").await; // KB-1
     let service = LiveSpawnService::new();
     let mut driver = RecordingDriver::default();

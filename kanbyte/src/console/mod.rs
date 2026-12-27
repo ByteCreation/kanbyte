@@ -1,5 +1,5 @@
 mod inspire;
-mod seed_prompts;
+mod prompts_init;
 mod setup;
 mod sweep;
 

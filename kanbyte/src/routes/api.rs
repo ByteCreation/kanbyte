@@ -5,7 +5,9 @@
 //!
 //! Phase E-1b completes the surface (task 5.1): the stage-outcome endpoints
 //! (review/test outcome + execution-complete), artifact reads, stage-prompt
-//! reads, the agent heartbeat, and the SSE event stream.
+//! reads, the agent heartbeat, and the SSE event stream. add-stage-prompt-
+//! files replaces the prompt reads with the file-resolved surface and adds
+//! the two write endpoints (`prompts:write`).
 //!
 //! Auth (scoped-token middleware, task 5.3): every route below the group
 //! runs [`authenticate_scoped_token`] — no bearer token ⇒ the HumanUi
@@ -136,7 +138,10 @@ pub fn routes(route: &mut Router) {
             .get("/tickets/{reference}/artifact/versions", artifacts::versions)
             .middleware(require_scope(Scope::TicketsRead));
 
-        // --- Stage prompts (Phase E-1b; task 5.1; agent-integration R5) ----
+        // --- Stage prompts (add-stage-prompt-files) -------------------------
+        // Reads resolve the project file over the embedded stock; the writes
+        // (prompts:write) touch the project's committed files. The versions
+        // endpoint is retired — the project's git history is the version log.
         route
             .get("/prompts", prompts::index)
             .middleware(require_scope(Scope::PromptsRead));
@@ -144,8 +149,11 @@ pub fn routes(route: &mut Router) {
             .get("/prompts/{stage}", prompts::show)
             .middleware(require_scope(Scope::PromptsRead));
         route
-            .get("/prompts/{stage}/versions", prompts::versions)
-            .middleware(require_scope(Scope::PromptsRead));
+            .put("/prompts/{stage}", prompts::update)
+            .middleware(require_scope(Scope::PromptsWrite));
+        route
+            .post("/prompts/{stage}/restore-default", prompts::restore_default)
+            .middleware(require_scope(Scope::PromptsWrite));
 
         // --- Agent runs (Phase E-1b; task 5.1; agent-integration R6) -------
         route

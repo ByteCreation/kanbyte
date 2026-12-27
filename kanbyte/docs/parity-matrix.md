@@ -66,8 +66,9 @@ matrix in the same change as every API change — together with
 | Settings — Agents group (add-agent-registry) — registry rows + inline add/edit/disable (thin-client pattern: reload after writes); the `agent.default_assigned` key picks the default assigned agent (validated against the ENABLED pool on save — a non-pool name refuses 422) | `GET /api/agents` (agents:read) + `POST /api/agents` (agents:write) + `PATCH /api/agents/{name}` (agents:write) + `DELETE /api/agents/{name}` (agents:write); the default via `PUT` / `DELETE /api/settings/{key}` with key `agent.default_assigned` (settings:write) | any (404 unknown agent; 422 duplicate name / invalid field shape / non-pool default; 403 insufficient scope — no state change) | the registry row created / merged / removed; the settings override upserted / cleared | `agent_registry_changed` (ticketless; `{action, name, fields}` — the changed fields only on update; D2) + `config_changed` for the settings key | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_agents::a_post_registers_an_agent_and_audits_it`, `api_agents::a_patch_merges_and_audits_the_changed_fields`, `api_agents::a_delete_removes_and_audits_and_an_unknown_404s_without_an_event`, `api_agents::invalid_fields_refuse_with_422` |
 | Settings — model picker (add-file-driven-config D8) — the `opencode_model` row's discovered-models picker, shared with the first-start wizard's step 2 | `GET /api/models` (settings:read), optional `?directory=…&api_url=…` (the wizard passes the ENTERED values — not yet saved; the Settings picker omits them and reads the resolved settings) | any (403 insufficient scope) | none (read-only proxy of the OpenCode model listing + default; no caching) | none | n/a (read) | `api_models::the_models_endpoint_reads_the_pinned_envelope`, `api_models::the_models_endpoint_degrades_gracefully_when_unreachable`, `api_models::the_models_endpoint_warns_on_an_empty_listing_for_the_entered_dir` |
 | Settings — flush config cache (add-file-driven-config D3/D8) — the Developer group's flush-config-cache button: a hand-edited kanbyte.env reaches the running app only through the flush (the cache is read-once; there is no file watcher) | `POST /api/settings/flush-cache` (settings:write) | any (403 insufficient scope) | kanbyte.env re-read into the config cache; `{reloaded, warnings}` — never a hard failure (a missing file reports `reloaded: false` + a warning) | none (a cache refresh, not a settings change — no audit) | n/a (no event) | `api_settings::the_flush_cache_endpoint_rereads_a_hand_edited_kanbyte_env`, `api_settings::the_flush_cache_endpoint_reports_a_missing_file_gracefully` |
+| Settings — Stage prompts section (add-stage-prompt-files) — dedicated pane (NOT a registry group — prompts are files, not kanbyte.env keys, so they carry no `SettingKey`); nav item BEFORE Developer (the Developer-last invariant); six stages in flow order, each with its source badge (`project`/`default`), a markdown editor, Save, and Restore default; helper text names `<project_dir>/kanbyte/prompts/` + the version-control story | `GET /api/prompts` + `GET /api/prompts/{stage}` (prompts:read) + `PUT /api/prompts/{stage}` + `POST /api/prompts/{stage}/restore-default` (prompts:write) — the parity endpoints, no human-only path | `project_dir` set (writes 422 otherwise — the prompts live in the project's files); 422 unknown stage; 403 insufficient scope | the project's `<project_dir>/kanbyte/prompts/<stage>.md` written (directory + file created as needed); restore copies the stock content INTO the file (the file remains — source badge reads `project`); resolution is uncached (the next trigger uses the edit) | none (file writes — the project's git history is the version log; the retired `stage_prompt_version_appended` kind is gone) | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_prompts::the_index_lists_every_stage_resolved_with_its_source`, `api_prompts::a_project_file_customizes_its_stage_and_the_source_reads_project`, `api_prompts::a_put_writes_the_project_file_and_the_next_read_reflects_it`, `api_prompts::restore_default_writes_the_stock_content_into_the_project_file`, `api_prompts::the_prompt_write_pilot_ui_and_agent_paths_differ_only_in_actor` |
 
-26 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
+27 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
 endpoint (`POST /api/tickets/{reference}/update-prompt`) landed in the
 adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record);
 the settings + theme rows landed with add-settings-page (the theme toggle was
@@ -77,7 +78,10 @@ the settings Agents group landed with add-agent-registry; the launch-menu
 rows (Reconnect + Start-new-session) landed with add-session-recovery; the
 model-picker + flush-cache rows landed with add-file-driven-config (the
 `opencode_model` discovery picker shared with the first-start wizard, and the
-Developer group's config-cache flush).
+Developer group's config-cache flush); the Stage prompts section row landed
+with add-stage-prompt-files (the settings pane's Save / Restore default + the
+resolved reads — the prompts resource's first UI consumer, so its rows gained
+a UI mapping and left the agent-API-only list).
 
 ## Reverse coverage
 
@@ -112,9 +116,10 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `POST /api/tickets/{reference}/restart-session` | tickets:write | the launch menu's Start-new-session (board-ui; add-session-recovery) — re-pairs a fresh session as a new run record; Done cards render no launch control (409 stays API defense) |
 | `GET /api/tickets/{reference}/artifact` | tickets:read | card anatomy artifact rows (board-ui R2) + agent reads (dual) |
 | `GET /api/tickets/{reference}/artifact/versions` | tickets:read | artifact version log (artifacts-and-todos R1) + agent reads (dual) |
-| `GET /api/prompts` | prompts:read | agent-API-only — the stage-prompt resource (agent-integration R5) |
-| `GET /api/prompts/{stage}` | prompts:read | agent-API-only — the stage's current prompt (agent-integration R5) |
-| `GET /api/prompts/{stage}/versions` | prompts:read | agent-API-only — the prompt version log (agent-integration R5) |
+| `GET /api/prompts` | prompts:read | Settings — Stage prompts section (source badge + resolved content per stage) + agent reads (dual; add-stage-prompt-files) |
+| `GET /api/prompts/{stage}` | prompts:read | the stage's resolved prompt (project file over embedded stock) + agent reads (dual) |
+| `PUT /api/prompts/{stage}` | prompts:write | Stage prompts section's Save (markdown editor → the project file) + agent writes (dual; add-stage-prompt-files) |
+| `POST /api/prompts/{stage}/restore-default` | prompts:write | Stage prompts section's Restore default (stock content → the project file) + agent restores (dual) |
 | `POST /api/agent-runs/{id}/heartbeat` | runs:write | agent-API-only — run liveness (agent-integration R6; the F9 stall badge derives from it) |
 | `GET /api/settings` | settings:read | settings page listing (board-ui add-settings-page) + agent reads (dual) |
 | `PUT /api/settings/{key}` | settings:write | settings page draft-then-save (the pane footer's Save — one PUT per changed field; redesign-settings-page) + theme toggle (board-ui add-settings-page / add-theme-toggle D3) + agent writes (dual) |
@@ -136,7 +141,7 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `GET /api/tickets/{reference}/history` | tickets:read | History dropdown (board-ui R2 / F6) |
 | `GET /api/board` | tickets:read | board view + tag filter (board-ui R1 / F1) |
 
-**Agent-API-only endpoints (14)** — legitimate: they serve an agent
+**Agent-API-only endpoints (11)** — legitimate: they serve an agent
 capability, not a board control: `GET /api/tokens`, `POST /api/tokens`,
 `DELETE /api/tokens/{id}` (credential administration),
 `PATCH /api/tickets/{reference}` (content maintenance),
@@ -144,15 +149,16 @@ capability, not a board control: `GET /api/tokens`, `POST /api/tokens`,
 `POST /api/tickets/{reference}/review-outcome` +
 `POST /api/tickets/{reference}/test-outcome` +
 `POST /api/tickets/{reference}/execution-complete` (the agent API drives the
-pipeline past Review/Test to Done), `GET /api/prompts`,
-`GET /api/prompts/{stage}`, `GET /api/prompts/{stage}/versions` (the
-stage-prompt resource), `POST /api/agent-runs/{id}/heartbeat` (liveness /
+pipeline past Review/Test to Done), `POST /api/agent-runs/{id}/heartbeat` (liveness /
 F9), `PATCH /api/todos/{todo_id}/status` (the executing agents drive todo
 lifecycle), `POST /api/tickets/{reference}/todos` (todo creation —
 agent-driven, add-todo-creation; see the addendum below). `PATCH
 /api/todos/{todo_id}` left this list with fix-board-control-gaps (the
 description edit is dual: the in-progress popup's edit control + agent
-writes). `POST /api/tickets`
+writes). The stage-prompt resource left this list with add-stage-prompt-files
+(the Settings Stage prompts section is its UI consumer — reads AND writes are
+dual; the versions endpoint is retired — the project's git history is the
+version log). `POST /api/tickets`
 has no board-ui control either but is NOT agent-only in spirit (ticket-lifecycle R1: the Web UI/Overseer creates the opening Brief) — its trigger is documented above.
 
 ## Contract harness (the dual-path comparison)
@@ -254,16 +260,17 @@ is additive).
 
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 47 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 48 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 48
-- Forward matrix: 26 rows — every control mapped to ≥1 endpoint (the Update
+- Verified route count: 49
+- Forward matrix: 27 rows — every control mapped to ≥1 endpoint (the Update
   control's dedicated endpoint landed in the adjudicated E2-FLAG-1
   follow-up; the settings + theme rows landed with add-settings-page; the
   Assign control, the G4-closure card avatar, and the settings Agents group
   landed with add-agent-registry; the launch-menu rows landed with
   add-session-recovery; the model picker + flush-cache landed with
-  add-file-driven-config).
+  add-file-driven-config; the Stage prompts section landed with
+  add-stage-prompt-files).
   Control families mapped: board-ui R1 (board view), R2 (card anatomy +
   History dropdown), R3 (Create Spec, Create Tasks, Go, Update, Brief action,
   Red X delete), R4 (Review button), R5 (Green Light), R6 (todo
@@ -271,13 +278,16 @@ is additive).
   live updates), the settings affordance + settings page, the theme
   toggle (add-settings-page / add-theme-toggle D3), the Assign control +
   card avatar + settings Agents group (add-agent-registry), the model picker +
-  flush-cache (add-file-driven-config D8/D3).
-- Reverse coverage: all 48 endpoints mapped to a trigger (14 agent-API-only,
+  flush-cache (add-file-driven-config D8/D3), the Stage prompts section
+  (add-stage-prompt-files).
+- Reverse coverage: all 49 endpoints mapped to a trigger (11 agent-API-only,
   listed above; 1 framework route). The five add-agent-registry endpoints are
   all DUAL (the settings Agents group + the board Assign control write through
   the same doors agents do — decision 9); the two add-session-recovery
   endpoints are DUAL too (the launch menu's Reconnect / Start-new-session and
   the agent API's recovery calls); the model-discovery endpoint is DUAL (the
-  settings model picker + the first-start wizard read the same door agents do).
+  settings model picker + the first-start wizard read the same door agents do);
+  the four stage-prompt endpoints are DUAL too (the Settings Stage prompts
+  section and agents travel the same doors — add-stage-prompt-files).
 - Automated check: `cargo test --test parity_matrix_coverage` (five tests:
   routes documented, no phantoms, controls mapped, reverse triggers, tally).

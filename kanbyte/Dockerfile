@@ -35,6 +35,7 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src/ src/
 COPY database/ database/
+COPY prompts/ prompts/
 
 # Cache the crate registry and target dir; copy the binary out of the target
 # cache mount into the image so the runtime stage can COPY --from it.
@@ -65,6 +66,7 @@ WORKDIR /app
 COPY --from=rust-builder --chown=kanbyte:kanbyte /kanbyte ./kanbyte
 COPY --from=node-builder --chown=kanbyte:kanbyte /app/public ./public
 COPY --chown=kanbyte:kanbyte resources/views/ resources/views/
+COPY --chown=kanbyte:kanbyte prompts/ prompts/
 COPY --chown=kanbyte:kanbyte docker/supervisord.conf /etc/supervisord.conf
 COPY --chown=kanbyte:kanbyte docker/nginx.conf.template /app/docker/nginx.conf.template
 COPY --chown=kanbyte:kanbyte docker/entrypoint.sh /usr/local/bin/entrypoint

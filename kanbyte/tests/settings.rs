@@ -138,7 +138,7 @@ async fn set_and_clear_emit_the_config_changed_audit(_app: Application) {
         .collect();
     assert_eq!(logged.len(), 2, "one event per change (D9)");
 
-    // Ticketless (system-scoped, like stage_prompt_version_appended).
+    // Ticketless (system-scoped).
     assert!(logged.iter().all(|event| event.ticket_reference.is_empty()));
     assert!(logged.iter().all(|event| event.stage.is_none()));
 

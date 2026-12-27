@@ -14,6 +14,9 @@
 // (tests/contract.rs::the_settings_pilot_...); settings events are ticketless,
 // so this leg asserts the resulting STATE via the UI + GET snapshot instead.
 import { expect, test } from '@playwright/test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { apiDelete, apiGet, apiPost, apiPut } from './helpers/api';
 
@@ -42,14 +45,18 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(page.getByTestId('settings-nav-appearance')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agent-runtime')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agents')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-stage-prompts')).toBeVisible();
     await expect(page.getByTestId('settings-nav-developer')).toBeVisible();
     await expect(page.getByTestId('settings-nav-appearance')).toHaveAttribute('aria-current', 'true');
     // Developer is the LAST nav section (add-developer-section-deep-links D1:
     // live_spawn sits at the END of the registry, so the group renders last);
-    // Appearance stays the default-on-arrival section.
+    // the dedicated Stage prompts section (add-stage-prompt-files) renders
+    // immediately BEFORE it — the Developer-last invariant holds. Appearance
+    // stays the default-on-arrival section.
     const navButtons = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
-    await expect(navButtons).toHaveCount(4);
-    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-developer');
+    await expect(navButtons).toHaveCount(5);
+    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-stage-prompts');
+    await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-developer');
 
     // The active pane: heading = the group label, helper line = the group's
     // description, and the Appearance items render.
@@ -648,4 +655,111 @@ test('the Developer pane flushes the config cache and reports the reload (row: s
     // The report: the file reloaded into the cache (the seeded scratch file is
     // present — never the missing-file branch).
     await expect(page.getByTestId('settings-flush-report')).toContainText('kanbyte.env re-read into the cache');
+});
+
+// -- add-stage-prompt-files (tasks 4.1/5.4): the dedicated Stage prompts
+// section — nav BEFORE Developer (the Developer-last invariant), the six
+// stages in flow order with source badges + helper text, Save firing ONE
+// PUT /api/prompts/{stage} (the project file written, the badge flips to
+// `project`), and Restore default firing POST .../restore-default (the stock
+// lands IN the file — the badge stays `project`). The writes ride the prompts
+// parity endpoints (no human-only path; no `config_changed` event — the
+// project's git history is the version log). -----------------------------------
+
+const PROMPT_STAGES = ['brief', 'spec', 'tasks', 'review', 'test', 'done'];
+
+interface PromptResource {
+    stage: string;
+    content: string;
+    source: string;
+}
+
+test('the Stage prompts section renders before Developer and saves/restores through the parity endpoints (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // The section's write doors need project_dir (422 when unset — the
+    // prompts live in the project's files). A scratch dir OUTSIDE the repo
+    // (D1 isolation); the baseline rides back at the end.
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
+    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-prompts-'));
+    await apiPut(request, '/api/settings/project_dir', { value: projectDir });
+
+    // The stock baseline: every stage resolves from the embedded default
+    // (no project files yet) — the restore leg compares against it.
+    const promptsBody = await apiGet<{ prompts: PromptResource[] }>(request, '/api/prompts');
+    const stockBrief = promptsBody.prompts.find((prompt) => prompt.stage === 'brief');
+    expect(stockBrief?.source).toBe('default');
+
+    await page.goto('/settings');
+
+    // The nav shows Stage prompts BEFORE Developer (the shell test above
+    // pins the DOM order; this leg re-asserts it at the text level).
+    const navOrder = await page
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button')
+        .allTextContents();
+    expect(navOrder.indexOf('Stage prompts')).toBeGreaterThanOrEqual(0);
+    expect(navOrder.indexOf('Stage prompts')).toBeLessThan(navOrder.indexOf('Developer'));
+
+    await page.getByTestId('settings-nav-stage-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    await expect(pane.getByRole('heading', { name: 'Stage prompts', level: 2 })).toBeVisible();
+
+    // The helper text: the file location + the version-control story.
+    await expect(pane.getByTestId('settings-pane-description')).toContainText('kanbyte/prompts/');
+    await expect(pane.getByTestId('settings-pane-description')).toContainText('Commit these files');
+
+    // The six stages in flow order, each with its source badge — all
+    // `default` (no project files yet).
+    const rows = pane.getByTestId('stage-prompts-list').locator('li');
+    await expect(rows).toHaveCount(6);
+    for (const [index, stage] of PROMPT_STAGES.entries()) {
+        await expect(rows.nth(index)).toHaveAttribute('data-testid', `stage-prompt-row-${stage}`);
+        await expect(pane.getByTestId(`stage-prompt-source-${stage}`)).toHaveText('default');
+    }
+
+    // Save: edit the brief draft → ONE PUT /api/prompts/brief → the project
+    // file is written and the badge flips to `project` (auto-waiting across
+    // the post-save reload).
+    const editor = pane.getByTestId('stage-prompt-editor-brief');
+    const custom = 'E2E-customized brief prompt — the project file wins.';
+    await editor.fill(custom);
+    const putResponse = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
+    );
+    await pane.getByTestId('stage-prompt-save-brief').click();
+    expect((await putResponse).ok()).toBeTruthy();
+    await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
+    const savedBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
+    expect(savedBody.prompt.content).toBe(custom);
+    expect(savedBody.prompt.source).toBe('project');
+
+    // Restore default: ONE POST .../restore-default → the stock content lands
+    // IN the project file (the file remains — the badge reads `project`), and
+    // the editor shows the restored stock.
+    const postResponse = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'POST' && response.url().includes('/api/prompts/brief/restore-default'),
+    );
+    await pane.getByTestId('stage-prompt-restore-brief').click();
+    expect((await postResponse).ok()).toBeTruthy();
+    await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
+    const restoredBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
+    expect(restoredBody.prompt.content).toBe(stockBrief?.content);
+    expect(restoredBody.prompt.source).toBe('project');
+    await expect(editor).toHaveValue(String(stockBrief?.content));
+
+    // Cleanup: the project_dir baseline rides back (file-tier semantics: a
+    // file-tier baseline PUTs back, anything else DELETEs); the scratch dir
+    // goes with it.
+    if (projectDirBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/project_dir', {
+            value: String(projectDirBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+    rmSync(projectDir, { recursive: true, force: true });
 });

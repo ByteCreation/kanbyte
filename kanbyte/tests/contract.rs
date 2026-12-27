@@ -351,8 +351,7 @@ async fn the_update_prompt_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
 /// snapshot) + identical `config_changed` frame sequences, only the actor
 /// differing (api-parity R2).
 ///
-/// Settings events are TICKETLESS (system-scoped, like
-/// `stage_prompt_version_appended`), so `chain_events` (which filters by
+/// Settings events are TICKETLESS (system-scoped), so `chain_events` (which filters by
 /// ticket reference) does not apply: both sides run the SAME self-contained
 /// sequence (PUT theme=dark → DELETE theme) on the shared store, and the
 /// sides are split by their recorded actor — the harness's frame rules

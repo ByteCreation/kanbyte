@@ -1,16 +1,20 @@
-//! Stage-prompt read handlers (Phase E-1b; task 5.1; agent-integration R5):
-//! the current prompt version per stage and the version log. Edits append
-//! versions (the store's `append_version`); these endpoints are read-only.
+//! Stage-prompt handlers (add-stage-prompt-files): the project-committed
+//! prompt files behind the parity endpoints — resolved `content` + `source`
+//! (`project`/`default`) on reads, file writes on the two write doors. The
+//! project's git history IS the version log (the DB version log is retired —
+//! no `versions` endpoint). No human-only path: the Settings section travels
+//! these same endpoints.
 
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::application::stage_prompts::StagePromptStore;
+use crate::application::settings::SettingsService;
+use crate::application::stage_prompts::{self, ResolvedStagePrompt};
 use crate::domain::Stage;
-use crate::http::handlers::serializers::{prompt_json, stage_str};
+use crate::http::handlers::serializers::stage_str;
 
 /// Parses a stage from its API string form (the lowercase stage names the
-/// serializers and DB columns use). `None` for unknown values — the handlers
+/// serializers and file names use). `None` for unknown values — the handlers
 /// turn that into a 422 (the unknown-todo-status pattern).
 fn parse_stage(value: &str) -> Option<Stage> {
     match value {
@@ -24,8 +28,9 @@ fn parse_stage(value: &str) -> Option<Stage> {
     }
 }
 
-/// The six stages in flow order — the iteration order of the index endpoint.
-const FLOW_ORDER: [Stage; 6] = [
+/// The six stages in flow order — the iteration order of the index endpoint
+/// (and the settings page's `stage_prompts` prop, add-stage-prompt-files 4.2).
+pub(crate) const FLOW_ORDER: [Stage; 6] = [
     Stage::Brief,
     Stage::Spec,
     Stage::Tasks,
@@ -34,40 +39,81 @@ const FLOW_ORDER: [Stage; 6] = [
     Stage::Done,
 ];
 
-/// `GET /api/prompts` — the current version of every stage that has one, in
-/// flow order (the prompt set subsequent runs draw from). Stages without a
-/// version yet are omitted (seeding is a separate step — task 4.6).
+/// One stage's resolved prompt: content + source badge (the DB `version`
+/// field is dropped — git owns the history). Shared with the settings page's
+/// `stage_prompts` prop — the page renders the identical wire shape.
+pub(crate) fn prompt_json(stage: Stage, prompt: &ResolvedStagePrompt) -> Value {
+    json!({
+        "stage": stage_str(stage),
+        "content": prompt.content,
+        "source": prompt.source.as_str(),
+    })
+}
+
+/// The project directory the write doors target — 422 when unset (the
+/// prompts live in the project's files; without a docroot there is nowhere
+/// to write).
+async fn writable_project_dir() -> laravel::Result<String> {
+    SettingsService::new().project_dir().await?.ok_or_else(|| {
+        laravel::abort_with(
+            422,
+            "the project_dir setting is unset — stage prompts live in the project's files",
+        )
+    })
+}
+
+/// `PUT /api/prompts/{stage}` input: the file's new content. Presence and
+/// non-blankness ride the framework's required-field contract (a blank prompt
+/// is meaningless — resolution falls through to stock; un-setting is deleting
+/// the file, a git operation, not an API write).
+#[laravel::input]
+#[validate(anyone)]
+pub struct UpdatePrompt {
+    pub content: String,
+}
+
+/// `GET /api/prompts` — every stage's resolved prompt in flow order (all six
+/// always resolve: the stock fallback can never be missing).
 pub async fn index() -> laravel::Result<Json<Value>> {
-    let store = StagePromptStore::new();
     let mut prompts = Vec::new();
     for stage in FLOW_ORDER {
-        if let Some(prompt) = store.current(stage).await? {
-            prompts.push(prompt_json(&prompt));
-        }
+        prompts.push(prompt_json(stage, &stage_prompts::resolve(stage).await?));
     }
     Ok(Json(json!({ "prompts": prompts })))
 }
 
-/// `GET /api/prompts/{stage}` — the stage's current prompt version (the one
-/// subsequent runs use). 422 on an unknown stage; 404 when the stage has no
-/// version yet.
+/// `GET /api/prompts/{stage}` — the stage's resolved prompt (the project file
+/// when present and non-blank, else the embedded stock). 422 on an unknown
+/// stage.
 pub async fn show(Params(stage): Params<String>) -> laravel::Result<Json<Value>> {
     let stage = parse_stage(&stage).ok_or_else(|| laravel::abort_with(422, format!("unknown stage {stage}")))?;
-    let prompt = StagePromptStore::new()
-        .current(stage)
-        .await?
-        .ok_or_else(|| laravel::abort_with(404, format!("stage {} has no prompt version yet", stage_str(stage))))?;
-    Ok(Json(json!({ "prompt": prompt_json(&prompt) })))
+    Ok(Json(
+        json!({ "prompt": prompt_json(stage, &stage_prompts::resolve(stage).await?) }),
+    ))
 }
 
-/// `GET /api/prompts/{stage}/versions` — the stage's version log: every
-/// version in append order, oldest first (an edit appends; prior versions
-/// stay readable — agent-integration R5). Empty list when the stage has no
-/// version yet.
-pub async fn versions(Params(stage): Params<String>) -> laravel::Result<Json<Value>> {
+/// `PUT /api/prompts/{stage}` — write the stage's project prompt file
+/// (creating the directory + file as needed); the next trigger resolves the
+/// new content with no restart. 422 on an unknown stage or an unset
+/// `project_dir`.
+pub async fn update(Params(stage): Params<String>, Valid(input): Valid<UpdatePrompt>) -> laravel::Result<Json<Value>> {
     let stage = parse_stage(&stage).ok_or_else(|| laravel::abort_with(422, format!("unknown stage {stage}")))?;
-    let versions = StagePromptStore::new().versions(stage).await?;
-    Ok(Json(json!({
-        "versions": versions.iter().map(prompt_json).collect::<Vec<_>>(),
-    })))
+    let project_dir = writable_project_dir().await?;
+    stage_prompts::write_project_prompt(&project_dir, stage, &input.content)?;
+    Ok(Json(
+        json!({ "prompt": prompt_json(stage, &stage_prompts::resolve(stage).await?) }),
+    ))
+}
+
+/// `POST /api/prompts/{stage}/restore-default` — copy the embedded stock
+/// content INTO the project file (the file remains: visible and diffable in
+/// git, source badge `project`). 422 on an unknown stage or an unset
+/// `project_dir`.
+pub async fn restore_default(Params(stage): Params<String>) -> laravel::Result<Json<Value>> {
+    let stage = parse_stage(&stage).ok_or_else(|| laravel::abort_with(422, format!("unknown stage {stage}")))?;
+    let project_dir = writable_project_dir().await?;
+    stage_prompts::write_project_prompt(&project_dir, stage, stage_prompts::stock_prompt(stage))?;
+    Ok(Json(
+        json!({ "prompt": prompt_json(stage, &stage_prompts::resolve(stage).await?) }),
+    ))
 }

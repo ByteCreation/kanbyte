@@ -164,7 +164,6 @@ pub fn event_kind_to_stored(kind: &domain::EventKind) -> (String, Option<String>
         domain::EventKind::HumanGreenLight => ("human_green_light".to_string(), None),
         domain::EventKind::StageTriggered(stage) => ("stage_triggered".to_string(), Some(stage_to_stored(*stage))),
         domain::EventKind::ArtifactVersionAppended => ("artifact_version_appended".to_string(), None),
-        domain::EventKind::StagePromptVersionAppended => ("stage_prompt_version_appended".to_string(), None),
         domain::EventKind::TodoStatusChanged => ("todo_status_changed".to_string(), None),
         domain::EventKind::TodoCreated => ("todo_created".to_string(), None),
         domain::EventKind::TodoDescriptionUpdated => ("todo_description_updated".to_string(), None),
@@ -201,7 +200,6 @@ pub fn event_kind_from_stored(kind: &str, stage: Option<&str>) -> Option<domain:
             domain::EventKind::StageTriggered(stage)
         }
         "artifact_version_appended" => domain::EventKind::ArtifactVersionAppended,
-        "stage_prompt_version_appended" => domain::EventKind::StagePromptVersionAppended,
         "todo_status_changed" => domain::EventKind::TodoStatusChanged,
         "todo_created" => domain::EventKind::TodoCreated,
         "todo_description_updated" => domain::EventKind::TodoDescriptionUpdated,
@@ -267,7 +265,6 @@ mod tests {
             domain::EventKind::TicketCreated,
             domain::EventKind::HumanGreenLight,
             domain::EventKind::ArtifactVersionAppended,
-            domain::EventKind::StagePromptVersionAppended,
             domain::EventKind::TodoStatusChanged,
             domain::EventKind::TodoCreated,
             domain::EventKind::TodoDescriptionUpdated,
@@ -320,6 +317,10 @@ mod tests {
     fn unknown_stored_kinds_parse_to_none() {
         assert_eq!(event_kind_from_stored("not_a_kind", None), None);
         assert_eq!(event_kind_from_stored("", None), None);
+        // The retired stage-prompt kind: legacy rows keep their string kind
+        // and parse to None (add-stage-prompt-files — the variant is gone,
+        // the History handler serves raw rows, so they keep rendering).
+        assert_eq!(event_kind_from_stored("stage_prompt_version_appended", None), None);
     }
 
     #[test]

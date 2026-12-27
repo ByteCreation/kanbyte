@@ -3,9 +3,11 @@
 //! Every repository write is read back through the domain traits: minted ids,
 //! append-only artifact versions, dependency gating, agent-run lifecycle
 //! (heartbeat / sign-off / error / thinking fallback / herdr tab), the full
-//! 21-kind event log (R1 categories plus the ticket-lifecycle R4 soft-delete /
+//! 20-kind event log (R1 categories plus the ticket-lifecycle R4 soft-delete /
 //! restore kinds), in-place stage advancement, and the schema-only
-//! stage_prompts / agent_tokens tables (G7 additions; N2 — fake tokens only).
+//! agent_tokens table (G7 addition; N2 — fake tokens only). The retired
+//! stage_prompts table stays inert (add-stage-prompt-files — prompts live in
+//! the project's files now).
 
 use laravel::Application;
 use laravel::model::create;
@@ -22,7 +24,7 @@ use app::infra::sqlite::events::EventRepository;
 use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 use app::infra::sqlite::todos::TodoRepository;
-use app::models::{AgentToken, StagePrompt, TicketStage};
+use app::models::AgentToken;
 
 #[laravel::test]
 async fn ticket_create_mints_references_and_round_trips_fields(_app: Application) {
@@ -300,7 +302,6 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         EventKind::HumanGreenLight,
         EventKind::StageTriggered(Stage::Spec),
         EventKind::ArtifactVersionAppended,
-        EventKind::StagePromptVersionAppended,
         EventKind::TodoStatusChanged,
         EventKind::Paused,
         EventKind::Resumed,
@@ -320,8 +321,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
     ];
     assert_eq!(
         kinds.len(),
-        21,
-        "history-and-event-log R1 (18 recorded kinds) plus the ticket-lifecycle R4 soft-delete/restore kinds, the pipeline-orchestration R2 refusal kind (FLAG D2), the live-spawn fail-soft audit kind (add-live-agent-spawn L7), and the Done-close owning-session archival kind (add-agent-lifecycle-archive D5)"
+        20,
+        "history-and-event-log R1 (17 recorded kinds — the stage-prompt version-append kind is retired with the DB store, add-stage-prompt-files) plus the ticket-lifecycle R4 soft-delete/restore kinds, the pipeline-orchestration R2 refusal kind (FLAG D2), the live-spawn fail-soft audit kind (add-live-agent-spawn L7), and the Done-close owning-session archival kind (add-agent-lifecycle-archive D5)"
     );
 
     for kind in kinds {
@@ -329,8 +330,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
     }
 
     let all = events.all_events().await.unwrap();
-    assert_eq!(all.len(), 21);
-    assert_eq!(events.count().await.unwrap(), 21);
+    assert_eq!(all.len(), 20);
+    assert_eq!(events.count().await.unwrap(), 20);
 
     // seq is the global append order: strictly increasing from 1.
     for (index, stored) in all.iter().enumerate() {
@@ -353,50 +354,8 @@ async fn event_log_records_every_kind_in_append_order(_app: Application) {
         .await
         .unwrap();
     let for_kb_1 = events.events_for("KB-1").await.unwrap();
-    assert_eq!(for_kb_1.len(), 21);
+    assert_eq!(for_kb_1.len(), 20);
     assert!(for_kb_1.windows(2).all(|pair| pair[0].seq < pair[1].seq));
-}
-
-#[laravel::test]
-async fn stage_prompt_versions_are_unique_per_stage(_app: Application) {
-    // G7-flagged table (task 4.6): schema + constraint, no service path yet.
-    let first = create!(StagePrompt {
-        stage: TicketStage::Brief,
-        version: 1,
-        content: "v1".to_string(),
-    })
-    .await
-    .unwrap();
-    assert_eq!(first.version, 1);
-
-    let collision = create!(StagePrompt {
-        stage: TicketStage::Brief,
-        version: 1,
-        content: "v1 again".to_string(),
-    })
-    .await;
-    assert!(collision.is_err(), "duplicate (stage, version) must fail");
-
-    assert!(
-        create!(StagePrompt {
-            stage: TicketStage::Brief,
-            version: 2,
-            content: "v2".to_string(),
-        })
-        .await
-        .is_ok()
-    );
-
-    // The same version number is fine for a different stage.
-    assert!(
-        create!(StagePrompt {
-            stage: TicketStage::Spec,
-            version: 1,
-            content: "spec v1".to_string(),
-        })
-        .await
-        .is_ok()
-    );
 }
 
 #[laravel::test]

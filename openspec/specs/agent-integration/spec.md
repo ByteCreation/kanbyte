@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how KanByte agents and their sub-agent rosters run the ticket's stages: ownership and session naming, roster naming with thinking-level fallback, herdr tab lifecycle, versioned prompts, supervision, and run control.
+Defines how KanByte agents and their sub-agent rosters run the ticket's stages: ownership and session naming, roster naming with thinking-level fallback, herdr tab lifecycle, project-committed stage prompt files, supervision, and run control.
 
 ## Requirements
 

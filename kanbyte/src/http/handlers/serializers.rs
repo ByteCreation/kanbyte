@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use crate::application::todos::TodoListItem;
 use crate::domain::{AgentRegistryEntry, ArtifactVersion, RunStatus, Stage, SubAgentRole, TicketStatus, TodoStatus};
 use crate::infra::sqlite::runs::AgentRunView;
-use crate::infra::sqlite::stage_prompts::StagePromptView;
 use crate::infra::sqlite::tickets::TicketView;
 
 // The event-row wire shape lives with the SSE adapter (its canonical home —
@@ -178,15 +177,5 @@ pub fn artifact_version_json(version: &ArtifactVersion) -> Value {
     json!({
         "version": version.version(),
         "content": version.content(),
-    })
-}
-
-/// One stage-prompt version (agent-integration R5: the current version or an
-/// entry of the version log).
-pub fn prompt_json(prompt: &StagePromptView) -> Value {
-    json!({
-        "stage": stage_str(prompt.stage),
-        "version": prompt.version,
-        "content": prompt.content,
     })
 }

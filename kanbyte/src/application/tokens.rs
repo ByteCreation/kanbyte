@@ -12,9 +12,11 @@
 //!
 //! - **Resource scopes** grant endpoint groups: `tickets:read`,
 //!   `tickets:write`, `pipeline:trigger`, `todos:read`, `todos:write`,
-//!   `tokens:admin`, `prompts:read`, `runs:write`. The wildcard `*` grants
-//!   every resource scope. (`prompts:read` and `runs:write` are additive —
-//!   Phase E-1b: the stage-prompt reads and the agent heartbeat endpoint.)
+//!   `tokens:admin`, `prompts:read`, `prompts:write`, `runs:write`. The
+//!   wildcard `*` grants every resource scope. (`prompts:read`,
+//!   `prompts:write`, and `runs:write` are additive — Phase E-1b: the
+//!   stage-prompt reads and the agent heartbeat endpoint; add-stage-prompt-
+//!   files: the stage-prompt writes.)
 //! - **Channel declarations** attribute the token's actor channel (the
 //!   schema has no actor column): `actor:overseer-agent` ⇒
 //!   [`Actor::OverseerAgent`], `actor:kanbyte-agent` ⇒
@@ -50,8 +52,14 @@ pub enum Scope {
     TodosWrite,
     /// Issue, revoke, and list tokens.
     TokensAdmin,
-    /// Read stage prompts: the current version per stage and the version log.
+    /// Read stage prompts: the resolved content + source (`project`/
+    /// `default`) per stage (add-stage-prompt-files — the project file over
+    /// the embedded stock).
     PromptsRead,
+    /// Write stage prompts: PUT a stage's project prompt file and
+    /// restore-default (add-stage-prompt-files — the writes touch the
+    /// project's committed files).
+    PromptsWrite,
     /// Write agent-run state: the heartbeat endpoint (agent-integration R6).
     RunsWrite,
     /// Read the settings surface: every registry item with its effective
@@ -79,7 +87,7 @@ impl Scope {
     pub const ACTOR_KANBYTE_AGENT: &'static str = "actor:kanbyte-agent";
 
     /// Every resource scope.
-    pub const ALL: [Scope; 12] = [
+    pub const ALL: [Scope; 13] = [
         Scope::TicketsRead,
         Scope::TicketsWrite,
         Scope::PipelineTrigger,
@@ -87,6 +95,7 @@ impl Scope {
         Scope::TodosWrite,
         Scope::TokensAdmin,
         Scope::PromptsRead,
+        Scope::PromptsWrite,
         Scope::RunsWrite,
         Scope::SettingsRead,
         Scope::SettingsWrite,
@@ -103,6 +112,7 @@ impl Scope {
             Scope::TodosWrite => "todos:write",
             Scope::TokensAdmin => "tokens:admin",
             Scope::PromptsRead => "prompts:read",
+            Scope::PromptsWrite => "prompts:write",
             Scope::RunsWrite => "runs:write",
             Scope::SettingsRead => "settings:read",
             Scope::SettingsWrite => "settings:write",

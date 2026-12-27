@@ -56,7 +56,6 @@ fn every_kind_individually() -> Vec<EventKind> {
         EventKind::TicketCreated,
         EventKind::HumanGreenLight,
         EventKind::ArtifactVersionAppended,
-        EventKind::StagePromptVersionAppended,
         EventKind::TodoStatusChanged,
         EventKind::Paused,
         EventKind::Resumed,
@@ -128,9 +127,9 @@ async fn ticketless_events_stay_out_of_ticket_history(_app: Application) {
     events
         .record(
             NO_TICKET_REFERENCE,
-            EventKind::StagePromptVersionAppended,
+            EventKind::ConfigChanged,
             Actor::Auto,
-            "spec prompt v1 appended",
+            "theme set to dark",
         )
         .await
         .unwrap();
@@ -142,5 +141,5 @@ async fn ticketless_events_stay_out_of_ticket_history(_app: Application) {
     );
     let all = events.all_events().await.unwrap();
     assert_eq!(all[0].ticket_reference, NO_TICKET_REFERENCE);
-    assert_eq!(all[0].event_kind(), Some(EventKind::StagePromptVersionAppended));
+    assert_eq!(all[0].event_kind(), Some(EventKind::ConfigChanged));
 }

@@ -3,7 +3,7 @@
 //! carried `runs.rs` but no `sub_agents.rs` — the table (migration
 //! `2026_12_20_120007_create_sub_agents_table`) existed without a repository, so
 //! this module is a boundary extension in the same spirit as D-part-1's
-//! `stage_prompts.rs`.
+//! repository extensions.
 //!
 //! There is no hard-delete path: archival stamps `archived_at` (agent-integration
 //! R4) and archived rows stay queryable; `session_name` is not unique because

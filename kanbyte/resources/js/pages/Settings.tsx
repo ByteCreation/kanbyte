@@ -6,7 +6,7 @@ import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
 import { performAction, reportActionError } from '../lib/boardActions';
 import { useTheme } from '../lib/theme';
 import type { AgentRegistryEntry } from '../types/board';
-import type { DiscoveredModel, ModelDiscovery, SettingResource } from '../types/settings';
+import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResource } from '../types/settings';
 
 // The Settings page (add-settings-page task 6.1; redesign-settings-page):
 // the master-detail shell the owner's reference prescribes — a vertical
@@ -65,6 +65,10 @@ interface Props {
      * group's rows + the `agent.default_assigned` choice's enabled-pool
      * options. */
     agents: AgentRegistryEntry[];
+    /** The six stages in flow order, resolved through the prompts endpoints'
+     * file resolver (add-stage-prompt-files 4.2): the dedicated Stage prompts
+     * section's rows — the identical `GET /api/prompts` wire shape. */
+    stage_prompts: StagePromptResource[];
 }
 
 /** The source badge's look — file (a kanbyte.env entry exists) reads as the
@@ -589,7 +593,160 @@ function AddAgentForm() {
     );
 }
 
-export default function Settings({ settings, agents }: Props) {
+/** The dedicated Stage prompts section's nav name (add-stage-prompt-files):
+ *  rendered before Developer (the Developer-last invariant — the settings
+ *  shell's MODIFIED requirement). A DEDICATED (non-registry) section: prompts
+ *  are the project's files, not kanbyte.env entries, so the section carries
+ *  no `SettingKey` and its saves fire no `config_changed` event — the
+ *  project's git history IS the version log. */
+const STAGE_PROMPTS_SECTION = 'Stage prompts';
+
+/** One stage's row (add-stage-prompt-files 4.1): the source badge, a markdown
+ *  editor, Save (`PUT /api/prompts/{stage}`), and Restore default (`POST
+ *  /api/prompts/{stage}/restore-default`) — the prompts parity endpoints (no
+ *  human-only path), the same thin-client pattern as the registry rows:
+ *  reload after every write, failures toast through the shared channel and
+ *  the draft stays for correction. */
+function StagePromptRow({ prompt, filtering }: { prompt: StagePromptResource; filtering: boolean }) {
+    // The draft is NULL-FOLLOWING by default: the editor shows the resolved
+    // content until the user edits. A successful save OR restore resets the
+    // draft to null, so the post-reload prop content (the saved text or the
+    // restored stock) is what renders; a FAILED save keeps the draft for
+    // correction (the registry pane's pattern).
+    const [draft, setDraft] = useState<string | null>(null);
+    const [pending, setPending] = useState(false);
+    const value = draft ?? prompt.content;
+    const dirty = draft !== null && draft !== prompt.content;
+
+    const save = async () => {
+        setPending(true);
+        const saved = await performAction(
+            `/api/prompts/${prompt.stage}`,
+            { method: 'PUT', body: JSON.stringify({ content: value }) },
+            `Could not save the ${prompt.stage} prompt ({status}).`,
+        );
+        setPending(false);
+        if (saved) {
+            setDraft(null);
+            router.reload();
+        }
+    };
+
+    const restore = async () => {
+        setPending(true);
+        const ok = await performAction(
+            `/api/prompts/${prompt.stage}/restore-default`,
+            { method: 'POST' },
+            `Could not restore the ${prompt.stage} prompt ({status}).`,
+        );
+        setPending(false);
+        if (ok) {
+            // The stock content lands IN the project file (the file remains —
+            // visible and diffable in git, the badge reads `project`); the
+            // draft resets so the editor shows the restored stock.
+            setDraft(null);
+            router.reload();
+        }
+    };
+
+    return (
+        <li
+            data-testid={`stage-prompt-row-${prompt.stage}`}
+            data-match={filtering ? 'true' : undefined}
+            className={`flex flex-col gap-2 border-b border-zinc-100 py-3 last:border-b-0 dark:border-zinc-800 ${
+                filtering ? 'bg-amber-50 dark:bg-amber-950/30' : ''
+            }`}
+        >
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium capitalize">{prompt.stage}</span>
+                <span
+                    data-testid={`stage-prompt-source-${prompt.stage}`}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                        prompt.source === 'project' ? SOURCE_STYLES.file : SOURCE_STYLES.default
+                    }`}
+                    title={`This prompt resolves from the ${
+                        prompt.source === 'project' ? "project's committed file" : 'embedded stock default'
+                    }`}
+                >
+                    {prompt.source}
+                </span>
+            </div>
+            <textarea
+                value={value}
+                onChange={(event) => setDraft(event.target.value)}
+                data-testid={`stage-prompt-editor-${prompt.stage}`}
+                aria-label={`${prompt.stage} prompt`}
+                rows={8}
+                spellCheck={false}
+                className="w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
+            />
+            <div className="flex items-center justify-end gap-2">
+                <button
+                    type="button"
+                    onClick={() => void restore()}
+                    disabled={pending}
+                    data-testid={`stage-prompt-restore-${prompt.stage}`}
+                    className="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    title="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git)"
+                >
+                    Restore default
+                </button>
+                <button
+                    type="button"
+                    onClick={() => void save()}
+                    disabled={pending || !dirty}
+                    data-testid={`stage-prompt-save-${prompt.stage}`}
+                    className="rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                >
+                    {pending ? 'Saving…' : 'Save'}
+                </button>
+            </div>
+        </li>
+    );
+}
+
+/** The dedicated Stage prompts pane (add-stage-prompt-files 4.1): the six
+ *  stages in flow order — source badge, markdown editor, Save, Restore
+ *  default — + the helper text naming the file location and the
+ *  version-control story. No registry key and no pane footer: each row
+ *  carries its own controls through the prompts parity endpoints. */
+function StagePromptsPane({
+    prompts,
+    filtering,
+    filter,
+}: {
+    prompts: StagePromptResource[];
+    filtering: boolean;
+    filter: string;
+}) {
+    return (
+        <section data-testid="settings-pane-stage-prompts" className="min-w-0 flex-1">
+            <h2 className="text-base font-semibold">Stage prompts</h2>
+            <p data-testid="settings-pane-description" className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+                The stage prompts live in the project's committed files —{' '}
+                <code>&lt;project_dir&gt;/kanbyte/prompts/&lt;stage&gt;.md</code> — falling back to kanbyte's embedded
+                stock default. Commit these files to keep your customizations: the project's git history IS the version
+                log. Edits take effect on the next trigger — no restart.
+            </p>
+            {prompts.length === 0 ? (
+                <p data-testid="settings-no-matches" className="mt-4 text-sm text-zinc-500 dark:text-zinc-400">
+                    No stage prompts match “{filter}”.
+                </p>
+            ) : (
+                <ul
+                    data-testid="stage-prompts-list"
+                    className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                    {prompts.map((prompt) => (
+                        <StagePromptRow key={prompt.stage} prompt={prompt} filtering={filtering} />
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+export default function Settings({ settings, agents, stage_prompts }: Props) {
     // Group in registry order (the server's order — data-driven from the
     // registry; new groups are additive, add-settings-page D6). The pane
     // helper text rides the items' `group_description` (redesign-settings-page
@@ -609,16 +766,36 @@ export default function Settings({ settings, agents }: Props) {
     // toasts the pool as the reason).
     const poolNames = agents.filter((entry) => entry.enabled).map((entry) => entry.name);
 
+    // The nav sections (add-stage-prompt-files): the registry groups in
+    // registry order PLUS the dedicated Stage prompts section rendered before
+    // Developer (the Developer-last invariant — the settings shell's MODIFIED
+    // requirement: dedicated sections follow their own requirements). A
+    // missing Developer (never, per the invariant) would append the dedicated
+    // section last instead.
+    const navSections: { name: string; dedicated: boolean }[] = [];
+    let promptsInserted = false;
+    for (const group of groups) {
+        if (!promptsInserted && group.name === 'Developer') {
+            navSections.push({ name: STAGE_PROMPTS_SECTION, dedicated: true });
+            promptsInserted = true;
+        }
+        navSections.push({ name: group.name, dedicated: false });
+    }
+    if (!promptsInserted) {
+        navSections.push({ name: STAGE_PROMPTS_SECTION, dedicated: true });
+    }
+
     // --- shell state (client-side; the ITEMS stay the server-resolved prop) ---
     // The active section initializes from the URL's `section` param (deep
     // links, add-developer-section-deep-links D3): an exact case-sensitive
-    // slug match activates that group; missing/unknown falls back to the
-    // default first group, no error. NO URL write on mount — the URL gains
-    // `section` only on the first nav click.
+    // slug match activates that section (a registry group OR the dedicated
+    // Stage prompts section); missing/unknown falls back to the default first
+    // section, no error. NO URL write on mount — the URL gains `section` only
+    // on the first nav click.
     const [active, setActive] = useState<string>(() => {
         const requested = new URLSearchParams(window.location.search).get('section');
-        const match = groups.find((group) => slug(group.name) === requested);
-        return match?.name ?? groups[0]?.name ?? '';
+        const match = navSections.find((section) => slug(section.name) === requested);
+        return match?.name ?? navSections[0]?.name ?? '';
     });
     const [filter, setFilter] = useState('');
     // The drafts: CHANGED values only, keyed by setting key. A field absent
@@ -688,7 +865,11 @@ export default function Settings({ settings, agents }: Props) {
     // /api/settings/theme → revert + surfaced error on failure (lib/theme).
     const { theme, toggle } = useTheme();
 
-    const activeGroup = groups.find((group) => group.name === active) ?? groups[0];
+    // The dedicated section owns the pane when active (it has no registry
+    // items — `activeGroup` stays undefined for it); otherwise the active
+    // registry group (falling back to the first).
+    const activeIsPrompts = active === STAGE_PROMPTS_SECTION;
+    const activeGroup = activeIsPrompts ? undefined : (groups.find((group) => group.name === active) ?? groups[0]);
 
     // Nav click: select the section AND sync the URL (deep links, D3) —
     // history REPLACE (section selection is ephemeral client state, not
@@ -711,7 +892,20 @@ export default function Settings({ settings, agents }: Props) {
         setting.label.toLowerCase().includes(needle) ||
         setting.key.toLowerCase().includes(needle) ||
         formatValue(setting).toLowerCase().includes(needle);
-    const visibleGroups = filtering ? groups.filter((group) => group.items.some(matches)) : groups;
+    // The dedicated section's rows match on the stage name or the prompt
+    // content (the registry rows match label/key/value — the same spirit);
+    // like every section, it leaves the nav while filtering when nothing
+    // matches (D4).
+    const promptsMatch = (prompt: StagePromptResource): boolean =>
+        prompt.stage.toLowerCase().includes(needle) || prompt.content.toLowerCase().includes(needle);
+    const visibleSections = navSections.filter((section) => {
+        if (section.dedicated) {
+            return !filtering || stage_prompts.some(promptsMatch);
+        }
+        const group = groups.find((entry) => entry.name === section.name);
+        return !filtering || (group !== undefined && group.items.some(matches));
+    });
+    const promptsRows = filtering ? stage_prompts.filter(promptsMatch) : stage_prompts;
     const paneItems =
         activeGroup === undefined ? [] : filtering ? activeGroup.items.filter(matches) : activeGroup.items;
 
@@ -830,89 +1024,95 @@ export default function Settings({ settings, agents }: Props) {
                                 className="mb-3 w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                             />
                             <nav aria-label="Settings sections" className="flex flex-col gap-1">
-                                {visibleGroups.map((group) => {
-                                    const isActive = activeGroup?.name === group.name;
+                                {visibleSections.map((section) => {
+                                    const isActive = active === section.name;
                                     return (
                                         <button
-                                            key={group.name}
+                                            key={section.name}
                                             type="button"
-                                            data-testid={`settings-nav-${slug(group.name)}`}
+                                            data-testid={`settings-nav-${slug(section.name)}`}
                                             aria-current={isActive ? 'true' : undefined}
-                                            onClick={() => selectSection(group.name)}
+                                            onClick={() => selectSection(section.name)}
                                             className={`rounded px-3 py-1.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 ${
                                                 isActive
                                                     ? 'bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900'
                                                     : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800'
                                             }`}
                                         >
-                                            {group.name}
+                                            {section.name}
                                         </button>
                                     );
                                 })}
                             </nav>
                         </div>
 
-                        {activeGroup && (
-                            <section data-testid={`settings-pane-${slug(activeGroup.name)}`} className="min-w-0 flex-1">
-                                <h2 className="text-base font-semibold">{activeGroup.name}</h2>
-                                {activeGroup.description !== null && (
-                                    <p
-                                        data-testid="settings-pane-description"
-                                        className="mt-1 text-sm text-zinc-500 dark:text-zinc-400"
-                                    >
-                                        {activeGroup.description}
-                                    </p>
-                                )}
+                        {activeIsPrompts ? (
+                            <StagePromptsPane prompts={promptsRows} filtering={filtering} filter={filter.trim()} />
+                        ) : (
+                            activeGroup && (
+                                <section
+                                    data-testid={`settings-pane-${slug(activeGroup.name)}`}
+                                    className="min-w-0 flex-1"
+                                >
+                                    <h2 className="text-base font-semibold">{activeGroup.name}</h2>
+                                    {activeGroup.description !== null && (
+                                        <p
+                                            data-testid="settings-pane-description"
+                                            className="mt-1 text-sm text-zinc-500 dark:text-zinc-400"
+                                        >
+                                            {activeGroup.description}
+                                        </p>
+                                    )}
 
-                                {paneItems.length === 0 ? (
-                                    <p
-                                        data-testid="settings-no-matches"
-                                        className="mt-4 text-sm text-zinc-500 dark:text-zinc-400"
-                                    >
-                                        No settings in this section match “{filter.trim()}”.
-                                    </p>
-                                ) : (
-                                    <ul className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
-                                        {paneItems.map((setting) => (
-                                            <SettingDraft
-                                                key={setting.key}
-                                                setting={setting}
-                                                poolNames={poolNames}
-                                                discovery={discovery}
-                                                draft={draftFor(setting)}
-                                                onDraftChange={setDraft}
-                                                filtering={filtering}
-                                            />
-                                        ))}
-                                    </ul>
-                                )}
+                                    {paneItems.length === 0 ? (
+                                        <p
+                                            data-testid="settings-no-matches"
+                                            className="mt-4 text-sm text-zinc-500 dark:text-zinc-400"
+                                        >
+                                            No settings in this section match “{filter.trim()}”.
+                                        </p>
+                                    ) : (
+                                        <ul className="mt-4 rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
+                                            {paneItems.map((setting) => (
+                                                <SettingDraft
+                                                    key={setting.key}
+                                                    setting={setting}
+                                                    poolNames={poolNames}
+                                                    discovery={discovery}
+                                                    draft={draftFor(setting)}
+                                                    onDraftChange={setDraft}
+                                                    filtering={filtering}
+                                                />
+                                            ))}
+                                        </ul>
+                                    )}
 
-                                {/* The pane footer (the reference's action row):
+                                    {/* The pane footer (the reference's action row):
                                     Cancel discards the pane's drafts (no
                                     requests); Save fires one PUT per changed
                                     field. */}
-                                <div className="mt-4 flex items-center justify-end gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => cancelPane(activeGroup.items)}
-                                        disabled={saving}
-                                        data-testid="settings-cancel"
-                                        className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                                    >
-                                        Cancel
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => void savePane(paneItems)}
-                                        disabled={saving}
-                                        data-testid="settings-save"
-                                        className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                                    >
-                                        {saving ? 'Saving…' : 'Save'}
-                                    </button>
-                                </div>
+                                    <div className="mt-4 flex items-center justify-end gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => cancelPane(activeGroup.items)}
+                                            disabled={saving}
+                                            data-testid="settings-cancel"
+                                            className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => void savePane(paneItems)}
+                                            disabled={saving}
+                                            data-testid="settings-save"
+                                            className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                                        >
+                                            {saving ? 'Saving…' : 'Save'}
+                                        </button>
+                                    </div>
 
-                                {/* The agent registry (add-agent-registry): the
+                                    {/* The agent registry (add-agent-registry): the
                                     group's rows with inline add/edit/disable
                                     through the CRUD parity endpoints — the same
                                     thin-client pattern (reload after every
@@ -920,63 +1120,65 @@ export default function Settings({ settings, agents }: Props) {
                                     registry has its own controls). Disabled
                                     entries stay listed (they are NOT in the
                                     pool, the rows say so). */}
-                                {activeGroup.name === 'Agents' && (
-                                    <div className="mt-6">
-                                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                                            Registry
-                                        </h3>
-                                        <ul
-                                            data-testid="agents-list"
-                                            className="rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
-                                        >
-                                            {agents.length === 0 ? (
-                                                <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
-                                                    No agents registered yet — a fresh database starts empty; add the
-                                                    first one below.
-                                                </li>
-                                            ) : (
-                                                agents.map((agent) => <AgentRow key={agent.name} agent={agent} />)
-                                            )}
-                                        </ul>
-                                        <AddAgentForm />
-                                    </div>
-                                )}
+                                    {activeGroup.name === 'Agents' && (
+                                        <div className="mt-6">
+                                            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                                Registry
+                                            </h3>
+                                            <ul
+                                                data-testid="agents-list"
+                                                className="rounded-lg border border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900"
+                                            >
+                                                {agents.length === 0 ? (
+                                                    <li className="py-3 text-sm text-zinc-500 dark:text-zinc-400">
+                                                        No agents registered yet — a fresh database starts empty; add
+                                                        the first one below.
+                                                    </li>
+                                                ) : (
+                                                    agents.map((agent) => <AgentRow key={agent.name} agent={agent} />)
+                                                )}
+                                            </ul>
+                                            <AddAgentForm />
+                                        </div>
+                                    )}
 
-                                {/* The config-cache flush (add-file-driven-config
+                                    {/* The config-cache flush (add-file-driven-config
                                     D3/D8): kanbyte.env parses ONCE into the
                                     process cache; every save writes through, but
                                     a HAND EDIT only reaches the running app
                                     through this flush (no file watcher). The
                                     report shows what loaded + any warnings. */}
-                                {activeGroup.name === 'Developer' && (
-                                    <div className="mt-6" data-testid="settings-flush-block">
-                                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                                            Config cache
-                                        </h3>
-                                        <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
-                                            kanbyte.env is read once into the process cache — saves write through, but a
-                                            hand edit needs a flush to reach the running app (no file watcher).
-                                        </p>
-                                        <button
-                                            type="button"
-                                            onClick={() => void flushCache()}
-                                            disabled={flushing}
-                                            data-testid="settings-flush-cache"
-                                            className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-                                        >
-                                            {flushing ? 'Flushing…' : 'Flush config cache'}
-                                        </button>
-                                        {flushReport !== null && (
-                                            <p
-                                                data-testid="settings-flush-report"
-                                                className="mt-2 text-sm text-zinc-600 dark:text-zinc-300"
-                                            >
-                                                {flushReport}
+                                    {activeGroup.name === 'Developer' && (
+                                        <div className="mt-6" data-testid="settings-flush-block">
+                                            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                                Config cache
+                                            </h3>
+                                            <p className="mb-2 text-sm text-zinc-500 dark:text-zinc-400">
+                                                kanbyte.env is read once into the process cache — saves write through,
+                                                but a hand edit needs a flush to reach the running app (no file
+                                                watcher).
                                             </p>
-                                        )}
-                                    </div>
-                                )}
-                            </section>
+                                            <button
+                                                type="button"
+                                                onClick={() => void flushCache()}
+                                                disabled={flushing}
+                                                data-testid="settings-flush-cache"
+                                                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+                                            >
+                                                {flushing ? 'Flushing…' : 'Flush config cache'}
+                                            </button>
+                                            {flushReport !== null && (
+                                                <p
+                                                    data-testid="settings-flush-report"
+                                                    className="mt-2 text-sm text-zinc-600 dark:text-zinc-300"
+                                                >
+                                                    {flushReport}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+                                </section>
+                            )
                         )}
                     </div>
 

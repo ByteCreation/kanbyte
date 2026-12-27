@@ -119,7 +119,8 @@ Resource scopes (the `require_scope` vocabulary,
 | `todos:read` | the todo list |
 | `todos:write` | todo creation, description update, update-status, pause, resume, send-message |
 | `tokens:admin` | token issuance, listing, revocation |
-| `prompts:read` | stage-prompt reads (current version + version log) |
+| `prompts:read` | stage-prompt reads (`GET /api/prompts` / `GET /api/prompts/{stage}` — the resolved content + `project`/`default` source per stage; add-stage-prompt-files) |
+| `prompts:write` | stage-prompt writes (`PUT /api/prompts/{stage}` — write the project's prompt file; `POST /api/prompts/{stage}/restore-default` — copy the stock content into it; add-stage-prompt-files) |
 | `runs:write` | the agent heartbeat endpoint |
 | `settings:read` | the settings listing (`GET /api/settings` — every registry item resolved; secrets valueless) + the model discovery proxy (`GET /api/models` — the OpenCode server's model listing + default, add-file-driven-config D8) |
 | `settings:write` | settings entry writes (`PUT`/`DELETE /api/settings/{key}` — the kanbyte.env file tier; secret keys stay env-only) + the config-cache flush (`POST /api/settings/flush-cache` — re-reads a hand-edited kanbyte.env) |
@@ -199,9 +200,9 @@ instead of guessing. Config: `OPENCODE_API_URL` /
 | --- | --- |
 | 401 | invalid or revoked token; request not authenticated |
 | 403 | the token lacks the route's scope |
-| 404 | unknown ticket / todo / run / prompt stage / artifact / setting key / agent name (including secret keys — they are not configurable, add-settings-page D5) — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
+| 404 | unknown ticket / todo / run / artifact / setting key / agent name (including secret keys — they are not configurable, add-settings-page D5) — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
 | 409 | **Done is terminal** — no action is accepted on a Done ticket (ticket-lifecycle R5); also state conflicts (restore of an active ticket, green light on a non-Pending Brief) |
-| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an invalid settings value — the reason names the key's rules, §3.7; an invalid agent registry field — duplicate name / bad pin or icon shape, §3.8; an `agent.default_assigned` value outside the enabled pool) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
+| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an unknown prompt stage, a prompt write with `project_dir` unset — the prompts live in the project's files, §3.4, an invalid settings value — the reason names the key's rules, §3.7; an invalid agent registry field — duplicate name / bad pin or icon shape, §3.8; an `agent.default_assigned` value outside the enabled pool) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
 
 ## 3. Endpoint reference
 
@@ -246,7 +247,7 @@ status, tags, assigned_agent}` (`stage`: `brief|spec|tasks|review|test|done`;
 With `KANBYTE_LIVE_SPAWN=on` (off by default — a spawned agent is real LLM work
 on this node, so the cost stays explicit), spawns run AFTER the transition
 commits and are **fail-soft by contract**: any adapter failure (OpenCode
-unreachable, herdr absent, unseeded stage prompt) is audited as an
+unreachable, herdr absent) is audited as an
 `agent_spawn_failed` event on the ticket + warned — the response never changes.
 
 The ticket has ONE **lifetime owning agent** (align-agent-lifecycle): the owning
@@ -256,8 +257,10 @@ tab in the ticket's ONE workspace, and the owning `AgentRun` (role `None`) —
 spawned at **brief creation** (§3.1) alongside the BRIEF roster. It survives
 EVERY stage transition; a ticket without one (pre-change / gate-off history)
 gets one lazily ensured at the first gated trigger. Every stage trigger
-delivers its versioned prompt to THAT session behind a **connection
-header**: green light (BRIEF prompt), create-spec (SPEC), create-tasks
+delivers its stage prompt to THAT session behind a **connection
+header** (the project-committed file over the embedded stock —
+add-stage-prompt-files; resolution can never fail with an unseeded store):
+green light (BRIEF prompt), create-spec (SPEC), create-tasks
 (TASKS), and Go (the executed work's execution brief — keyed to the stage
 the work produces, so the work reaches its designated specialist: Go on Tasks
 delivers the TASK-EXECUTOR brief, Review the REVIEWER-BUILDER brief, Test the
@@ -308,13 +311,22 @@ or endpoint — it rides the existing `test-outcome`.
 | `GET /api/tickets/{reference}/artifact` | **tickets:read** — the ticket's CURRENT artifact version (versions are immutable; "current" is the last of the log). → `{artifact: {version, content}}`. 404 unknown ticket / no artifact yet. |
 | `GET /api/tickets/{reference}/artifact/versions` | **tickets:read** — the append-only version log, oldest first (artifacts-and-todos R1). → `{versions: [{version, content}, ...]}`. Empty list when none yet. |
 
-### 3.4 Stage prompts (read-only; agent-API-only resource)
+### 3.4 Stage prompts (project-committed files; dual-path resource)
+
+The stage prompts live in the PROJECT's committed files —
+`<project_dir>/kanbyte/prompts/<stage>.md` — with kanbyte's embedded stock
+files as fallback (add-stage-prompt-files). Resolution is uncached: a
+hand-edited or git-pulled file reaches the next trigger with no restart and
+no cache flush. The project's git history IS the version log (the DB version
+log is retired — no versions endpoint). The Settings "Stage prompts" section
+and agents travel these same endpoints (no human-only path).
 
 | | |
 | --- | --- |
-| `GET /api/prompts` | **prompts:read** — the current version of every seeded stage, in flow order (agent-integration R5). → `{prompts: [{stage, version, content}, ...]}` |
-| `GET /api/prompts/{stage}` | **prompts:read** — the stage's current prompt (the one subsequent runs use). → `{prompt}`. 422 unknown stage; 404 unseeded stage. |
-| `GET /api/prompts/{stage}/versions` | **prompts:read** — the version log, oldest first (an edit appends; prior versions stay readable). → `{versions: [...]}` |
+| `GET /api/prompts` | **prompts:read** — every stage's resolved prompt in flow order (all six always resolve: the stock fallback can never be missing). → `{prompts: [{stage, content, source}, ...]}` (`source`: `project` / `default`) |
+| `GET /api/prompts/{stage}` | **prompts:read** — the stage's resolved prompt (the project file when present and non-blank, else the embedded stock). → `{prompt: {stage, content, source}}`. 422 unknown stage. |
+| `PUT /api/prompts/{stage}` | **prompts:write** — write the stage's project prompt file (creating the directory + file as needed); body `{content}`; the next trigger resolves the new content. → `{prompt}` (source `project`). 422 unknown stage or `project_dir` unset. |
+| `POST /api/prompts/{stage}/restore-default` | **prompts:write** — copy the embedded stock content INTO the project file (the file remains: visible and diffable in git; the source badge reads `project`). → `{prompt}`. 422 unknown stage or `project_dir` unset. |
 
 ### 3.5 Todos
 
@@ -428,7 +440,6 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `human_green_light` | the human green-light gate event |
 | `stage_triggered` | every stage trigger — the `stage` column carries the stage (brief/spec/tasks/review/test/done) |
 | `artifact_version_appended` | an artifact version append (immutable, append-only) |
-| `stage_prompt_version_appended` | a stage-prompt version append (ticketless — system-scoped audit) |
 | `todo_status_changed` | a todo status transition (logged on the owning ticket) |
 | `todo_created` | a todo minted on the ticket's artifact (add-todo-creation — the detail carries the new todo id) |
 | `todo_description_updated` | a todo description edit — a blocker or refinement recorded on the todo item; distinct from `todo_status_changed` so History separates an edit from a status move |
@@ -442,7 +453,7 @@ by the SSE stream and the History timeline). Stored `kind` strings
 | `thinking_fallback_recorded` | the reviewer's high-thinking fallback (agent-integration R2) |
 | `stage_action_refused` | a refused stage action (green-light gate; auto-advance precondition) — an audit of an ATTEMPT; no state change |
 | `agent_spawn_failed` | a failed Go-triggered live agent spawn (add-live-agent-spawn L7) — an audit of an ATTEMPT; the ticket transition stands |
-| `config_changed` | a settings entry set/cleared (add-settings-page D9; file tier from add-file-driven-config D4) — ticketless (system-scoped, like `stage_prompt_version_appended`); the detail carries `{key, old_value, new_value, old_source, new_source}` (sources `file`/`default`; `env` for the secret alone) and the request's actor channel |
+| `config_changed` | a settings entry set/cleared (add-settings-page D9; file tier from add-file-driven-config D4) — ticketless (system-scoped, like `agent_registry_changed`); the detail carries `{key, old_value, new_value, old_source, new_source}` (sources `file`/`default`; `env` for the secret alone) and the request's actor channel |
 | `agent_registry_changed` | an agent registry create/update/remove (add-agent-registry D2) — ticketless (the registry is configuration, like `config_changed`); the detail carries `{action, name, fields}` (the changed fields only on update; the full set on create/remove) and the request's actor channel |
 | `agent_assigned` | a ticket's assigned agent set/cleared (add-agent-registry D3; logged on the ticket's History) — the detail carries `{agent, previous}` (nulls when unset/unassigned); idempotent (an unchanged assignment logs no second event) |
 | `session_recovered` | a session recovery action (add-session-recovery; logged on the ticket's History) — the detail carries `{action, run_id, session_id?, model?}` (`action`: `reconnected` — the run's still-available session re-bound (its herdr tab restored) — or `restarted` — a fresh session re-paired as a new run record; `session_id` when the run's session is known; `model` when chosen/resolved on restart); one per recovery action (reconnect idempotent — no duplicate) |

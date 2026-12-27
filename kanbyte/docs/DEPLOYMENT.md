@@ -144,7 +144,7 @@ never breaks an instance.
 +-- .kanbyte/
     +-- VERSION           pinned release (kanbyte's "composer.lock")
     +-- kanbyte           the wrapper — run THIS (.kanbyte/kanbyte serve)
-    +-- app/              vendored tool (immutable per version): binary + public/ + resources/views/
+    +-- app/              vendored tool (immutable per version): binary + public/ + resources/views/ + prompts/ (stage-prompt stock)
     +-- app/storage       anchor symlink → ../state (re-created on every install/update)
     +-- config/           per-project .env (gitignored; framework infra + env-only secrets; the APP_KEY lives here)
     +-- kanbyte.env       settings storage (gitignored) — the first-start wizard
@@ -269,3 +269,30 @@ subtree) while `app/`, `config/`, `state/`, and `workspaces/` stay ignored.
 The repo has 0 tags today: `git describe --tags --always` stamps a bare
 commit hash until the first tag — fine as an immutable pin; tag releases when
 convenient.
+
+### Stage prompt files
+
+The stage prompts are PROJECT-COMMITTED files (add-stage-prompt-files):
+`<project_dir>/kanbyte/prompts/<stage>.md` — six files (brief, spec, tasks,
+review, test, done). A present, non-blank file IS the stage's prompt (source
+badge `project`); otherwise kanbyte's embedded stock default applies
+(`default`). Resolution is uncached: a hand edit or a `git pull` reaches the
+next trigger with no restart. The project's git history IS the version log
+(the DB version log is retired) — COMMIT these files to keep your
+customizations.
+
+The stock files ship with the app: embedded in the binary (`include_str!`)
+and packaged at `.kanbyte/app/prompts/` (the manual restore source). Three
+restore doors — every one writes the stock content INTO the project file (the
+file remains, diffable in git; the badge reads `project`):
+
+1. **Settings → Stage prompts → Restore default** (per stage);
+2. **`POST /api/prompts/{stage}/restore-default`** (`prompts:write` — the
+   agent door; identical state, actor-only difference);
+3. **`kanbyte:prompts-init --force`** (CLI — all six; without `--force` the
+   command is idempotent and skips existing files).
+
+`kanbyte:prompts-init` (target: the `project_dir` setting or an explicit path
+argument) materializes the stock files for a first adoption. The write doors
+need `project_dir` set (422 when unset — the prompts live in the project's
+files); with `project_dir` unset, resolution serves the embedded stock only.

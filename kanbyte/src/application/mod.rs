@@ -9,7 +9,8 @@
 //!   through it, and no service writes events any other way.
 //! - [`artifacts`] — append-only artifact versioning (task 4.3).
 //! - [`dependencies`] — fail-closed dependency gating resolver (task 4.4).
-//! - [`stage_prompts`] — DB-stored versioned stage prompts (task 4.6).
+//! - [`stage_prompts`] — project-committed stage prompt files with the
+//!   embedded stock fallback (add-stage-prompt-files).
 //!
 //! Phase D-part-2 service:
 //!

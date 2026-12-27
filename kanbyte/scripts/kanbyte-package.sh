@@ -3,7 +3,8 @@
 #
 # Builds a self-contained .kanbyte/app/ payload from the source repo:
 # cargo build --release + npm ci + npm run build → a staging dir holding the
-# kanbyte binary, public/ (incl. build/), resources/views/, and VERSION
+# kanbyte binary, public/ (incl. build/), resources/views/, prompts/ (the
+# stock stage prompt files — the manual restore source), and VERSION
 # (git describe). The payload needs NEITHER the source repo NOR a build
 # toolchain at runtime (migrations are compiled into the binary; the views are
 # copied exactly as the Dockerfile does).
@@ -72,6 +73,7 @@ mkdir -p "$OUT/resources"
 cp target/release/kanbyte "$OUT/kanbyte"
 cp -a public "$OUT/public"
 cp -a resources/views "$OUT/resources/views"
+cp -a prompts "$OUT/prompts"
 printf '%s\n' "$VERSION" > "$OUT/VERSION"
 
 if [ "$TARBALL" = 1 ]; then
@@ -84,4 +86,4 @@ fi
 echo "payload: $OUT"
 echo "VERSION: $VERSION"
 du -sh "$OUT" | awk '{print "size:    " $1}'
-echo "self-contained: binary + public/ (incl. build/) + resources/views/ — no source repo or toolchain needed at runtime."
+echo "self-contained: binary + public/ (incl. build/) + resources/views/ + prompts/ — no source repo or toolchain needed at runtime."

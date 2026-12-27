@@ -5,8 +5,9 @@
 //! (`{ref} KANBYTE` — created on first need, fixed across every stage),
 //! archives the ticket's OUTGOING sub-agents (R4 — every live sub-agent whose
 //! role is not the incoming roster's), spawns the stage's roster (R2/R3) into
-//! the ticket's ONE herdr workspace, and delivers the stage's latest versioned
-//! prompt (R5) to the lifetime session behind a connection header (L6) so the
+//! the ticket's ONE herdr workspace, and delivers the stage's prompt (the
+//! project-committed file over the embedded stock — add-stage-prompt-files;
+//! R5) to the lifetime session behind a connection header (L6) so the
 //! agent can work the ticket through the API.
 //!
 //! Gated by the `live_spawn` setting (add-settings-page task 3.3: resolved
@@ -49,7 +50,7 @@
 //!   execution → the execute roster's specialist (`TASK-EXECUTOR` for the
 //!   Tasks execute stage); the lifetime agent owns/coordinates AND authors the
 //!   opening Brief (reviewed by BRIEF-REVIEWER). The wiring: the Go trigger
-//!   delivers the versioned prompt keyed to the stage the executed work
+//!   delivers the prompt keyed to the stage the executed work
 //!   PRODUCES — the Flow.drawio lane whose cell describes that work (lane 4
 //!   executes the Tasks ticket and generates the Review ticket, and so on;
 //!   see [`execution_prompt_stage`]) — so Go on Tasks delivers the
@@ -75,7 +76,7 @@
 use crate::application::agent_integration::{AgentIntegrationService, RosterSpawn};
 use crate::application::event_log::EventLogService;
 use crate::application::settings::SettingsService;
-use crate::application::stage_prompts::StagePromptStore;
+use crate::application::stage_prompts;
 use crate::config::services::KanbyteAuth;
 use crate::domain::{
     Actor, AgentRepository, AgentRun, EventKind, Herdr, Roster, RosterKey, RunStatus, SessionDriver, SessionId, Stage,
@@ -98,7 +99,6 @@ pub struct LiveSpawnService {
     sub_agents: SubAgentRepository,
     events: EventLogService,
     integration: AgentIntegrationService,
-    prompts: StagePromptStore,
     tickets: TicketRepository,
 }
 
@@ -116,7 +116,7 @@ impl LiveSpawnService {
     /// previous stage's roster, the authoring pair under an execute roster, a
     /// rework's stale rosters, all by the same rule), spawn the stage's roster
     /// parented by the lifetime session into the ticket's ONE workspace
-    /// (R2/R3), and deliver the executed work's versioned prompt (R5/L6; task
+    /// (R2/R3), and deliver the executed work's prompt (R5/L6; task
     /// 4.4 work routing — keyed to the stage the work produces, see
     /// [`execution_prompt_stage`]) to the LIFETIME session behind the
     /// connection header. The caller owns
@@ -185,7 +185,7 @@ impl LiveSpawnService {
             .await?;
         let roster_run_ids: Vec<i64> = roster_runs.iter().map(|run| run.db_id).collect();
 
-        // 4. The executed work's versioned prompt, behind the connection
+        // 4. The executed work's prompt, behind the connection
         //    header — delivered to the LIFETIME session, which briefs the
         //    execute roster's specialist per the prompt's routing (task 4.4:
         //    the prompt is keyed to the stage the work PRODUCES — the
@@ -283,7 +283,7 @@ impl LiveSpawnService {
     /// The create-spec trigger (align-agent-lifecycle D1/D2): resolve/ensure the
     /// lifetime agent, archive the ticket's OUTGOING roster (BRIEF-REVIEWER —
     /// the spec trigger swaps rosters), spawn the SPEC roster in the ticket's
-    /// ONE workspace, and deliver the versioned SPEC stage prompt to the
+    /// ONE workspace, and deliver the SPEC stage prompt to the
     /// lifetime session. Gated + fail-soft, idempotent on the SPEC roster's
     /// liveness (the ticket's runs accumulate across its stages, so the guard
     /// is roster-context keyed, not "any run at all").
@@ -311,7 +311,7 @@ impl LiveSpawnService {
 
     /// The create-tasks trigger (align-agent-lifecycle D1/D2): the tasks
     /// AUTHORING roster (TASK-BUILDER / TASK-REVIEWER — `RosterKey::Tasks`),
-    /// spawned in the ticket's ONE workspace, with the versioned TASKS stage
+    /// spawned in the ticket's ONE workspace, with the TASKS stage
     /// prompt delivered to the lifetime session. (Go on the same ticket later
     /// spawns the EXECUTE roster — `RosterKey::ExecuteTasks` — the ticket's
     /// second roster context; the outgoing authoring pair archives as it
@@ -346,7 +346,7 @@ impl LiveSpawnService {
         Ok(())
     }
 
-    /// The green-light trigger (align-agent-lifecycle D1): deliver the versioned
+    /// The green-light trigger (align-agent-lifecycle D1): deliver the
     /// BRIEF stage prompt to the lifetime session ("it's over to the agent to
     /// generate KanByte actions"). No roster spawns (the BRIEF roster already
     /// landed at brief creation). Gated + fail-soft; the lifetime agent is
@@ -513,11 +513,11 @@ impl LiveSpawnService {
             .await
     }
 
-    /// Deliver a stage's latest versioned prompt behind the connection header
-    /// (R5/L6) — self-healing an unseeded store (review finding: the seeder has
-    /// no boot hook, so a fresh install's first trigger seeds idempotently and
-    /// retries once) — to `session`. The header carries the LIFETIME run's id
-    /// for the heartbeat guidance (D1).
+    /// Deliver a stage's prompt behind the connection header (R5/L6) to
+    /// `session`, resolved from the project's prompt files (project-committed
+    /// file over embedded stock — add-stage-prompt-files; resolution can never
+    /// fail with an unseeded store: the stock always resolves). The header
+    /// carries the LIFETIME run's id for the heartbeat guidance (D1).
     async fn deliver_stage_prompt<D: SessionDriver>(
         &self,
         driver: &mut D,
@@ -527,13 +527,7 @@ impl LiveSpawnService {
         stage: Stage,
         roster_run_ids: &[i64],
     ) -> laravel::Result<()> {
-        let mut prompt = self.prompts.current(stage).await?;
-        if prompt.is_none() {
-            self.prompts.seed_if_empty().await?;
-            prompt = self.prompts.current(stage).await?;
-        }
-        let prompt =
-            prompt.ok_or_else(|| laravel::abort_with(404, format!("the {stage:?} stage prompt is not seeded")))?;
+        let prompt = stage_prompts::resolve(stage).await?;
         // The API base + project docroot resolve per use (task 3.3 — a kanbyte.env
         // file entry reaches the next trigger's header without a restart;
         // add-file-driven-config D7); the seed token stays a config-tier read
@@ -583,7 +577,7 @@ impl LiveSpawnService {
     /// incoming roster's; the mechanism is unchanged, more stages feed it),
     /// spawn this trigger's roster in the ticket's ONE workspace (the roster's
     /// session names carry the ticket's own stage — single-ticket lifecycle),
-    /// and deliver the versioned stage prompt to the lifetime session.
+    /// and deliver the stage prompt to the lifetime session.
     pub async fn spawn_roster_at_trigger_with<D: SessionDriver>(
         &self,
         driver: &mut D,

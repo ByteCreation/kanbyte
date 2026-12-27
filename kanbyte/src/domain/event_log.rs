@@ -36,8 +36,7 @@ impl Actor {
 /// green light → `HumanGreenLight`; every stage trigger with actor channel →
 /// `StageTriggered(Stage)` (the stage is carried per trigger — including
 /// in-place stage advancement and a step-back-to-Tasks rework on the same
-/// ticket); artifact version append → `ArtifactVersionAppended`; stage prompt
-/// version append → `StagePromptVersionAppended`; todo status change →
+/// ticket); artifact version append → `ArtifactVersionAppended`; todo status change →
 /// `TodoStatusChanged`; pause/resume → `Paused` and `Resumed` (separate
 /// events); injected message → `MessageInjected`; sub-agent
 /// spawn/archive/rename → `SubAgentSpawned`, `SubAgentArchived`,
@@ -73,7 +72,6 @@ pub enum EventKind {
     HumanGreenLight,
     StageTriggered(Stage),
     ArtifactVersionAppended,
-    StagePromptVersionAppended,
     TodoStatusChanged,
     /// Todo creation (add-todo-creation) — a todo minted on the ticket's
     /// artifact with its initial content; logged on the OWNING ticket with
@@ -116,7 +114,7 @@ pub enum EventKind {
     AgentSpawnFailed,
     /// Settings change audit (add-settings-page D9) — every set/clear of a
     /// settings override, ticketless (system-scoped, like
-    /// `StagePromptVersionAppended`), carrying `{key, old_value, new_value,
+    /// `AgentRegistryChanged`), carrying `{key, old_value, new_value,
     /// old_source, new_source}` in the detail. Beyond history-and-event-log
     /// R1: configuration history is settings-scoped, not ticket history.
     ConfigChanged,
@@ -295,7 +293,6 @@ mod tests {
             EventKind::StageTriggered(Stage::Test),
             EventKind::StageTriggered(Stage::Done),
             EventKind::ArtifactVersionAppended,
-            EventKind::StagePromptVersionAppended,
             EventKind::TodoStatusChanged,
             EventKind::Paused,
             EventKind::Resumed,
@@ -378,7 +375,7 @@ mod tests {
 
         let stored_kinds: Vec<EventKind> = log.all_events().iter().map(|event| event.kind()).collect();
         assert_eq!(stored_kinds, all_r1_event_kinds());
-        assert_eq!(stored_kinds.len(), 21);
+        assert_eq!(stored_kinds.len(), 20);
     }
 
     #[test]

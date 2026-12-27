@@ -11,11 +11,12 @@
 #   <project-dir>  the project to install kanbyte into (must exist).
 #   [payload]      the app payload source:
 #                    - a packaged payload dir (contains kanbyte + public/ +
-#                      resources/views/ [+ VERSION] — from kanbyte-package.sh);
+#                      resources/views/ + prompts/ [+ VERSION] — from
+#                      kanbyte-package.sh);
 #                    - a packaged tarball (.tar.gz / .tgz);
 #                    - the kanbyte SOURCE REPO (LOCAL-BUILD path: assembles
-#                      target/release|debug/kanbyte + public/ + resources/views/
-#                      + a git-describe VERSION).
+#                      target/release|debug/kanbyte + public/ +
+#                      resources/views/ + prompts/ + a git-describe VERSION).
 #                  Omitted: this script's own repo (local-build path).
 #
 # What it does (design D4):
@@ -46,9 +47,10 @@ Usage: kanbyte-install.sh <project-dir> [payload]
 
   <project-dir>  the project to install kanbyte into (must exist).
   [payload]      the app payload source: a packaged payload dir (kanbyte +
-                 public/ + resources/views/ [+ VERSION]), a packaged tarball
-                 (.tar.gz/.tgz), or the kanbyte source repo (local-build path).
-                 Omitted: this script's own repo (local-build path).
+                 public/ + resources/views/ + prompts/ [+ VERSION]), a
+                 packaged tarball (.tar.gz/.tgz), or the kanbyte source repo
+                 (local-build path). Omitted: this script's own repo
+                 (local-build path).
 EOF
     exit 1
 }
@@ -61,7 +63,7 @@ PAYLOAD="${2:-$APP_REPO}"
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
 KB="$PROJECT_DIR/.kanbyte"
 
-# --- resolve the payload into $SRC (a dir with kanbyte + public/ + resources/views/)
+# --- resolve the payload into $SRC (a dir with kanbyte + public/ + resources/views/ + prompts/)
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
@@ -79,6 +81,7 @@ if [ -d "$PAYLOAD" ] && [ -f "$PAYLOAD/Cargo.toml" ]; then
     cp "$BIN" "$SRC/kanbyte"
     cp -a "$PAYLOAD/public" "$SRC/public"
     cp -a "$PAYLOAD/resources/views" "$SRC/resources/views"
+    cp -a "$PAYLOAD/prompts" "$SRC/prompts"
     VERSION="$(git -C "$PAYLOAD" describe --tags --always 2>/dev/null || true)"
     [ -n "$VERSION" ] || die "cannot stamp VERSION: $PAYLOAD is not a git repo with commits"
     echo "payload: local build from $PAYLOAD (VERSION $VERSION)"
@@ -118,6 +121,7 @@ fi
 [ -x "$SRC/kanbyte" ] || die "payload has no kanbyte binary: $SRC"
 [ -d "$SRC/public" ] || die "payload has no public/: $SRC"
 [ -d "$SRC/resources/views" ] || die "payload has no resources/views/: $SRC"
+[ -d "$SRC/prompts" ] || die "payload has no prompts/: $SRC"
 if [ -z "$VERSION" ]; then
     [ -f "$SRC/VERSION" ] || die "payload has no VERSION stamp (package it with scripts/kanbyte-package.sh)"
     VERSION="$(tr -d '[:space:]' < "$SRC/VERSION")"

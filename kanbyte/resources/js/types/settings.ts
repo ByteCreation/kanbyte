@@ -52,3 +52,16 @@ export interface ModelDiscovery {
     location: Record<string, unknown> | null;
     warning: string | null;
 }
+
+/** Where a stage's resolved prompt came from (add-stage-prompt-files): the
+ *  project's committed file, or kanbyte's embedded stock default. */
+export type PromptSource = 'project' | 'default';
+
+/** One stage's resolved prompt — the wire shape shared by the page's
+ *  `stage_prompts` prop and `GET /api/prompts` (the same `prompt_json`
+ *  serializer; the DB `version` field is retired — git owns the history). */
+export interface StagePromptResource {
+    stage: string;
+    content: string;
+    source: PromptSource;
+}
