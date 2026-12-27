@@ -95,11 +95,16 @@ WHAT it sends, STOP + flag (scope creep).**
   `PUT /api/settings/theme` optimistic write (revert + toast on failure —
   lib/theme). IF keep (alternative): leave the icon button; scope the switch
   requirement to booleans only. (The reviewer's ruling governs; the spec deltas
-  carry the MODIFIEDs per design.md D4b.)
+  carry the MODIFIEDs per design.md D4b.) **SUPERSEDED by the owner's D4b
+  reversal (2026-12-27): the convert branch shipped (`a7bddbf`), the owner tested
+  + reversed — the theme toggle REVERTS to the icon button; see design.md D4b +
+  section 9A.**
 - [x] 4.4 Hermetic/component tests: a boolean setting renders as a Switch; the
   Switch is keyboard-operable + exposes `aria-checked`; the gate switch does not
   auto-toggle; (IF D4b convert) the theme Switch flips the theme + persists +
-  exposes `aria-checked`.
+  exposes `aria-checked`. **(The D4b-convert theme tests are SUPERSEDED by the
+  owner's reversal — section 9A reverts the theme toggle to `aria-pressed`; the
+  boolean-switch tests STAND.)**
 
 ## 5. Apply across pages (D1/D5/R1/R3/R7)
 
@@ -107,7 +112,9 @@ WHAT it sends, STOP + flag (scope creep).**
   settings gear, the New Brief trigger → primary); the Live indicator + header
   order are UNCHANGED (pinned — board-ui R "Board header control order"; the
   design system is additive to the order). Cards (TicketCard/BoardColumn) adopt
-  the Card/Badge primitives.
+  the Card/Badge primitives. **(The theme-toggle conversion is SUPERSEDED by the
+  owner's D4b reversal — it reverts to the icon button; see section 9A. The
+  settings gear + New Brief trigger → primary STAND.)**
 - [x] 5.2 **Settings.tsx**: every row control adopts the primitives (TextInput/
   TextArea/SelectInput/Switch/Button); the sticky save bar's **Save → primary
   colour** (D5), Cancel → neutral/ghost; the registry pane (AgentRow/AddAgentForm)
@@ -167,7 +174,10 @@ WHAT it sends, STOP + flag (scope creep).**
 - [x] 8.3 Playwright spawn-off green (the updated specs + no regression — the
   e2e pins that reference the old controls (aria-pressed theme toggle, boolean
   selects) update per the control changes); strays 0/0 before AND after (herdr
-  `KB-*` tabs + OpenCode `KB-*` alive sessions).
+  `KB-*` tabs + OpenCode `KB-*` alive sessions). **(The theme-toggle pins
+  (aria-pressed → aria-checked) are SUPERSEDED by the owner's D4b reversal —
+  section 9A reverts them to `aria-pressed`; the boolean-select → switch pins
+  STAND.)**
 - [x] 8.4 `openspec validate --all --strict` green (15 items — 10 main specs + 5
   active changes; the NEW `design-system` capability adds one).
 - [x] 8.5 No live agents spawned; dev :8000 + live_spawn gate untouched during
@@ -178,12 +188,88 @@ WHAT it sends, STOP + flag (scope creep).**
   `npm run build` + the binary serve the new bundle) + verify endpoints 200 +
   `migrate --force` no-op (no new migration).
 
+## 9. Post-landing owner-feedback fixes (2026-12-27 — one correction round, one builder cycle)
+
+Two owner reports arrived after `a7bddbf` shipped; NEITHER is a spec error (the
+package shipped exactly as green-lit) — both are post-testing UX rulings/
+refinements. This is ONE correction round: the reviewer green-lights the combined
+revision; the builder implements BOTH items; the coordinator gates + commits.
+
+### 9A — D4b REVERT: the theme toggle returns to the icon button
+
+The owner tested the converted theme toggle and REVERSED, verbatim: "theme
+button in the top nav needs to be chnaged back to what it was before." The
+switch requirement scopes to BOOLEAN settings only; the theme toggle returns to
+the pre-`a7bddbf` icon-button contract (design.md D4b — the reviewer's
+pre-specified fallback executing). The Switch component STAYS (boolean rows,
+D4a unaffected).
+
+- [ ] 9.1 **Board.tsx**: revert the theme toggle to the icon-button contract —
+  a real `<button type="button">` with SunIcon/MoonIcon (the icon shows the
+  TARGET: sun → light, moon → dark), conditional `aria-label`/`title` ('Switch
+  to light theme' / 'Switch to dark theme'), `aria-pressed={isDark}` (aria-
+  pressed IS the dark state — the main board-ui spec's assistive-tech wording),
+  `onClick={toggle}` (the optimistic `PUT /api/settings/theme` via lib/theme;
+  revert + toast on failure). The icon-button may consume the token system's
+  icon-button treatment if one exists (class-swap discipline); the BEHAVIOR +
+  a11y contract is what returns. The header control order + the Live indicator
+  stay pinned (UNCHANGED).
+- [ ] 9.2 **Settings.tsx**: the SAME icon-button contract verbatim (the "the
+  board's contract verbatim" pattern), plus `data-testid="settings-theme-toggle"`.
+  The Appearance pane's theme ROW is untouched (choice-type select, never a
+  switch). The boolean-row Switches STAY (D4a).
+- [ ] 9.3 **e2e pins**: revert the theme-toggle pins — `settings.spec.ts` (the
+  theme toggle's `aria-checked` → `aria-pressed`; the conditional theme flip
+  returns to the icon-button contract) + `design-system.spec.ts` (any theme
+  assertions revert/adjust). The BOOLEAN-switch pins STAY (D4a unaffected).
+- [ ] 9.4 **GLOSSARY** (add-only): the "Switch" entry (L259) currently says
+  Switch is adopted for "the boolean settings … AND both theme toggles" — after
+  the revert the theme toggle is NOT a switch. Correct it via the supersession-
+  note pattern (the entry stays as the historical record; add a note that the
+  theme toggle reverted to the icon button per the owner's D4b reversal). The
+  "Design system" / "ConfirmPopup" / "Destructive treatment" entries do NOT pin
+  the theme toggle (verified) — no change needed there.
+
+### 9B — disabled-Save legibility (dark mode)
+
+The owner (dark theme), verbatim: "I cnanot see a save button in setting at all
+now, and nothing will save." Diagnosis (coordinator, headless against live dev
+:8000): the app is FUNCTIONALLY correct (the sticky bar renders; the
+disabled-until-`hasChanges` behaviour is pre-existing), but the DISABLED primary
+Save renders blue-500 @ opacity-50 over the zinc-900/95 bar — a dim blue that
+reads as near-absent on a dark background. Because settings are draft-then-save,
+a missed Save = "nothing will save". (design.md D9.)
+
+- [ ] 9.5 **Button primitive disabled treatment** (design.md D9): ONE disabled
+  treatment system-wide, visibly present in BOTH themes — the enabled primary
+  stays blue (D5 stands); the disabled primary must NEVER read as absent
+  (H1 visibility of system status + H6 recognition). Candidates (the reviewer
+  adjudicates the mechanism): (a) a dedicated disabled fill — muted-blue at
+  reduced-but-visible contrast at FULL opacity instead of opacity-50 over the
+  variant colour; (b) raise the disabled opacity for primary specifically;
+  (c) a subdued-but-visible fill token (primary-soft/disabled role).
+- [ ] 9.6 **Verify the sticky bar's Save in BOTH themes** (light + dark): the
+  disabled Save is visibly present (its fill reads against the bar in each
+  theme); e2e pin if cheap (e.g. the disabled Save's computed background differs
+  from the bar background in dark mode). No requirement-text change — a design
+  detail under "One component system".
+
+### 9C — gates (shared)
+
+- [ ] 9.7 `npm run types:check` + `npm run check` + `npm run build` clean;
+  targeted Playwright (design-system + settings + controls) green;
+  `openspec validate --all --strict` green; strays 0/0 before AND after. Cargo
+  NOT required (zero Rust files — presentation-only; verify the diff has no
+  `.rs`). No live agents; dev :8000 + live_spawn gate untouched; sweep OFF.
+  Post-landing close-out is the builder lane (frontend-only: the gates' npm
+  build refreshes public/build; NO restart needed — verify endpoints 200).
+
 ## Promotion note (for the coordinator)
 
 STRICT promotion order: `redesign-single-ticket-lifecycle` FIRST →
 `add-stage-prompt-files` SECOND → `refine-settings-ux-and-prompt-variables`
 THIRD → `refine-settings-prompts-and-stage-models` FOURTH → THIS change FIFTH
-(its settings/board-ui MODIFIEDs target PROMOTED main requirements — clean — and
-are DISTINCT from the stage-models delta's settings requirements; the
-`design-system` capability is ADDED-only). Never promote unprompted (owner-gated
-milestone).
+(its settings MODIFIEDs target PROMOTED main requirements — clean — and are
+DISTINCT from the stage-models delta's settings requirements; the `design-system`
+capability is ADDED-only; the board-ui delta DROPPED per the owner's D4b
+reversal). Never promote unprompted (owner-gated milestone).

@@ -69,8 +69,9 @@ Boolean on/off settings SHALL render as Switch controls (`role="switch"`,
 `aria-checked`, keyboard-operable, accessible label, both themes) — not
 true/false selects. The setting itself SHALL be unchanged (same key, same save
 endpoint). The `live_spawn` gate's switch SHALL render the state and SHALL NOT
-imply flipping it or auto-toggle. The theme toggle SHALL likewise be a Switch
-(dark = checked) per design D4b, keeping the existing optimistic theme write.
+imply flipping it or auto-toggle. The theme toggle is a mode choice, not an
+on/off setting — it keeps the iconic sun/moon `aria-pressed` button (owner D4b
+ruling, 2026-12-27).
 
 #### Scenario: A boolean setting renders as a switch
 

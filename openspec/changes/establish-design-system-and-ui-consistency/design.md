@@ -45,8 +45,9 @@ LaunchControl, NewBriefDialog, PromptDialog, TagFilter, TicketCard, TodoRow.
   ONE consistent dialog; the inline AgentRemove form is the outlier.
 - **NO Switch component** — boolean settings (e.g. `live_spawn`) render as a
   true/false SELECT (`Settings.tsx:117` `selectOptionsFor` → `['true','false']`);
-  the theme toggle is an `aria-pressed` button (Board :143-152, Settings
-  :1498-1508). The owner wants on/off → switches.
+  the theme toggle is an `aria-pressed` icon button (Board :143-152, Settings
+  :1498-1508). The owner wants on/off → switches (BOOLEAN settings — the theme
+  toggle KEEPS its icon button per the owner's D4b ruling; see D4b below).
 - **BUTTON CLASS VARIETY (de facto language, ad-hoc)**: icon buttons
   `inline-flex h-7 w-7 ... rounded text-zinc-500 hover:bg-zinc-100 dark:...`;
   primary `rounded bg-zinc-900 px-3 py-1 text-sm font-medium text-white
@@ -189,26 +190,39 @@ must NOT imply flipping it, auto-toggle, or change the gate's default (false).
 The owner flips it deliberately (the standing rule: the gate stays unflipped
 unless the owner directs). The switch is a clearer control for the SAME setting.
 
-**D4b (FORK — reviewer adjudicates): the theme toggle.** Two readings:
-- **Convert to a Switch (RECOMMENDED):** dark mode is conceptually on/off
-  (dark = on); consistency is the owner's core ask ("consistant" ×4) — having
-  ALL binary/toggle controls (booleans + theme) be switches is the most
-  consistent reading; a switch with a sun/moon icon + "Dark theme" label is
-  clear + accessible. The coordinator's D4 explicitly lists it. Requires
-  MODIFIED "Light/dark theme toggle" (board-ui) + "Theme quick access mirrors
-  the board toggle" (settings) — the a11y contract changes (aria-pressed →
-  role="switch" aria-checked).
-- **Keep the iconic sun/moon button (alternative):** the theme toggle is a mode
-  PICKER (light vs dark), not strictly an "on/off button"; the sun/moon icon
-  toggle is a strong, beautiful web convention (H2 real-world match, H6
-  recognition); the owner's verbatim words ("on/off buttons ought to be
-  switches") most directly target the true/false select; keeping it avoids 2
-  spec MODIFIEDs + e2e churn (aria-pressed pins).
+**D4b (RESOLVED — owner's SECOND ruling): the theme toggle KEEPS the icon
+button.** History of the two rulings: (1) the fork was flagged — convert-to-
+Switch (recommended, consistency: "consistant" ×4; the coordinator's D4) vs
+keep the iconic sun/moon button (a mode picker, a strong web convention); the
+owner ruled **CONVERT** (2026-12-27, he had final say) and the package shipped
+with both theme toggles converted to Switches (`a7bddbf`). (2) The owner TESTED
+the result and **REVERSED** (2026-12-27), verbatim: "theme button in the top nav
+needs to be chnaged back to what it was before." The reviewer's adjudication
+pre-specified this exact fallback: "IF the owner rules 'keep the icon toggle',
+the two theme MODIFIEDs (board-ui + settings) drop and the switch requirement
+scopes to booleans only."
 
-**Recommendation: convert (D4b = switch),** flagged — the consistency ask + the
-coordinator's D4 support it; the owner's words are the authority and he can
-rule the icon toggle stays. If the reviewer/owner rules "keep icon toggle", the
-two theme MODIFIEDs drop + the switch requirement scopes to booleans only.
+**Resolution: the icon toggle is the standing pattern; the switch requirement
+scopes to BOOLEAN settings only.** BOTH theme controls revert — the settings
+quick-access control explicitly MIRRORS the board's contract (the requirement's
+own title), so reverting only the board would break the mirror. The revert
+restores the pre-`a7bddbf` state (the exact code contract is in tasks.md §9):
+a real `<button type="button">` with SunIcon/MoonIcon (the icon shows the
+TARGET — sun → light, moon → dark), conditional `aria-label`/`title` ('Switch
+to light theme' / 'Switch to dark theme'), `aria-pressed={isDark}` (aria-pressed
+IS the dark state — the main board-ui spec's assistive-tech wording), and the
+optimistic `PUT /api/settings/theme` via `lib/theme` (revert + toast on
+failure). Settings keeps `data-testid="settings-theme-toggle"`. The icon-button
+may consume the token system's icon-button treatment if one exists (class-swap
+discipline); the BEHAVIOR + a11y contract is what returns. The Appearance pane's
+theme ROW is untouched (choice-type select, never a switch). The Switch component
+STAYS for boolean rows (D4a unaffected).
+
+Note: the consistency argument that drove CONVERT (binary control → switch) is
+SUPERSEDED by the owner's explicit aesthetic/UX ruling — the owner IS the final
+authority on this fork (both rulings were his). This is a UX ruling, not a spec
+error: the package shipped exactly as green-lit; the owner tested and preferred
+the icon toggle.
 
 ## D5 — Save / primary colour (R5)
 
@@ -267,6 +281,43 @@ features. **Keep it presentation-focused:**
   flag.) The E-gate is OUT (no surface change — verified: no endpoint/wire/
   scope/event changes; no new routes).
 
+## D9 — Disabled-state legibility (post-landing owner feedback, 2026-12-27)
+
+**Owner report (verbatim):** "I cnanot see a save button in setting at all now,
+and nothing will save." (dark theme.)
+
+**Diagnosis (coordinator, headless against live dev :8000 — screenshot + flow
+test):** the served app is FUNCTIONALLY correct — the sticky action bar renders
+unconditionally on every section (sticky bottom-0, in-viewport); the Save button
+renders; the full edit → Save-enabled → PUT → persist-reload flow works
+end-to-end. The disabled-until-`hasChanges` behaviour is PRE-EXISTING (the old
+button carried `disabled={saving || !hasChanges}` at `b26201b`) — NOT a
+design-system regression. BUT the screenshot exposed a VISUAL legibility
+regression the design system introduced in DARK mode: the disabled primary Save
+renders **blue-500 @ opacity-50 over the zinc-900/95 bar** — a dim blue that
+reads as near-absent on a dark background at a glance. The PRE-design-system
+disabled Save was `dark:bg-zinc-100` @ 50% (a light-gray fill) — clearly
+legible on the dark bar. Because settings are draft-then-save (edits persist
+only on Save), a missed Save = "nothing will save". (Light mode: blue-500@50%
+over white/95 is more legible, but the same fix covers BOTH themes.)
+
+**Resolution: D5's pin STANDS — the enabled primary stays blue. What changes is
+the DISABLED treatment's legibility:** the disabled primary must stay visibly
+present in BOTH themes. ONE disabled treatment system-wide (the Button
+primitive's disabled styling), HCI-grounded — **H1 visibility of system status +
+H6 recognition: the save control must never read as absent.** Candidates (the
+reviewer adjudicates the mechanism):
+- **(a)** a dedicated disabled fill — a muted blue at reduced-but-visible
+  contrast at FULL opacity, instead of opacity-50 over the variant colour;
+- **(b)** raise the disabled opacity for the primary specifically;
+- **(c)** a subdued-but-visible fill token (e.g. a `primary-soft`/disabled role).
+
+This is a design detail under the EXISTING "One component system" requirement
+(which already pins "pending/disabled states") — NO requirement-text change. It
+folds into the SAME correction round as the D4b reversal (design.md D4b + tasks
+§9): the builder implements BOTH the theme-toggle revert AND the disabled-Save
+legibility fix in one cycle.
+
 ## The HCI-heuristic mapping (the owner's explicit ask — ON RECORD)
 
 The visual style is grounded in **Nielsen's 10 usability heuristics**. The
@@ -285,6 +336,7 @@ on record, not just the outcome:
 | Save/primary colour deliberate + prominent | **H4 Standards** (blue=primary convention), **H1 Visibility** | the primary action is recognizable + prominent |
 | Both themes for every element (Error.tsx fix) | **H1 Visibility**, **H8 Aesthetic** | status/colour readable + beautiful in BOTH themes |
 | Unified ConfirmPopup pattern (three forms → one) | **H4 Consistency**, **H5 Error prevention** | one confirmation experience everywhere |
+| Disabled states never read as absent (legible in BOTH themes — the disabled Save) | **H1 Visibility of system status**, **H6 Recognition** | a disabled control must still be recognized as present; a dim fill that reads as absent violates visibility |
 
 The spec requirement "HCI-grounded visual style" cites this mapping; design.md
 is the authoritative record.
@@ -303,17 +355,22 @@ is the authoritative record.
 4. **D3 = ONE destructive treatment + universal dialog + unify the three
    confirmation forms** into ConfirmPopup.
 5. **D4a = boolean settings → switches** (core, certain).
-6. **D4b = theme toggle → switch (RECOMMENDED, flagged)** vs keep icon toggle
-   (alternative) — reviewer/owner adjudicates.
+6. **D4b = KEEP-ICON-TOGGLE** (owner's SECOND ruling — he ruled CONVERT, tested,
+   reversed; the reviewer's pre-specified fallback executes; the switch
+   requirement scopes to booleans only; both theme controls revert).
 7. **D5 = primary/save colour** (blue, distinct from destructive + neutral).
 8. **D8 = presentation-only** (no behaviour change; E-gate OUT).
+9. **D9 = disabled-state legibility** (post-landing owner feedback) — the
+   disabled primary stays visibly present in BOTH themes (the enabled primary
+   stays blue, D5 stands); ONE system-wide Button disabled treatment; the
+   reviewer adjudicates the mechanism.
 
 ## Open items for the reviewer
 
-- **D4b (theme toggle → switch?)** — the recommendation is convert (consistency
-  + the coordinator's D4); the alternative (keep the iconic sun/moon) is
-  recorded. The owner's verbatim words only explicitly cover on/off controls
-  (booleans); the theme toggle is an extension. ADJUDICATE.
+- **D4b (theme toggle → switch?)** — RESOLVED TWICE: the owner first ruled
+  CONVERT (shipped `a7bddbf`), then TESTED and REVERSED (2026-12-27) — the icon
+  toggle returns; the switch requirement scopes to booleans only. The reviewer's
+  pre-specified fallback executes. See design D4b.
 - **D7 (ONE change vs foundation/application split)** — recommendation ONE; the
   split is recorded. ADJUDICATE if the surface is judged too large.
 - **The exact primary hue** (blue proposed) — tunable; the contract is the

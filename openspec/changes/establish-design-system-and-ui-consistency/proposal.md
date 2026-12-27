@@ -42,7 +42,8 @@ Decomposed into requirements:
 - **R5** — save: an appropriate colour (currently monochrome `bg-zinc-900` — the
   owner wants a deliberate primary/positive colour).
 - **R6** — on/off controls → SWITCHES (boolean settings render as a true/false
-  SELECT; the theme toggle is an `aria-pressed` button).
+  SELECT; the theme toggle — an `aria-pressed` icon button — is EXCLUDED per the
+  owner's D4b ruling, see What Changes).
 - **R7** — "make the interface beautiful" — overall UX/aesthetic polish.
 
 ## What Changes
@@ -75,9 +76,13 @@ recorded reasoning in design.md D7):
   (`role="switch"`, `aria-checked`, keyboard-operable, both themes) instead of a
   true/false select. The `live_spawn` gate's switch RENDERS the state — it never
   implies flipping it (the gate stays false; the owner flips it deliberately).
-  **Fork (D4b):** whether the theme toggle also becomes a switch (recommended —
-  consistency; the owner's "on/off → switch" + the coordinator's D4) vs keeping
-  the iconic sun/moon button — reviewer adjudicates.
+  **Scope (D4b — owner's SECOND ruling):** the switch requirement scopes to
+  BOOLEAN settings ONLY. The theme toggle was converted to a Switch in the
+  shipped implementation (`a7bddbf`) per the first D4b ruling (CONVERT), but the
+  owner TESTED it and REVERSED (2026-12-27), verbatim: "theme button in the top
+  nav needs to be chnaged back to what it was before" — the sun/moon icon button
+  returns (BOTH Board + Settings, the mirror contract). This revision reverts the
+  two theme controls; the reviewer's pre-specified D4b fallback executes.
 - **Primary/save colour (R5/D5).** Save + CTA buttons (Save, Create Brief, Add
   agent, Flush config cache) render in the PRIMARY colour — deliberate, distinct
   from destructive + neutral; consistent across every section.
@@ -89,19 +94,28 @@ recorded reasoning in design.md D7):
 ## Impact
 
 - **Capabilities**: a NEW `design-system` capability (ADDED-only — no stacking)
-  + `settings` (MODIFIED — control vocabulary + row layout) + `board-ui`
-  (MODIFIED — theme-toggle a11y, IF the D4b fork converts it).
+  + `settings` (MODIFIED — control vocabulary + row layout).
   - `design-system` (NEW): ~6 ADDED requirements — semantic colour tokens +
     both themes; one component system; destructive consistency + universal
-    confirmation; on/off switches; primary/save colour; HCI grounding.
+    confirmation; on/off switches (BOOLEAN only); primary/save colour; HCI
+    grounding.
   - `settings`: MODIFIED "Settings row layout — name left, control right,
     description beneath" (the requirement pins "booleans stay selects" — now
     switches); MODIFIED "Draft-then-save editing" (control vocabulary gains
-    switch); MODIFIED "Theme quick access mirrors the board toggle" (IF D4b
-    converts the theme toggle). Stacks on MAIN (clean — these are promoted
-    requirements, distinct from the in-flight stage-models delta's requirements).
-  - `board-ui`: MODIFIED "Light/dark theme toggle" (the assistive-technology
-    scenario — pressed → switch-checked, IF D4b converts). Stacks on MAIN.
+    switch). Stacks on MAIN (clean — these are promoted requirements, distinct
+    from the in-flight stage-models delta's requirements).
+  - **D4b reversal (owner, 2026-12-27):** the theme toggles revert to the icon
+    button — the two theme MODIFIEDs ("Theme quick access mirrors the board
+    toggle" settings, "Light/dark theme toggle" board-ui) DROP; `board-ui` drops
+    out of the change entirely (its only delta was the theme toggle). The main
+    specs' icon-toggle requirements stand as-is.
+- **Post-landing owner-feedback round (2026-12-27):** TWO items fold into this
+  revision — the D4b theme-toggle revert (above) + the disabled-Save legibility
+  fix (design.md D9 + tasks §9B; a design detail under the existing 'One
+  component system' requirement — no requirement-text change; the disabled
+  primary stays visibly present in BOTH themes). The owner's two reports are the
+  authority; neither is a spec error (the package shipped as green-lit) — both
+  are post-testing UX rulings/refinements.
 - **E-GATE — OUT OF SCOPE (verified).** This is presentation-only (D8): NO
   endpoint, wire-shape, scope, or event changes. The switches set the SAME
   settings via the SAME save mechanism (draft → Save → `PUT
@@ -110,13 +124,13 @@ recorded reasoning in design.md D7):
   `docs/AGENT_API.md` untouched; `tests/parity_matrix_coverage.rs` stays green
   (route tally unchanged). Verified, not assumed.
 - **Unpromoted-capability stacking.** The NEW `design-system` capability is
-  ADDED-only (the new-capability rule). The `settings` + `board-ui` MODIFIEDs
-  target PROMOTED (main) requirements — clean, and DISTINCT from the in-flight
+  ADDED-only (the new-capability rule). The `settings` MODIFIEDs target
+  PROMOTED (main) requirements — clean, and DISTINCT from the in-flight
   `refine-settings-prompts-and-stage-models` delta's settings requirements
   (no overlap — it touches "Stage prompts settings section" / "Destructive
   actions require confirmation" / adds "Settings header Live indicator"; this
-  change touches "Settings row layout" / "Draft-then-save editing" / "Theme
-  quick access"). Both are unpromoted settings deltas; openspec stacks them.
+  change touches "Settings row layout" / "Draft-then-save editing"). Both are
+  unpromoted settings deltas; openspec stacks them.
 - **Promotion order** (for the coordinator): redesign-single-ticket-lifecycle →
   add-stage-prompt-files → refine-settings-ux-and-prompt-variables →
   refine-settings-prompts-and-stage-models → THIS change. Never promote
