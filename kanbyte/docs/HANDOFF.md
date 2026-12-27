@@ -2,18 +2,19 @@
 
 **Recorded 2026-12-24 at session close; REFRESHED 2026-12-24 after the
 redesign-single-ticket-lifecycle landing (`868136c`); AMENDED 2026-12-27
-(add-stage-prompt-files package green-lit + committed `451b259`).** Read this first in any
+(add-stage-prompt-files: package `451b259` green-lit; implementation
+`ea03d4a` landed).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `451b259` (local = origin; the spec lane commits concurrently — ALWAYS
-  `git fetch` + re-check head before committing/merging). Docs-only commits since
-  the `868136c` build: runbook re-anchor `7f39410`, HANDOFF corrections `948f62b`,
-  add-stage-prompt-files package `451b259`. This HANDOFF amendment follows as the
-  next docs commit (the `6f2c5ad` pattern: the snapshot records the head, not its
-  own commit).
+- **Head**: `ea03d4a` (local = origin; the spec lane commits concurrently — ALWAYS
+  `git fetch` + re-check head before committing/merging). Since the `868136c`
+  build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
+  + package `451b259`, then **implementation `ea03d4a`** (the first code commit
+  since the redesign). This HANDOFF amendment follows as the next docs commit
+  (the `6f2c5ad` pattern: the snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
   into the 10 main specs and archived all 21 (`openspec/changes/archive/` is
   NON-empty). The earlier "ADDED-ONLY stacking / archive intentionally EMPTY"
@@ -22,10 +23,10 @@ in a fully landed, deployed, verified state.
 - **Two active changes** (`openspec/changes/`): **redesign-single-ticket-lifecycle**
   (package `7f1d5d2` + implementation `868136c`; tasks **47/47 checked** — do NOT
   promote/archive without a deliberate owner decision) and **add-stage-prompt-files**
-  (package `451b259`, green-lit 2026-12-27 by SPEC-REVIEWER after one corrections
-  round; implementation NOT started — owner-triggered). Promotion order is STRICT:
-  redesign FIRST (its delta rewords the requirements add-stage-prompt-files'
-  MODIFIEDs stack on), then add-stage-prompt-files.
+  (package `451b259` + implementation `ea03d4a`; tasks **25/25 checked**; builder
+  Reviewer GREEN LIGHT + coordinator gate re-run at commit). Promotion order is
+  STRICT: redesign FIRST (its delta rewords the requirements add-stage-prompt-files'
+  MODIFIEDs stack on), then add-stage-prompt-files — both owner-gated (TODO #4).
 - **Landed since the 2026-12-22 close** (`e3d634a` → `d11d89e`): the settings-UX
   arc (add-developer-section-deep-links `bd0e14a` + restructure-settings-rows
   `55417dd` + add-settings-header-controls `04d1baa` + owner-directed no-delta
@@ -66,9 +67,11 @@ in a fully landed, deployed, verified state.
   verified 2026-12-27 post-boot)**. The deferred spawn-time workspace-injection TODO is
   RESOLVED by `project_dir` (the production docroot rides the connection header;
   D1 test-output isolation unchanged — `E2E_FF_WS_BASE`/workspaces stand).
-- **Gates at refresh**: cargo **416/0** · validate **12/12** (10 main specs +
-  2 active changes; re-verified 2026-12-27 at the `451b259` package commit) · Playwright 52/52 ·
-  fmt/clippy/types/check/build clean · strays 0/0 — and the OpenCode baseline is
+- **Gates at refresh**: cargo **425/0** · validate **12/12** (10 main specs +
+  2 active changes) · Playwright **53/53** (spawn-off) ·
+  fmt/clippy/types/check/build clean · strays 0/0 — all re-verified 2026-12-27
+  at the `ea03d4a` implementation commit (coordinator gate re-run: 44 cargo
+  result-lines incl. the parity E-gate; strays 0/0 before AND after) — and the OpenCode baseline is
   NOW truly clean: the 92 historical `KB-*` sessions (Dec-22 live-leg era,
   `/home/adam` project) were bulk SOFT-ARCHIVED with owner sign-off (2026-12-24;
   PATCH `archived:true`, never hard-delete) — future stray probes should read 0,
@@ -78,10 +81,7 @@ in a fully landed, deployed, verified state.
   `migrate --force` — **`serve` does NOT auto-migrate**; status CHECK now
   `pending/green-lit/in-progress/done/inactive`; `artifacts_ticket_reference_stage_unique`
   + `tickets_reference_unique` present; data preserved: 2 tickets / 3 edges /
-  1 legacy `ticket_closed` event row). **Restarted 2026-12-27 after a boot
-  cycle (PID 21783; binary unchanged — docs-only commits since the build;
-  DB migrations survived; `/` + `/up` + `/api/board` all 200; scheduler sweep
-  stays OFF; OpenCode :49374 + herdr both up; strays 0).** The earlier 09:38
+  1 legacy `ticket_closed` event row). **Restarted 2026-12-27 10:17 (PID 456789) onto the add-stage-prompt-files tree** — Builder Reviewer restart per the documented procedure; binary newer than every .rs (`find -newer` verified); current tree serving (new prompts routes live — versions route 404 confirmed); no new migration in the change (stage_prompts table inert); scheduler sweep stays OFF; OpenCode :49374 + herdr up; strays 0/0 at the commit gates. **No post-`ea03d4a` redeploy needed** (the fold-in was docs-only; the running binary matches the committed tree). The earlier 09:38
   redeploy seeded `kanbyte/kanbyte.env` — 3 keys, no secrets, ROOT 200 with NO
   `/setup` redirect.
   Restart pattern (NEVER `pkill -f`): `pgrep -x kanbyte` → `kill <pid>` →
@@ -132,16 +132,17 @@ after Scope A passes and only with the owner.
   entry or a `laravel` command) only if repeatable dev-board seeding is wanted.
 - Possibly the Scope B full-chain smoke as the demo centerpiece.
 
-### 3. add-stage-prompt-files implementation (owner-triggered)
+### 3. add-stage-prompt-files implementation — LANDED 2026-12-27 (`ea03d4a`)
 
-Package green-lit 2026-12-27 (SPEC-REVIEWER, unconditional after one
-corrections round R1 + M1–M3) + committed `451b259`; `openspec validate
---all --strict` 12/12. Implementation NOT started — per lane routing it
-goes to the builder lane on the owner's word; code-side gates (cargo /
-Playwright / strays 0/0) are the builder's. Package:
-`openspec/changes/add-stage-prompt-files/` (proposal / design / tasks /
-5 capability deltas). Promotion is ordered BEHIND
-redesign-single-ticket-lifecycle (TODO #4).
+DONE: owner-triggered; builder lane executed 25/25 tasks; builder diff
+review + Builder Reviewer GREEN LIGHT (one docs-only fold-in: GLOSSARY
+L199 "deliver their stage prompt" — applied + independently verified, no
+re-review); coordinator gate re-run all green at commit (fmt/clippy
+clean · cargo 425/0 · npm types/check/build · Playwright 53 spawn-off ·
+openspec 12/12 · strays 0/0 ×2). Package `451b259` + implementation
+`ea03d4a` (46 files, +1690/−804). Dev :8000 already serving the tree
+(reviewer restart 10:17) — no redeploy needed. Promotion still ordered
+BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
 
 ### 4. Milestone-time (only if/when the owner green-lights)
 
@@ -150,9 +151,9 @@ redesign-single-ticket-lifecycle (TODO #4).
   order: **redesign-single-ticket-lifecycle** FIRST (merge its 6 delta specs
   into main + archive the change; fold in the `owning_session_archived`
   history-delta one-liner if the history delta is reopened — residue R4),
-  THEN **add-stage-prompt-files** (package `451b259`; its agent-integration +
-  history MODIFIEDs stack on the redesign's reworded text — it cannot promote
-  first). Never do it unprompted.
+  THEN **add-stage-prompt-files** (package `451b259` + implementation
+  `ea03d4a`, 25/25; its agent-integration + history MODIFIEDs stack on the
+  redesign's reworded text — it cannot promote first). Never do it unprompted.
 - **Ticket-content-edit follow-up** (add-agent-registry D4 pushback): spec as a
   small change only if the UX gap bites.
 - **Known cosmetic items** (park unless they bite): `agent-registry.spec.ts`
@@ -168,11 +169,11 @@ redesign-single-ticket-lifecycle (TODO #4).
   describe acceptance as renaming the session to `<REF> <very short title>`
   (stale; the single-ticket model names it `{ref} KANBYTE` at acceptance with
   no per-stage rename). Pre-existing residue, untouched by the redesign.
-- **R2** (seed prompts): `FLOW_SEED_PROMPTS` (`src/application/stage_prompts.rs`)
-  keeps chain-era wording — the old `<REF> <ROLE-IN-CAPS> <name>` naming
-  instructions and "TASK-BUILDER" instead of TASK-EXECUTOR routing. Test-pinned;
-  actual naming/routing is enforced delivery-side by the roster code, so runtime
-  behavior is correct — the seed TEXT is stale. Re-anchoring needs its own change.
+- **R2** (seed prompts): CLOSED by `ea03d4a` — the DB seed tier was retired
+  outright (`FLOW_SEED_PROMPTS` + `kanbyte:seed-prompts` + the store are gone;
+  the chain-era seed TEXT no longer exists). The stock md prompts at
+  `kanbyte/prompts/` are the single source; `src/application/stage_prompts.rs`
+  is now the file resolver (project file → stock fallback, uncached).
 - **R3** (run.sh comment): `e2e/full-flow/run.sh` exit-loop comment says "a
   skipped gate is allowed" but the loop requires `GATE=PASS` (pre-existing;
   surfaced by the reviewer's `E2E_FF_SKIP_GATE=1` run).
