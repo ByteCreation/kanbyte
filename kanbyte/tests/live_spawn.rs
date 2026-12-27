@@ -573,6 +573,57 @@ An unknown token {not_a_variable} passes through.";
     );
 }
 
+/// An app with `project_dir` pointed at a scratch project directory carrying a
+/// review prompt file WITH F1-A frontmatter (refine-settings-prompts-and-stage-
+/// models task 2.5): the model rides the file, but delivery must STRIP the
+/// frontmatter — the agent receives the body only.
+fn app_live_spawn_with_frontmatter_prompt() -> Application {
+    let dir = std::env::temp_dir().join(format!("kanbyte-live-spawn-frontmatter-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("kanbyte/prompts")).unwrap();
+    std::fs::write(
+        dir.join("kanbyte/prompts/review.md"),
+        "---\nmodel: provider/frontmatter-model\n---\n\nCustom execution brief for {ticket_ref}.\nThe frontmatter must never reach the agent.",
+    )
+    .unwrap();
+    app::testing::configure_with_conf(&format!(
+        "live_spawn = true\nopencode_api_url = http://127.0.0.1:1\nproject_dir = {}\n",
+        dir.display()
+    ))
+    .create()
+}
+
+/// Task 2.5 — delivery strips the frontmatter: a project file carrying F1-A
+/// frontmatter delivers the CONTENT only (the frontmatter never reaches the
+/// agent), composing with the landed {ticket_ref} substitution — content-only,
+/// THEN substituted.
+#[laravel::test(app = app_live_spawn_with_frontmatter_prompt)]
+async fn the_delivered_prompt_strips_the_frontmatter(_app: Application) {
+    let reference = tasks_ticket("frontmatter delivery").await;
+    let mut driver = RecordingDriver::default();
+    let mut herdr = RecordingHerdr::default();
+
+    LiveSpawnService::new()
+        .spawn_for_stage_with(&mut driver, &mut herdr, &reference, Actor::Auto)
+        .await
+        .unwrap();
+
+    assert_eq!(driver.prompted.len(), 1, "the stage prompt was delivered");
+    let prompt = &driver.prompted[0].1;
+    let expected = "Custom execution brief for KB-1.\nThe frontmatter must never reach the agent.";
+    assert!(
+        prompt.ends_with(expected),
+        "the body delivers with {{ticket_ref}} substituted: {prompt}"
+    );
+    assert!(
+        !prompt.contains("---") && !prompt.contains("model:") && !prompt.contains("provider/frontmatter-model"),
+        "the frontmatter never reaches the agent: {prompt}"
+    );
+    assert!(
+        !prompt.contains("{ticket_ref}"),
+        "the substitution still applies to the stripped body: {prompt}"
+    );
+}
+
 /// Task 1.2 — the STOCK source delivers the CONCRETE ref: the embedded stock
 /// prompt carries `{ticket_ref}` (4× in the review brief), and delivery
 /// substitutes it — the agent receives the real reference, never the token.
@@ -1874,11 +1925,13 @@ async fn go_lazily_ensures_the_lifetime_agent_on_a_ticket_without_one(_app: Appl
 
 // --- add-agent-registry task 4.3: the Go-time pin chain (D3) ----------------
 //
-// The chain: the ticket's assigned agent's pin → `agent.default_assigned`'s
-// pin → the global `opencode_model` setting → the server default. Hermetic by
-// construction — `resolve_model_pin` reads the stores and returns the pin; no
-// driver, no spawn, no OpenCode server is ever touched (owner guardrail: no
-// live agents from test activity).
+// The chain (refine-settings-prompts-and-stage-models F2-A extends it at the
+// front): the STAGE's selected model (the F1-A frontmatter `model:` key —
+// when set, the owner's absolute precedence) → the ticket's assigned agent's
+// pin → `agent.default_assigned`'s pin → the global `opencode_model` setting
+// → the server default. Hermetic by construction — `resolve_model_pin` reads
+// the stores and returns the pin; no driver, no spawn, no OpenCode server is
+// ever touched (owner guardrail: no live agents from test activity).
 
 fn registry_entry(name: &str, model: Option<&str>) -> AgentRegistryEntry {
     AgentRegistryEntry {
@@ -1902,7 +1955,10 @@ fn app_no_global_model() -> Application {
 async fn the_pin_chain_falls_through_to_the_server_default(_app: Application) {
     let reference = tasks_ticket("unconfigured pin").await;
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         None,
         "no assignment, no default, no global model ⇒ the server default"
     );
@@ -1917,7 +1973,10 @@ async fn the_global_model_tier_covers_an_unassigned_ticket(_app: Application) {
         .unwrap();
     let reference = tasks_ticket("global pin").await;
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         Some("global/model".to_string())
     );
 }
@@ -1942,7 +2001,10 @@ async fn the_default_assigned_tier_beats_the_global_tier(_app: Application) {
 
     let reference = tasks_ticket("default pin").await;
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         Some("provider/default-model".to_string()),
         "the default assigned agent's pin fronts the global tier"
     );
@@ -1977,7 +2039,10 @@ async fn the_assigned_agents_pin_wins(_app: Application) {
         .await
         .unwrap();
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&reference).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         Some("provider/assigned-model".to_string()),
         "the assigned agent's pin is the first tier"
     );
@@ -2006,7 +2071,10 @@ async fn missing_pins_and_removed_agents_fall_through(_app: Application) {
         .await
         .unwrap();
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&pinless).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&pinless, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         Some("provider/default-model".to_string())
     );
 
@@ -2023,7 +2091,10 @@ async fn missing_pins_and_removed_agents_fall_through(_app: Application) {
         .unwrap();
     agents.remove("fin").await.unwrap();
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&ghost).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&ghost, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         Some("provider/default-model".to_string()),
         "a removed agent's assignment degrades to the next tier"
     );
@@ -2035,7 +2106,143 @@ async fn missing_pins_and_removed_agents_fall_through(_app: Application) {
         .await
         .unwrap();
     assert_eq!(
-        LiveSpawnService::new().resolve_model_pin(&never).await.unwrap(),
+        LiveSpawnService::new()
+            .resolve_model_pin(&never, Some(Stage::Tasks))
+            .await
+            .unwrap(),
         Some("provider/default-model".to_string())
     );
+}
+
+// --- refine-settings-prompts-and-stage-models task 4.3: the F2-A stage-model
+// tier (the chain's new top tier) ------------------------------------------------------------
+
+/// The F1-A fixture: a scratch project dir carrying ONE stage prompt file
+/// (the given content — frontmatter when the test pins a stage model), with
+/// `project_dir` pointed at it. The tag keeps the dir unique per test (the
+/// suite runs in parallel).
+fn app_with_stage_prompt(tag: &str, stage: Stage, file_content: &str) -> Application {
+    let dir = std::env::temp_dir().join(format!("kanbyte-live-spawn-stage-model-{tag}-{}", std::process::id()));
+    let path = stage_prompts::project_prompt_path(dir.to_string_lossy().as_ref(), stage);
+    std::fs::create_dir_all(path.parent().expect("the prompt path has a parent")).unwrap();
+    std::fs::write(&path, file_content).unwrap();
+    app::testing::configure_with_conf(&format!(
+        "live_spawn = false\nopencode_api_url = http://127.0.0.1:1\nproject_dir = {}\n",
+        dir.display()
+    ))
+    .create()
+}
+
+/// F2-A — the selected stage model is the TOP tier: when the stage's prompt
+/// file carries a `model:` frontmatter key, it WINS over the assigned agent's
+/// pin (the owner's absolute precedence) and every tier below.
+#[laravel::test(app = app_stage_model_override)]
+async fn the_selected_stage_model_overrides_the_assigned_agents_pin(_app: Application) {
+    SqliteAgentRepository
+        .create(&registry_entry("ada", Some("provider/assigned-model")))
+        .await
+        .unwrap();
+    SettingsService::new()
+        .set(SettingKey::OpencodeModel, "global/model", Actor::HumanUi)
+        .await
+        .unwrap();
+    let reference = tasks_ticket("stage model override").await;
+    TicketRepository
+        .set_assigned_agent(&reference, Some("ada".to_string()))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Tasks))
+            .await
+            .unwrap(),
+        Some("provider/stage-model".to_string()),
+        "the stage's selected model is the top tier — it overrides the assigned agent's pin"
+    );
+}
+
+fn app_stage_model_override() -> Application {
+    app_with_stage_prompt(
+        "override",
+        Stage::Tasks,
+        "---\nmodel: provider/stage-model\n---\n\nthe tasks prompt",
+    )
+}
+
+/// F2-A — unset stage model (no frontmatter on the stage's prompt file): the
+/// existing chain is UNCHANGED — the assigned agent's pin still fronts. And a
+/// `None` stage (the ticket's stage unknown — a missing ticket) skips the
+/// stage tier entirely.
+#[laravel::test(app = app_stage_model_unset)]
+async fn an_unset_stage_model_falls_through_to_the_existing_chain(_app: Application) {
+    SqliteAgentRepository
+        .create(&registry_entry("ada", Some("provider/assigned-model")))
+        .await
+        .unwrap();
+    let reference = tasks_ticket("stage model unset").await;
+    TicketRepository
+        .set_assigned_agent(&reference, Some("ada".to_string()))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Tasks))
+            .await
+            .unwrap(),
+        Some("provider/assigned-model".to_string()),
+        "no frontmatter ⇒ the stage tier falls through to the assigned agent's pin"
+    );
+    assert_eq!(
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, None)
+            .await
+            .unwrap(),
+        Some("provider/assigned-model".to_string()),
+        "a None stage skips the stage tier — the chain is exactly the pre-change one"
+    );
+}
+
+fn app_stage_model_unset() -> Application {
+    app_with_stage_prompt("unset", Stage::Tasks, "the tasks prompt, no frontmatter")
+}
+
+/// F2-A — the Done-close archival resolves the chain against the DONE stage:
+/// the done.md frontmatter model tops the archival adapter's pin (the spec's
+/// precedence scenario — "the Done-close archival uses the Done stage's
+/// model"). The archival entry passes `Some(Stage::Done)` through this same
+/// chain (the inline resolution is the implementation detail this pins).
+#[laravel::test(app = app_stage_model_done_tier)]
+async fn the_done_stage_model_tops_the_archival_pin_chain(_app: Application) {
+    SqliteAgentRepository
+        .create(&registry_entry("ada", Some("provider/assigned-model")))
+        .await
+        .unwrap();
+    SettingsService::new()
+        .set(SettingKey::OpencodeModel, "global/model", Actor::HumanUi)
+        .await
+        .unwrap();
+    let reference = tasks_ticket("done stage model").await;
+    TicketRepository
+        .set_assigned_agent(&reference, Some("ada".to_string()))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        LiveSpawnService::new()
+            .resolve_model_pin(&reference, Some(Stage::Done))
+            .await
+            .unwrap(),
+        Some("provider/done-model".to_string()),
+        "the Done stage's selected model tops the chain the Done-close archival resolves through"
+    );
+}
+
+fn app_stage_model_done_tier() -> Application {
+    app_with_stage_prompt(
+        "done-tier",
+        Stage::Done,
+        "---\nmodel: provider/done-model\n---\n\nthe done prompt",
+    )
 }

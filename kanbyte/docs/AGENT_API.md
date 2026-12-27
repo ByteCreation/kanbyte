@@ -119,8 +119,8 @@ Resource scopes (the `require_scope` vocabulary,
 | `todos:read` | the todo list |
 | `todos:write` | todo creation, description update, update-status, pause, resume, send-message |
 | `tokens:admin` | token issuance, listing, revocation |
-| `prompts:read` | stage-prompt reads (`GET /api/prompts` / `GET /api/prompts/{stage}` — the resolved content + `project`/`default` source per stage; add-stage-prompt-files) |
-| `prompts:write` | stage-prompt writes (`PUT /api/prompts/{stage}` — write the project's prompt file; `POST /api/prompts/{stage}/restore-default` — copy the stock content into it; add-stage-prompt-files) |
+| `prompts:read` | stage-prompt reads (`GET /api/prompts` / `GET /api/prompts/{stage}` — the resolved content + `project`/`default` source + the stage model (`null` when unset) per stage; add-stage-prompt-files) |
+| `prompts:write` | stage-prompt writes (`PUT /api/prompts/{stage}` — write the project's prompt file (content + the optional `model` pin); `POST /api/prompts/{stage}/restore-default` — copy the stock content into it (content-only — the model is preserved); add-stage-prompt-files) |
 | `runs:write` | the agent heartbeat endpoint |
 | `settings:read` | the settings listing (`GET /api/settings` — every registry item resolved; secrets valueless) + the model discovery proxy (`GET /api/models` — the OpenCode server's model listing + default, add-file-driven-config D8) |
 | `settings:write` | settings entry writes (`PUT`/`DELETE /api/settings/{key}` — the kanbyte.env file tier; secret keys stay env-only) + the config-cache flush (`POST /api/settings/flush-cache` — re-reads a hand-edited kanbyte.env) |
@@ -202,7 +202,7 @@ instead of guessing. Config: `OPENCODE_API_URL` /
 | 403 | the token lacks the route's scope |
 | 404 | unknown ticket / todo / run / artifact / setting key / agent name (including secret keys — they are not configurable, add-settings-page D5) — except the todo description edit, which refuses an unknown todo with **422** (§3.5) |
 | 409 | **Done is terminal** — no action is accepted on a Done ticket (ticket-lifecycle R5); also state conflicts (restore of an active ticket, green light on a non-Pending Brief) |
-| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an unknown prompt stage, a prompt write with `project_dir` unset — the prompts live in the project's files, §3.4, an invalid settings value — the reason names the key's rules, §3.7; an invalid agent registry field — duplicate name / bad pin or icon shape, §3.8; an `agent.default_assigned` value outside the enabled pool) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
+| 422 | validation failure or a refused action (gate refusal, wrong stage, unknown status/outcome, record-only todo, dependency-blocked todo, inactive ticket, rework without summary/findings, description edit on an unknown todo, an unknown prompt stage, a prompt write with `project_dir` unset — the prompts live in the project's files — or an invalid stage model (the registry's ONE pin rule), §3.4, an invalid settings value — the reason names the key's rules, §3.7; an invalid agent registry field — duplicate name / bad pin or icon shape, §3.8; an `agent.default_assigned` value outside the enabled pool) — the engine logs a `stage_action_refused` event for gate/precondition refusals |
 
 ## 3. Endpoint reference
 
@@ -318,15 +318,25 @@ The stage prompts live in the PROJECT's committed files —
 files as fallback (add-stage-prompt-files). Resolution is uncached: a
 hand-edited or git-pulled file reaches the next trigger with no restart and
 no cache flush. The project's git history IS the version log (the DB version
-log is retired — no versions endpoint). The Settings "Stage prompts" section
+log is retired — no versions endpoint). The Settings "Prompts" section
 and agents travel these same endpoints (no human-only path).
+
+The per-stage MODEL (refine-settings-prompts-and-stage-models) persists in
+the same file as a YAML `model:` frontmatter key (`---\nmodel:
+<providerID/modelID>\n---\n\n<content>`). Reads serve the content (the BODY —
+frontmatter stripped) and the `model` (`null` when unset) SEPARATELY; the
+raw-template boundary holds (no variable substitution on the read paths).
+Delivery strips the frontmatter — the agent receives the content only. The
+spawn-time model-pin chain resolves the stage model as its TOP tier (unset
+falls through: assigned agent → default assigned → global Default model →
+server default).
 
 | | |
 | --- | --- |
-| `GET /api/prompts` | **prompts:read** — every stage's resolved prompt in flow order (all six always resolve: the stock fallback can never be missing). → `{prompts: [{stage, content, source}, ...]}` (`source`: `project` / `default`) |
-| `GET /api/prompts/{stage}` | **prompts:read** — the stage's resolved prompt (the project file when present and non-blank, else the embedded stock). → `{prompt: {stage, content, source}}`. 422 unknown stage. |
-| `PUT /api/prompts/{stage}` | **prompts:write** — write the stage's project prompt file (creating the directory + file as needed); body `{content}`; the next trigger resolves the new content. → `{prompt}` (source `project`). 422 unknown stage or `project_dir` unset. |
-| `POST /api/prompts/{stage}/restore-default` | **prompts:write** — copy the embedded stock content INTO the project file (the file remains: visible and diffable in git; the source badge reads `project`). → `{prompt}`. 422 unknown stage or `project_dir` unset. |
+| `GET /api/prompts` | **prompts:read** — every stage's resolved prompt in flow order (all six always resolve: the stock fallback can never be missing). → `{prompts: [{stage, content, source, model}, ...]}` (`source`: `project` / `default`; `model`: the stage's selected model, `null` when unset) |
+| `GET /api/prompts/{stage}` | **prompts:read** — the stage's resolved prompt (the project file when present and non-blank, else the embedded stock). → `{prompt: {stage, content, source, model}}`. 422 unknown stage. |
+| `PUT /api/prompts/{stage}` | **prompts:write** — write the stage's project prompt file (creating the directory + file as needed); body `{content, model?}` — `content` is the file's body (required, non-blank); `model` is the `providerID/modelID` pin (the registry's ONE pin rule — 422 on a malformed shape), written to the file's frontmatter; `null`/absent unsets it (clears the frontmatter). The next trigger resolves the new content. → `{prompt}` (source `project`). 422 unknown stage, `project_dir` unset, or a malformed model. |
+| `POST /api/prompts/{stage}/restore-default` | **prompts:write** — copy the embedded stock content INTO the project file (the file remains: visible and diffable in git; the source badge reads `project`). CONTENT-ONLY: the stage's model selection (the file's frontmatter `model:` key) is PRESERVED. → `{prompt}`. 422 unknown stage or `project_dir` unset. |
 
 ### 3.5 Todos
 

@@ -20,7 +20,8 @@ use laravel::Application;
 use laravel::testing::prelude::*;
 
 use app::application::event_log::EventLogService;
-use app::domain::{RunStatus, Stage, SubAgentRole, TicketStatus, owning_session_name};
+use app::application::settings::SettingsService;
+use app::domain::{Actor, RunStatus, SettingKey, Stage, SubAgentRole, TicketStatus, owning_session_name};
 use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 use app::infra::sqlite::events::StoredEvent;
 use app::infra::sqlite::runs::{AgentRunRepository, AgentRunView, NewAgentRun};
@@ -272,6 +273,40 @@ async fn restart_without_a_model_resolves_the_pin_chain(app: Application) {
         detail_json(&events[0])["model"].as_str(),
         Some("provider/ada-pin"),
         "the assigned agent's pin leads the chain"
+    );
+}
+
+#[laravel::test(app = app_recovery)]
+async fn restart_threads_the_tickets_current_stage_model(app: Application) {
+    // refine-settings-prompts-and-stage-models (F2-A): the stage threads
+    // through EVERY resolution site — the restarted session belongs to the
+    // ticket's CURRENT stage, so its prompt file's F1-A frontmatter model
+    // tops the pin chain (no body `model` chosen).
+    let dir = std::env::temp_dir().join(format!("kanbyte-restart-stage-model-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("kanbyte/prompts")).unwrap();
+    std::fs::write(
+        dir.join("kanbyte/prompts/tasks.md"),
+        "---\nmodel: provider/stage-model\n---\n\nthe tasks prompt",
+    )
+    .unwrap();
+    SettingsService::new()
+        .set(SettingKey::ProjectDir, dir.to_string_lossy().as_ref(), Actor::HumanUi)
+        .await
+        .unwrap();
+    let reference = ticket(Stage::Tasks).await;
+    seed_run(&reference, None, Some("ses_gone")).await;
+
+    app.post(format!("/api/tickets/{reference}/restart-session"))
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    let events = recovery_events(&reference).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        detail_json(&events[0])["model"].as_str(),
+        Some("provider/stage-model"),
+        "the ticket's current stage's selected model fronts the pin chain"
     );
 }
 

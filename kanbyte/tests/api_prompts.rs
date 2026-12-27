@@ -1,8 +1,10 @@
 //! add-stage-prompt-files gate — the file-resolved prompt surface: the index/
 //! show endpoints carry the resolved `content` + `source` (`project`/
-//! `default`); the write doors (`PUT /api/prompts/{stage}`, `POST
-//! /api/prompts/{stage}/restore-default`) write the PROJECT's committed
-//! files; the versions route is gone (the project's git history is the
+//! `default`) + `model` (the F1-A frontmatter `model:` key, null when unset;
+//! refine-settings-prompts-and-stage-models); the write doors (`PUT
+//! /api/prompts/{stage}`, `POST /api/prompts/{stage}/restore-default`) write
+//! the PROJECT's committed files (restore is CONTENT-ONLY — the model is
+//! preserved); the versions route is gone (the project's git history is the
 //! version log). Scope: `prompts:read` / `prompts:write` (the write scope is
 //! additive — semantic precision over a smaller vocabulary, the E-1b
 //! principle).
@@ -173,7 +175,7 @@ async fn a_put_writes_the_project_file_and_the_next_read_reflects_it(app: Applic
         .await
         .assert_ok()
         .assert_json(json!({
-            "prompt": { "stage": "spec", "content": "the written spec prompt", "source": "project" }
+            "prompt": { "stage": "spec", "content": "the written spec prompt", "source": "project", "model": null }
         }));
 
     let path = project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec);
@@ -189,6 +191,145 @@ async fn a_put_writes_the_project_file_and_the_next_read_reflects_it(app: Applic
         .json(json!({ "content": "x" }))
         .await
         .assert_status(422);
+}
+
+// --- refine-settings-prompts-and-stage-models task 3.2: the wire shape
+// carries the stage model (the F1-A frontmatter `model:` key) ---------------
+
+#[laravel::test]
+async fn the_read_paths_serve_the_model_alongside_content(app: Application) {
+    let dir = scratch_project_dir();
+    set_project_dir(&dir).await;
+    std::fs::create_dir_all(
+        project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec)
+            .parent()
+            .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec),
+        "---\nmodel: provider/stage-model\n---\n\nthe spec body",
+    )
+    .unwrap();
+
+    // The show endpoint: content (the BODY — frontmatter stripped) + the
+    // model, separately.
+    let body = app.get("/api/prompts/spec").await.assert_ok().json();
+    assert_eq!(body["prompt"]["content"], "the spec body");
+    assert_eq!(body["prompt"]["model"], "provider/stage-model");
+
+    // The index carries it too — and the unset stages read null.
+    let body = app.get("/api/prompts").await.assert_ok().json();
+    let prompts = body["prompts"].as_array().unwrap();
+    let spec = prompts.iter().find(|prompt| prompt["stage"] == "spec").unwrap();
+    assert_eq!(spec["model"], "provider/stage-model");
+    let brief = prompts.iter().find(|prompt| prompt["stage"] == "brief").unwrap();
+    assert_eq!(brief["model"], json!(null), "unset stages serve model null");
+}
+
+#[laravel::test]
+async fn a_put_with_a_model_writes_the_frontmatter(app: Application) {
+    let dir = scratch_project_dir();
+    set_project_dir(&dir).await;
+
+    app.put("/api/prompts/spec")
+        .json(json!({ "content": "the written spec prompt", "model": "provider/stage-model" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({
+            "prompt": { "stage": "spec", "content": "the written spec prompt", "source": "project", "model": "provider/stage-model" }
+        }));
+
+    let path = project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "---\nmodel: provider/stage-model\n---\n\nthe written spec prompt"
+    );
+}
+
+#[laravel::test]
+async fn a_put_without_a_model_clears_the_frontmatter(app: Application) {
+    let dir = scratch_project_dir();
+    set_project_dir(&dir).await;
+    let path = project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "---\nmodel: provider/stage-model\n---\n\nthe written spec prompt",
+    )
+    .unwrap();
+
+    // An ABSENT model key unsets (clears the frontmatter — the whole-file
+    // write).
+    app.put("/api/prompts/spec")
+        .json(json!({ "content": "the rewritten spec prompt" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({
+            "prompt": { "stage": "spec", "content": "the rewritten spec prompt", "source": "project", "model": null }
+        }));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "the rewritten spec prompt");
+
+    // An explicit NULL model clears it the same way.
+    std::fs::write(
+        &path,
+        "---\nmodel: provider/stage-model\n---\n\nthe written spec prompt",
+    )
+    .unwrap();
+    app.put("/api/prompts/spec")
+        .json(json!({ "content": "the rewritten spec prompt", "model": null }))
+        .await
+        .assert_ok();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "the rewritten spec prompt");
+}
+
+#[laravel::test]
+async fn a_malformed_stage_model_refuses_with_422(app: Application) {
+    let dir = scratch_project_dir();
+    set_project_dir(&dir).await;
+
+    // The registry's ONE pin rule (providerID/modelID) — a malformed model
+    // refuses at the HTTP boundary; no state change.
+    app.put("/api/prompts/spec")
+        .json(json!({ "content": "x", "model": "no-slash" }))
+        .await
+        .assert_status(422);
+    assert!(!project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec).exists());
+
+    // An EMPTY model never reaches the rule — the framework's empty-clears
+    // convention decodes it to null (the "no choice" state, same as absent;
+    // the session-recovery endpoint's body documents the same convention).
+    app.put("/api/prompts/spec")
+        .json(json!({ "content": "x", "model": "" }))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "prompt": { "stage": "spec", "content": "x", "source": "project", "model": null } }));
+}
+
+#[laravel::test]
+async fn restore_default_preserves_the_stage_model(app: Application) {
+    // F3-i — content-only restore: the stock content lands IN the project
+    // file, but the stage's model selection (the frontmatter `model:` key)
+    // SURVIVES the restore.
+    let dir = scratch_project_dir();
+    set_project_dir(&dir).await;
+
+    app.put("/api/prompts/spec")
+        .json(json!({ "content": "a customization to revert", "model": "provider/stage-model" }))
+        .await
+        .assert_ok();
+    app.post("/api/prompts/spec/restore-default")
+        .await
+        .assert_ok()
+        .assert_json(json!({
+            "prompt": { "stage": "spec", "content": stock_prompt(Stage::Spec), "source": "project", "model": "provider/stage-model" }
+        }));
+
+    let path = project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!("---\nmodel: provider/stage-model\n---\n\n{}", stock_prompt(Stage::Spec))
+    );
 }
 
 #[laravel::test]
@@ -218,7 +359,7 @@ async fn restore_default_writes_the_stock_content_into_the_project_file(app: App
         .await
         .assert_ok()
         .assert_json(json!({
-            "prompt": { "stage": "spec", "content": stock_prompt(Stage::Spec), "source": "project" }
+            "prompt": { "stage": "spec", "content": stock_prompt(Stage::Spec), "source": "project", "model": null }
         }));
 
     let path = project_prompt_path(dir.to_string_lossy().as_ref(), Stage::Spec);

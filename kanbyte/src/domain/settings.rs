@@ -248,7 +248,7 @@ impl SettingKey {
         match self {
             Self::Theme => "Theme",
             Self::LiveSpawn => "Live spawn",
-            Self::OpencodeModel => "OpenCode model",
+            Self::OpencodeModel => "Default model",
             Self::OpencodeApiUrl => "OpenCode API URL",
             Self::HerdrBin => "herdr binary",
             Self::HeartbeatTimeoutSeconds => "Heartbeat timeout (seconds)",
@@ -272,7 +272,7 @@ impl SettingKey {
             }
             Self::LiveSpawn => "Gates whether Go may spawn real agents — the live-run cost control. Off by default.",
             Self::OpencodeModel => {
-                "The model freshly spawned sessions run on — providerID/modelID. Unset falls back to the OpenCode server's own default."
+                "The default model stages use when no stage model is selected — providerID/modelID. Unset falls back to the OpenCode server's own default."
             }
             Self::OpencodeApiUrl => {
                 "The OpenCode server's base URL — the endpoint kanbyte drives agent sessions through."
@@ -659,6 +659,30 @@ mod tests {
         for key in SettingKey::ALL {
             assert!(!key.description().is_empty(), "{} carries a description", key.as_str());
         }
+    }
+
+    #[test]
+    fn the_default_model_item_carries_its_renamed_label_and_fallback_description() {
+        // refine-settings-prompts-and-stage-models item 1: with per-stage
+        // models landing, the global `opencode_model` becomes the DEFAULT/
+        // fallback below a selected stage model — the display label says so.
+        // The KEY stays `opencode_model` (renaming it would break the
+        // committed kanbyte.env files + the D8 discovery wiring).
+        assert_eq!(SettingKey::OpencodeModel.label(), "Default model");
+        assert_eq!(
+            SettingKey::OpencodeModel.as_str(),
+            "opencode_model",
+            "the key is unchanged"
+        );
+        let description = SettingKey::OpencodeModel.description();
+        assert!(
+            description.contains("default model stages use when no stage model is selected"),
+            "the description carries the fallback-below-a-stage-model semantics: {description}"
+        );
+        assert!(
+            description.contains("falls back to the OpenCode server's own default"),
+            "the unset fallback story stays: {description}"
+        );
     }
 
     #[test]

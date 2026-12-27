@@ -109,3 +109,31 @@ async fn the_head_script_no_longer_reads_client_storage(app: Application) {
         "the server-rendered theme is in the head script"
     );
 }
+
+#[laravel::test]
+async fn the_settings_page_stage_prompts_prop_carries_the_model(app: Application) {
+    // refine-settings-prompts-and-stage-models task 3.2: the settings page's
+    // `stage_prompts` prop rides the identical `prompt_json` wire shape — the
+    // F1-A frontmatter `model:` key (null when unset).
+    let dir = std::env::temp_dir().join(format!("kanbyte-test-settings-prompts-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("kanbyte/prompts")).unwrap();
+    std::fs::write(
+        dir.join("kanbyte/prompts/brief.md"),
+        "---\nmodel: provider/stage-model\n---\n\nthe brief body",
+    )
+    .unwrap();
+    SettingsService::new()
+        .set(SettingKey::ProjectDir, dir.to_string_lossy().as_ref(), Actor::Auto)
+        .await
+        .unwrap();
+
+    app.get("/settings")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Settings")
+        .equals("stage_prompts.0.model", "provider/stage-model")
+        .equals("stage_prompts.0.content", "the brief body")
+        // Unset stages serve model null.
+        .equals("stage_prompts.1.model", json!(null));
+}

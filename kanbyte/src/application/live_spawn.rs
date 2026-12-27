@@ -230,8 +230,23 @@ impl LiveSpawnService {
             return Ok(());
         }
 
+        // The Go trigger's stage: the ticket's CURRENT stage (Go on a stage
+        // EXECUTES it — the triggered stage the spawn path resolves the
+        // stage-model tier against). A missing ticket reads no stage: the
+        // tier falls through and spawn_for_stage_with 404s as before (the
+        // fail-soft flow is unchanged).
+        let stage = match self.tickets.find_by_reference(ticket_ref).await {
+            Ok(ticket) => ticket.map(|ticket| ticket.stage),
+            Err(error) => {
+                tracing::warn!(
+                    ticket = ticket_ref,
+                    "ticket lookup failed during spawn — the stage-model tier falls through: {error}"
+                );
+                None
+            }
+        };
         // The adapters take their resolved settings (task 3.3).
-        let (mut driver, mut herdr) = self.build_adapters(&settings, ticket_ref).await?;
+        let (mut driver, mut herdr) = self.build_adapters(&settings, ticket_ref, stage).await?;
         if let Err(error) = self
             .spawn_for_stage_with(&mut driver, &mut herdr, ticket_ref, actor)
             .await
@@ -266,7 +281,7 @@ impl LiveSpawnService {
         if !self.runs.for_ticket(brief_ref).await?.is_empty() {
             return Ok(());
         }
-        let (mut driver, mut herdr) = self.build_adapters(&settings, brief_ref).await?;
+        let (mut driver, mut herdr) = self.build_adapters(&settings, brief_ref, Some(Stage::Brief)).await?;
         if let Err(error) = self
             .spawn_at_brief_with(&mut driver, &mut herdr, brief_ref, actor)
             .await
@@ -295,7 +310,7 @@ impl LiveSpawnService {
         if self.roster_live(spec_ref, RosterKey::Spec).await? {
             return Ok(());
         }
-        let (mut driver, mut herdr) = self.build_adapters(&settings, spec_ref).await?;
+        let (mut driver, mut herdr) = self.build_adapters(&settings, spec_ref, Some(Stage::Spec)).await?;
         if let Err(error) = self
             .spawn_roster_at_trigger_with(&mut driver, &mut herdr, spec_ref, RosterKey::Spec, Stage::Spec, actor)
             .await
@@ -325,7 +340,7 @@ impl LiveSpawnService {
         if self.roster_live(tasks_ref, RosterKey::Tasks).await? {
             return Ok(());
         }
-        let (mut driver, mut herdr) = self.build_adapters(&settings, tasks_ref).await?;
+        let (mut driver, mut herdr) = self.build_adapters(&settings, tasks_ref, Some(Stage::Tasks)).await?;
         if let Err(error) = self
             .spawn_roster_at_trigger_with(
                 &mut driver,
@@ -356,7 +371,7 @@ impl LiveSpawnService {
         if !settings.live_spawn().await? {
             return Ok(());
         }
-        let (mut driver, mut herdr) = self.build_adapters(&settings, brief_ref).await?;
+        let (mut driver, mut herdr) = self.build_adapters(&settings, brief_ref, Some(Stage::Brief)).await?;
         if let Err(error) = self
             .prompt_after_green_light_with(&mut driver, &mut herdr, brief_ref, actor)
             .await
@@ -371,19 +386,17 @@ impl LiveSpawnService {
     }
 
     /// Build the spawn adapters from the resolved settings (task 3.3): the
-    /// OpenCode driver (endpoint + model pin through the add-agent-registry
-    /// chain D3 — the ticket's assigned agent's pin, then the default assigned
-    /// agent's pin, then the global `opencode_model`, then the server default)
-    /// and the herdr adapter (bin).
+    /// OpenCode driver (endpoint + model pin through the F2-A chain — the
+    /// stage's selected model, then the ticket's assigned agent's pin, then
+    /// the default assigned agent's pin, then the global `opencode_model`,
+    /// then the server default) and the herdr adapter (bin).
     async fn build_adapters(
         &self,
         settings: &SettingsService,
         audit_ref: &str,
+        stage: Option<Stage>,
     ) -> laravel::Result<(OpenCodeAdapter, RealHerdr)> {
-        let model = match self.assigned_agent_pin(settings, audit_ref).await {
-            Some(pin) => Some(pin),
-            None => settings.opencode_model().await?,
-        };
+        let model = self.model_pin_chain(settings, audit_ref, stage).await?;
         let driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, model);
         let herdr = RealHerdr::new(settings.herdr_bin().await?);
         Ok((driver, herdr))
@@ -659,18 +672,55 @@ impl LiveSpawnService {
         }
     }
 
-    /// D3 — the full Go-time model-pin chain (add-agent-registry): the
+    /// D3 + F2-A — the full model-pin chain: the STAGE's selected model (the
+    /// F1-A frontmatter `model:` key on the stage's prompt file — the owner's
+    /// absolute precedence: when set, it WINS over every other tier) → the
     /// ticket's ASSIGNED agent's pin → the `agent.default_assigned` agent's
     /// pin → the global `opencode_model` setting → the server default (`None`).
-    /// The front two tiers are fail-soft inside (a lookup failure warns and
-    /// falls through; an assignment naming a removed agent degrades to the
-    /// documented fallback — no FK); the global tier keeps its existing
-    /// error behavior (the caller's `?` propagates it — unchanged). Exposed so
-    /// the tier tests drive the chain directly; `try_spawn` and the
-    /// Done-close archival both build their adapter from it.
-    pub async fn resolve_model_pin(&self, ticket_ref: &str) -> laravel::Result<Option<String>> {
+    /// The stage tier and the two agent tiers are fail-soft inside (a
+    /// resolution failure warns and falls through; an assignment naming a
+    /// removed agent degrades to the documented fallback — no FK); the global
+    /// tier keeps its existing error behavior (the caller's `?` propagates it
+    /// — unchanged). `stage: None` (the ticket's stage unknown — a missing
+    /// ticket) skips the stage tier; the chain is then exactly the pre-change
+    /// one. Exposed so the tier tests drive the chain directly; `try_spawn`,
+    /// `restart_session`, and the Done-close archival all resolve through it.
+    pub async fn resolve_model_pin(&self, ticket_ref: &str, stage: Option<Stage>) -> laravel::Result<Option<String>> {
         let settings = SettingsService::new();
-        match self.assigned_agent_pin(&settings, ticket_ref).await {
+        self.model_pin_chain(&settings, ticket_ref, stage).await
+    }
+
+    /// The chain's single implementation (the spawn adapters, the public
+    /// [`resolve_model_pin`](Self::resolve_model_pin), and the Done-close
+    /// archival all resolve through it — one chain, every site).
+    async fn model_pin_chain(
+        &self,
+        settings: &SettingsService,
+        ticket_ref: &str,
+        stage: Option<Stage>,
+    ) -> laravel::Result<Option<String>> {
+        // Tier 0 (refine-settings-prompts-and-stage-models F2-A) — the
+        // stage's selected model: the F1-A frontmatter `model:` key on the
+        // stage's prompt file. Fail-soft like the agent tiers: a resolution
+        // failure warns and falls through; unset (no frontmatter / blank key)
+        // falls through to the existing chain UNCHANGED.
+        if let Some(stage) = stage {
+            match stage_prompts::resolve(stage).await {
+                Ok(prompt) => {
+                    if let Some(model) = prompt.model {
+                        return Ok(Some(model));
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        ticket = ticket_ref,
+                        stage = ?stage,
+                        "stage model resolution failed during pin resolution — falling through to the next tier: {error}"
+                    );
+                }
+            }
+        }
+        match self.assigned_agent_pin(settings, ticket_ref).await {
             Some(pin) => Ok(Some(pin)),
             None => settings.opencode_model().await,
         }
@@ -831,13 +881,13 @@ impl LiveSpawnService {
         let resolved = async {
             let api_url = settings.opencode_api_url().await?;
             let herdr_bin = settings.herdr_bin().await?;
-            // D3 (add-agent-registry) — the pin chain's front tiers first
-            // (fail-soft inside), then the global tier as before; the archival
-            // adapter carries the resolved pin like the spawn's.
-            let model = match self.assigned_agent_pin(&settings, ticket_reference).await {
-                Some(pin) => Some(pin),
-                None => settings.opencode_model().await?,
-            };
+            // D3 + F2-A — the pin chain with the DONE stage's selected model
+            // as its top tier (the Done-close archival resolves against the
+            // Done stage — the spec's precedence scenario); the front tiers
+            // are fail-soft inside, the global tier propagates as before.
+            let model = self
+                .model_pin_chain(&settings, ticket_reference, Some(Stage::Done))
+                .await?;
             Ok::<_, laravel::Error>((api_url, model, herdr_bin))
         }
         .await;

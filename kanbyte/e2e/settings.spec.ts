@@ -6,7 +6,7 @@
 // bar's Cancel discards the active section's drafts, its Save fires ONE PUT
 // /api/settings/{key} per changed registry field — the SAME parity doors
 // agents use, design decision 9 — and ONE PUT /api/prompts/{stage} per changed
-// stage in the Stage prompts pane), the settings-local filter, and the theme
+// stage (content + model) in the Prompts pane), the settings-local filter, and the theme
 // override taking effect on the server-rendered head script (D3 — no client
 // storage). Against the app AS SERVED (binary front), no mocked backend: real
 // SQLite, real services.
@@ -51,17 +51,18 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(page.getByTestId('settings-nav-appearance')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agent-runtime')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agents')).toBeVisible();
-    await expect(page.getByTestId('settings-nav-stage-prompts')).toBeVisible();
+    await expect(page.getByTestId('settings-nav-prompts')).toBeVisible();
     await expect(page.getByTestId('settings-nav-developer')).toBeVisible();
     await expect(page.getByTestId('settings-nav-appearance')).toHaveAttribute('aria-current', 'true');
     // Developer is the LAST nav section (add-developer-section-deep-links D1:
     // live_spawn sits at the END of the registry, so the group renders last);
-    // the dedicated Stage prompts section (add-stage-prompt-files) renders
+    // the dedicated Prompts section (add-stage-prompt-files; the display
+    // rename keeps the testids) renders
     // immediately BEFORE it — the Developer-last invariant holds. Appearance
     // stays the default-on-arrival section.
     const navButtons = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
     await expect(navButtons).toHaveCount(5);
-    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-stage-prompts');
+    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-prompts');
     await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-developer');
 
     // The active pane: heading = the group label, helper line = the group's
@@ -482,7 +483,7 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     // The boolean edits through a true/false select; the rest are text
     // inputs. Each draft moves off its resolved baseline (a genuine change).
     await page.getByLabel('High thinking value').selectOption('false');
-    await page.getByLabel('OpenCode model value').fill(TARGETS.opencode_model);
+    await page.getByLabel('Default model value').fill(TARGETS.opencode_model);
     await page.getByLabel('OpenCode API URL value').fill(TARGETS.opencode_api_url);
     await page.getByLabel('herdr binary value').fill(TARGETS.herdr_bin);
     await page.getByLabel('Heartbeat timeout (seconds) value').fill(TARGETS.heartbeat_timeout_seconds);
@@ -654,6 +655,38 @@ test('the header theme toggle flips the theme through the existing PUT (row: set
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
 });
 
+// -- refine-settings-prompts-and-stage-models (item 5 — F5): the settings
+// header's Live indicator — the board's treatment VERBATIM, IMMEDIATELY AFTER
+// the KanByte brand (the board's pinned brand → Live order); the page
+// subscribes its OWN event stream (the stream is a read-only per-connection
+// replay — multi-client tolerated). Additive: the board header's pinned order
+// is untouched (the board spec's pins stand). ---------------------------------
+
+test('the settings header shows the Live indicator after the KanByte brand (row: settings)', async ({ page }) => {
+    await page.goto('/settings');
+    const header = page.locator('header');
+
+    // The indicator: the board's title strings + the green dot — connected
+    // (the served app's event stream; the auto-wait covers the connect).
+    const live = header.locator('span[title="Live event stream connected"]');
+    await expect(live).toBeVisible();
+    await expect(live).toContainText('Live');
+    await expect(live.locator('span.bg-green-500')).toBeVisible();
+
+    // IMMEDIATELY AFTER the brand (DOM adjacency — the board's pinned order):
+    // the brand's next element sibling IS the indicator.
+    const adjacent = await header.evaluate((el) => {
+        const brand = el.querySelector('h1');
+        const indicator = el.querySelector('span[title="Live event stream connected"]');
+        return brand !== null && indicator !== null && brand.nextElementSibling === indicator;
+    });
+    expect(adjacent).toBeTruthy();
+
+    // The right group is NOT regressed (the two buttons, theme-then-close-x —
+    // the header test's pin): the indicator is additive (a span, no button).
+    await expect(header.locator('div.ml-auto button')).toHaveCount(2);
+});
+
 // -- add-file-driven-config (D3/D8): the config-cache flush — kanbyte.env is
 // read ONCE into the process cache; every save writes through, but a HAND
 // EDIT only reaches the running app through the Developer group's
@@ -679,14 +712,16 @@ test('the Developer pane flushes the config cache and reports the reload (row: s
     await expect(page.getByTestId('settings-flush-report')).toContainText('kanbyte.env re-read into the cache');
 });
 
-// -- add-stage-prompt-files (tasks 4.1/5.4): the dedicated Stage prompts
-// section — nav BEFORE Developer (the Developer-last invariant), the six
-// stages in flow order with source badges + helper text, Save firing ONE
-// PUT /api/prompts/{stage} (the project file written, the badge flips to
-// `project`), and Restore default firing POST .../restore-default (the stock
-// lands IN the file — the badge stays `project`). The writes ride the prompts
-// parity endpoints (no human-only path; no `config_changed` event — the
-// project's git history is the version log). -----------------------------------
+// -- add-stage-prompt-files (tasks 4.1/5.4): the dedicated Prompts section
+// (renamed from "Stage prompts" by refine-settings-prompts-and-stage-models
+// item 4 — display-only; the testids stay) — nav BEFORE Developer (the
+// Developer-last invariant), the six stages in flow order with source badges +
+// helper text, Save firing ONE PUT /api/prompts/{stage} (the project file
+// written, the badge flips to `project`), and Restore default firing POST
+// .../restore-default (the stock lands IN the file — the badge stays
+// `project`). The writes ride the prompts parity endpoints (no human-only
+// path; no `config_changed` event — the project's git history is the version
+// log). -----------------------------------------------------------------------
 
 const PROMPT_STAGES = ['brief', 'spec', 'tasks', 'review', 'test', 'done'];
 
@@ -694,9 +729,12 @@ interface PromptResource {
     stage: string;
     content: string;
     source: string;
+    /** The stage's selected model (the F1-A frontmatter `model:` key), null
+     *  when unset — refine-settings-prompts-and-stage-models. */
+    model: string | null;
 }
 
-test('the Stage prompts section renders before Developer and saves/restores through the parity endpoints (row: settings)', async ({
+test('the Prompts section renders before Developer and saves/restores through the parity endpoints (row: settings)', async ({
     page,
     request,
 }) => {
@@ -716,18 +754,20 @@ test('the Stage prompts section renders before Developer and saves/restores thro
 
     await page.goto('/settings');
 
-    // The nav shows Stage prompts BEFORE Developer (the shell test above
-    // pins the DOM order; this leg re-asserts it at the text level).
+    // The nav shows Prompts BEFORE Developer (the shell test above pins the
+    // DOM order; this leg re-asserts it at the text level — the display rename,
+    // refine-settings-prompts-and-stage-models item 4: the capability name +
+    // testids stay `stage-prompts`, the RENDERED label is "Prompts").
     const navOrder = await page
         .getByRole('navigation', { name: 'Settings sections' })
         .getByRole('button')
         .allTextContents();
-    expect(navOrder.indexOf('Stage prompts')).toBeGreaterThanOrEqual(0);
-    expect(navOrder.indexOf('Stage prompts')).toBeLessThan(navOrder.indexOf('Developer'));
+    expect(navOrder.indexOf('Prompts')).toBeGreaterThanOrEqual(0);
+    expect(navOrder.indexOf('Prompts')).toBeLessThan(navOrder.indexOf('Developer'));
 
-    await page.getByTestId('settings-nav-stage-prompts').click();
+    await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
-    await expect(pane.getByRole('heading', { name: 'Stage prompts', level: 2 })).toBeVisible();
+    await expect(pane.getByRole('heading', { name: 'Prompts', level: 2 })).toBeVisible();
 
     // The helper text: the file location + the version-control story.
     await expect(pane.getByTestId('settings-pane-description')).toContainText('kanbyte/prompts/');
@@ -795,16 +835,154 @@ test('the Stage prompts section renders before Developer and saves/restores thro
     rmSync(projectDir, { recursive: true, force: true });
 });
 
-// -- refine-settings-ux-and-prompt-variables (task 2.2): the Stage prompts
-// pane carries the variables reference — the three variables (token, meaning,
+// -- refine-settings-prompts-and-stage-models (task 5.5): the per-stage MODEL
+// selector — every stage row carries one ("Use default" + the discovered
+// models from the SHARED page-level GET /api/models fetch — no second fetch);
+// the pick saves TOGETHER with the content (ONE PUT {content, model}); the
+// selector reflects the persisted model; Restore default (F3-i) PRESERVES the
+// model; "Use default" saves model null; Cancel discards the model draft. The
+// e2e environment's discovery is degraded (no /api/models route), so the leg
+// injects the listing at the network edge (the suite's fault-injection family
+// — the long-name test's pattern). ---------------------------------------------
+
+test('the Prompts pane saves the per-stage model and Restore preserves it (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // The section's write doors need project_dir (422 when unset); a scratch
+    // dir OUTSIDE the repo (D1 isolation); the baseline rides back at the end.
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
+    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-stage-model-'));
+    await apiPut(request, '/api/settings/project_dir', { value: projectDir });
+
+    // The stock baseline: the restore leg compares against it.
+    const promptsBody = await apiGet<{ prompts: PromptResource[] }>(request, '/api/prompts');
+    const stockBrief = promptsBody.prompts.find((prompt) => prompt.stage === 'brief');
+    expect(stockBrief?.source).toBe('default');
+
+    const MODEL = 'llama-local/qwen4-35b-a3b-strata';
+    await page.route('**/api/models', async (route) => {
+        await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                models: [{ providerID: 'llama-local', modelID: 'qwen4-35b-a3b-strata', name: 'Strata' }],
+                default: null,
+                location: null,
+                warning: null,
+            }),
+        });
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+
+    // EVERY stage row carries the model selector: "Use default" first (the
+    // fall-through — always present) + the discovered model; unset to start.
+    for (const stage of PROMPT_STAGES) {
+        const selector = pane.getByTestId(`stage-prompt-model-${stage}`);
+        await expect(selector).toBeVisible();
+        // The owner-directed "Agent" label (fold-in — no-delta): VISIBLE text
+        // immediately preceding the select — "Use default" reads as "use the
+        // default agent". The OPTIONS themselves are unchanged (asserted below).
+        await expect(selector.locator('xpath=preceding-sibling::span[1]')).toHaveText('Agent');
+        const options = selector.locator('option');
+        await expect(options).toHaveCount(2);
+        await expect(options.nth(0)).toHaveText('Use default');
+        await expect(options.nth(1)).toHaveText('Strata (llama-local/qwen4-35b-a3b-strata)');
+        await expect(selector).toHaveValue('');
+    }
+
+    // The pick + the content edit save TOGETHER: ONE PUT per changed stage
+    // carrying {content, model} (the model rides the file's frontmatter).
+    const briefSelector = pane.getByTestId('stage-prompt-model-brief');
+    await briefSelector.selectOption(MODEL);
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Model-picked brief content.');
+    const putResponse = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
+    );
+    await page.getByTestId('settings-save').click();
+    const put = await putResponse;
+    expect(put.ok()).toBeTruthy();
+    expect(put.request().postDataJSON()).toEqual({ content: 'Model-picked brief content.', model: MODEL });
+
+    // The persisted model + content ride the wire (content = the BODY — the
+    // frontmatter stripped; model served separately) + the selector reflects
+    // the persisted model after the post-save reload.
+    const savedBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
+    expect(savedBody.prompt.content).toBe('Model-picked brief content.');
+    expect(savedBody.prompt.model).toBe(MODEL);
+    expect(savedBody.prompt.source).toBe('project');
+    await expect(briefSelector).toHaveValue(MODEL);
+
+    // Restore default (F3-i — CONTENT-ONLY): the stock content lands IN the
+    // file and the model selection SURVIVES (the selector keeps the pick).
+    const postResponse = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'POST' && response.url().includes('/api/prompts/brief/restore-default'),
+    );
+    await pane.getByTestId('stage-prompt-restore-brief').click();
+    await pane
+        .getByTestId('stage-prompt-restore-confirm-brief')
+        .getByRole('button', { name: 'Overwrite with stock' })
+        .click();
+    expect((await postResponse).ok()).toBeTruthy();
+    const restoredBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
+    expect(restoredBody.prompt.content).toBe(stockBrief?.content);
+    expect(restoredBody.prompt.model).toBe(MODEL);
+    await expect(briefSelector).toHaveValue(MODEL);
+    await expect(pane.getByTestId('stage-prompt-editor-brief')).toHaveValue(String(stockBrief?.content));
+
+    // Unset: "Use default" saves model null (the fall-through returns) — and
+    // the unchanged content dimension rides its resolved value.
+    await briefSelector.selectOption('');
+    const unsetPut = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
+    );
+    await page.getByTestId('settings-save').click();
+    expect((await unsetPut).request().postDataJSON()).toEqual({ content: String(stockBrief?.content), model: null });
+    const unsetBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
+    expect(unsetBody.prompt.model).toBeNull();
+    await expect(briefSelector).toHaveValue('');
+
+    // Cancel discards the MODEL draft too (task 5.3): pick, cancel — the
+    // selector reverts to the resolved model, no request fires.
+    let putCount = 0;
+    page.on('request', (req) => {
+        if (req.method() === 'PUT' && req.url().includes('/api/prompts/')) {
+            putCount += 1;
+        }
+    });
+    await briefSelector.selectOption(MODEL);
+    await expect(briefSelector).toHaveValue(MODEL);
+    await page.getByTestId('settings-cancel').click();
+    await expect(briefSelector).toHaveValue('');
+    expect(putCount).toBe(0);
+
+    // Cleanup: the project_dir baseline rides back + the scratch dir goes.
+    if (projectDirBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/project_dir', {
+            value: String(projectDirBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+    rmSync(projectDir, { recursive: true, force: true });
+    await page.unroute('**/api/models');
+});
+
+// -- refine-settings-ux-and-prompt-variables (task 2.2): the Prompts pane
+// carries the variables reference — the three variables (token, meaning,
 // category), how-to-include examples, the unknown-token passthrough rule, and
 // the "only these three exist" note. Static client content (no server prop,
 // no endpoint); the READ paths keep serving the raw template (the boundary is
 // pinned cargo-side in tests/api_prompts.rs). --------------------------------
 
-test('the Stage prompts pane carries the variables reference (row: settings)', async ({ page }) => {
+test('the Prompts pane carries the variables reference (row: settings)', async ({ page }) => {
     await page.goto('/settings');
-    await page.getByTestId('settings-nav-stage-prompts').click();
+    await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
 
     // The reference renders in the pane (collapsed by default — open it).
@@ -858,17 +1036,18 @@ test('the Restore default confirmation opens and every dismissal is inert (row: 
     });
 
     await page.goto('/settings');
-    await page.getByTestId('settings-nav-stage-prompts').click();
+    await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
 
     // The trigger opens the confirmation dialog: it names the stage + states
-    // the overwrite + the destroyed custom content + the no-undo story (with
-    // the honest git note).
+    // the CONTENT overwrite + the PRESERVED model selection (F3-i) + the
+    // no-undo story for the content (with the honest git note).
     await pane.getByTestId('stage-prompt-restore-brief').click();
     const dialog = pane.getByTestId('stage-prompt-restore-confirm-brief');
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('Restore the brief prompt?');
     await expect(dialog).toContainText('OVERWRITTEN');
+    await expect(dialog).toContainText('model selection is PRESERVED');
     await expect(dialog).toContainText('no undo in-app');
 
     // Escape dismisses — no call, dialog gone.
@@ -882,7 +1061,7 @@ test('the Restore default confirmation opens and every dismissal is inert (row: 
 
     // Outside click dismisses — no call.
     await pane.getByTestId('stage-prompt-restore-brief').click();
-    await pane.getByRole('heading', { name: 'Stage prompts', level: 2 }).click();
+    await pane.getByRole('heading', { name: 'Prompts', level: 2 }).click();
     await expect(dialog).toHaveCount(0);
 
     // No request fired; the state is unchanged (the badge still reads
@@ -910,7 +1089,7 @@ test('the Restore default failure toasts and keeps the dialog open (row: setting
     await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
 
     await page.goto('/settings');
-    await page.getByTestId('settings-nav-stage-prompts').click();
+    await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
     await pane.getByTestId('stage-prompt-restore-brief').click();
     const dialog = pane.getByTestId('stage-prompt-restore-confirm-brief');
@@ -1092,7 +1271,7 @@ test('a long discovered-model name never overflows the Agent runtime pane (row: 
 
 test('the sticky action bar stays in view at the top and bottom of a long pane (row: settings)', async ({ page }) => {
     await page.goto('/settings');
-    await page.getByTestId('settings-nav-stage-prompts').click();
+    await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
     const bar = page.getByTestId('settings-action-bar');
 
@@ -1112,7 +1291,7 @@ test('the sticky action bar stays in view at the top and bottom of a long pane (
     await expect(bar).toBeInViewport();
 });
 
-test('the Stage prompts pane saves through the sticky bar — one PUT per changed stage, Cancel discards (row: settings)', async ({
+test('the Prompts pane saves through the sticky bar — one PUT per changed stage, Cancel discards (row: settings)', async ({
     page,
     request,
 }) => {
@@ -1132,7 +1311,7 @@ test('the Stage prompts pane saves through the sticky bar — one PUT per change
     });
 
     await page.goto('/settings');
-    await page.getByTestId('settings-nav-stage-prompts').click();
+    await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
 
     // Two changed stages in one save — no per-row Save remains (item 5).

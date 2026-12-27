@@ -59,9 +59,12 @@ export type PromptSource = 'project' | 'default';
 
 /** One stage's resolved prompt — the wire shape shared by the page's
  *  `stage_prompts` prop and `GET /api/prompts` (the same `prompt_json`
- *  serializer; the DB `version` field is retired — git owns the history). */
+ *  serializer; the DB `version` field is retired — git owns the history).
+ *  `model`: the stage's selected model (the F1-A frontmatter `model:` key),
+ *  `null` when unset — refine-settings-prompts-and-stage-models. */
 export interface StagePromptResource {
     stage: string;
     content: string;
     source: PromptSource;
+    model: string | null;
 }

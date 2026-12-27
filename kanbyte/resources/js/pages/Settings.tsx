@@ -5,6 +5,7 @@ import { ActionToasts } from '../components/board/ActionToasts';
 import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
 import { performAction, reportActionError } from '../lib/boardActions';
 import { useTheme } from '../lib/theme';
+import { useEventStream } from '../hooks/useEventStream';
 import type { AgentRegistryEntry } from '../types/board';
 import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResource } from '../types/settings';
 
@@ -22,14 +23,14 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 // (discards the ACTIVE section's drafts — client state only, no requests) +
 // Save (section-aware: registry items fire ONE `PUT /api/settings/{key}` per
 // changed item — one `config_changed` event per changed key, the audit stays
-// per-key; the Stage prompts pane fires ONE `PUT /api/prompts/{stage}` per
-// changed stage — no event; on partial failure the successful saves stand and
+// per-key; the Prompts pane fires ONE `PUT /api/prompts/{stage}` per changed
+// stage (content + model) — no event; on partial failure the successful saves stand and
 // the failed field's error toasts through the shared channel while its draft
 // stays for correction). The per-row Clear override stays a
 // DELETE (a distinct operation from editing; shown only while source=file —
 // it removes the kanbyte.env entry), gated behind the destructive-act
 // confirmation (refine-settings-ux-and-prompt-variables item 2 — the settings
-// ADDED requirement; the same gate covers the Stage prompts Restore default).
+// ADDED requirement; the same gate covers the Prompts pane's Restore default).
 //
 // The settings-local filter (D4) narrows the nav + the pane contents to the
 // matching items (label / key / effective value, case-insensitive); sections
@@ -72,8 +73,9 @@ interface Props {
      * options. */
     agents: AgentRegistryEntry[];
     /** The six stages in flow order, resolved through the prompts endpoints'
-     * file resolver (add-stage-prompt-files 4.2): the dedicated Stage prompts
-     * section's rows — the identical `GET /api/prompts` wire shape. */
+     * file resolver (add-stage-prompt-files 4.2): the dedicated Prompts
+     * section's rows (the internal prop key `stage_prompts` stays — F4: the
+     * rename is display-only) — the identical `GET /api/prompts` wire shape. */
     stage_prompts: StagePromptResource[];
 }
 
@@ -742,19 +744,23 @@ function AddAgentForm() {
     );
 }
 
-/** The dedicated Stage prompts section's nav name (add-stage-prompt-files):
- *  rendered before Developer (the Developer-last invariant — the settings
- *  shell's MODIFIED requirement). A DEDICATED (non-registry) section: prompts
- *  are the project's files, not kanbyte.env entries, so the section carries
- *  no `SettingKey` and its saves fire no `config_changed` event — the
- *  project's git history IS the version log. */
-const STAGE_PROMPTS_SECTION = 'Stage prompts';
+/** The dedicated Prompts section's nav name (add-stage-prompt-files; renamed
+ *  to "Prompts" by refine-settings-prompts-and-stage-models item 4 — F4: the
+ *  DISPLAY label only; the capability name `stage-prompts`, the internal
+ *  testids, and the requirement identifier all stay). Rendered before
+ *  Developer (the Developer-last invariant — the settings shell's MODIFIED
+ *  requirement). A DEDICATED (non-registry) section: prompts are the project's
+ *  files, not kanbyte.env entries, so the section carries no `SettingKey` and
+ *  its saves fire no `config_changed` event — the project's git history IS the
+ *  version log. */
+const STAGE_PROMPTS_SECTION = 'Prompts';
 
-/** One stage's row (add-stage-prompt-files 4.1): the source badge, a markdown
- *  editor, and Restore default (`POST /api/prompts/{stage}/restore-default`,
+/** One stage's row (add-stage-prompt-files 4.1; refine-settings-prompts-and-
+ *  stage-models 5.2): the source badge, a markdown editor, the per-stage MODEL
+ *  selector, and Restore default (`POST /api/prompts/{stage}/restore-default`,
  *  gated behind the destructive-act confirmation — refine-settings-ux-and-
- *  prompt-variables item 2). The row's EDITS ride the PAGE-LEVEL draft map and
- *  save through the sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}`
+ *  prompt-variables item 2). The row's EDITS ride the PAGE-LEVEL draft maps
+ *  and save through the sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}`
  *  per changed stage; the per-row Save is gone). The prompts parity endpoints
  *  (no human-only path), the same thin-client pattern as the registry rows:
  *  reload after every write, failures toast through the shared channel and the
@@ -763,16 +769,29 @@ function StagePromptRow({
     prompt,
     filtering,
     draft,
+    modelDraft,
+    discovery,
     onDraftChange,
+    onModelDraftChange,
 }: {
     prompt: StagePromptResource;
     filtering: boolean;
     /** The page-level draft (item 5): null until the user edits (null-following
      *  — the editor shows the resolved content). */
     draft: string | null;
+    /** The page-level MODEL draft (task 5.2): an absent key follows the
+     *  resolved model (null = unset); a string is the explicit pick; `''` is
+     *  the explicit "Use default" (unset) choice. */
+    modelDraft: string | null | undefined;
+    /** The SHARED page-level `GET /api/models` discovery (task 5.2 — no
+     *  second fetch): the selector's options; null while in flight or degraded
+     *  (the "Use default" option stays — never a dead end). */
+    discovery: ModelDiscovery | null;
     /** Writes the page-level draft (null CLEARS it — a successful restore
      *  resets the row to the restored stock). */
     onDraftChange: (stage: string, value: string | null) => void;
+    /** Writes the page-level model draft (`''` = explicit unset). */
+    onModelDraftChange: (stage: string, value: string | null) => void;
 }) {
     // NULL-FOLLOWING: the editor shows the resolved content until the user
     // edits. A successful restore resets the draft to null, so the post-reload
@@ -781,12 +800,60 @@ function StagePromptRow({
     // the draft in the page-level map — the registry pane's pattern).
     const value = draft ?? prompt.content;
 
+    // The stage model's current value (task 5.2): the draft when present (the
+    // explicit pick — a string — or the explicit "Use default" — `''`), else
+    // the resolved model (null = "Use default"). Null-following like the
+    // content editor: the selector shows the persisted model until the user
+    // picks; a failed save keeps the draft for correction.
+    const modelValue = modelDraft !== undefined ? (modelDraft ?? '') : (prompt.model ?? '');
+    // The selector's options (task 5.2): "Use default" (the fall-through —
+    // always present: the graceful ladder's never-a-dead-end rung) + the
+    // DISCOVERED models from the SHARED page-level `GET /api/models` fetch
+    // (the D8 option construction: the listing + the server's default when
+    // readable and not already listed). A resolved/picked model the listing no
+    // longer carries (a stale pick) stays visible as-is (the registry row's
+    // pattern). Degraded discovery (null): only "Use default" (+ the stale
+    // current) — the hand-edited frontmatter via git stands alongside.
+    const modelChoices = ((): { value: string; label: string }[] => {
+        const choices: { value: string; label: string }[] = [];
+        if (discovery !== null) {
+            const listed = discovery.models;
+            const fallback = discovery.default;
+            const defaultModel: DiscoveredModel | null =
+                fallback !== null &&
+                typeof fallback['providerID'] === 'string' &&
+                typeof fallback['modelID'] === 'string'
+                    ? {
+                          providerID: fallback['providerID'],
+                          modelID: fallback['modelID'],
+                          name: typeof fallback['name'] === 'string' ? fallback['name'] : null,
+                      }
+                    : null;
+            const known = (model: DiscoveredModel): boolean =>
+                model.providerID === defaultModel?.providerID && model.modelID === defaultModel?.modelID;
+            const models = defaultModel !== null && !listed.some(known) ? [...listed, defaultModel] : listed;
+            for (const model of models) {
+                choices.push({
+                    value: `${model.providerID}/${model.modelID}`,
+                    label:
+                        model.name !== null
+                            ? `${model.name} (${model.providerID}/${model.modelID})`
+                            : `${model.providerID}/${model.modelID}`,
+                });
+            }
+        }
+        if (modelValue !== '' && !choices.some((choice) => choice.value === modelValue)) {
+            choices.unshift({ value: modelValue, label: modelValue });
+        }
+        return choices;
+    })();
+
     // Restore default (POST /api/prompts/{stage}/restore-default) — a
     // destructive act gated behind the confirmation dialog (the settings ADDED
-    // requirement): the dialog names the stage + the overwrite + the destroyed
-    // custom content + the no-in-app-undo story (with the honest git note).
-    // Dismissal fires NOTHING. Restore stays PER-ROW (it is not a draft
-    // action — item 5).
+    // requirement). CONTENT-ONLY (F3-i, task 5.4): the dialog says the CONTENT
+    // is overwritten with stock, the model selection is PRESERVED, and the
+    // content has no in-app undo (the honest git note). Dismissal fires
+    // NOTHING. Restore stays PER-ROW (it is not a draft action — item 5).
     const [restoring, setRestoring] = useState(false);
     const restore = async (): Promise<boolean> => {
         setRestoring(true);
@@ -798,8 +865,11 @@ function StagePromptRow({
         setRestoring(false);
         if (ok) {
             // The stock content lands IN the project file (the file remains —
-            // visible and diffable in git, the badge reads `project`); the
-            // draft resets so the editor shows the restored stock.
+            // visible and diffable in git, the badge reads `project`) and the
+            // model selection SURVIVES (F3-i); the content draft resets so the
+            // editor shows the restored stock. The model draft stays an
+            // independent dimension (Cancel discards it; the reload re-resolves
+            // the preserved model).
             onDraftChange(prompt.stage, null);
             router.reload();
         }
@@ -827,6 +897,36 @@ function StagePromptRow({
                 >
                     {prompt.source}
                 </span>
+                {/* The per-stage model selector (task 5.2): a STRUCTURED field
+                    (the textarea edits content; the select edits the model —
+                    the pick writes `providerID/modelID`, `''` = unset). The
+                    same closed-control constraint as the registry's selects
+                    (min-w-0 + max-w bound + truncation; the title carries the
+                    full value). The visible "Agent" label (owner-directed
+                    fold-in — no-delta, bc123a1/869fd2c precedent) sits
+                    immediately before the select: it names what the dropdown
+                    picks, so "Use default" reads as "use the default agent".
+                    The OPTIONS are unchanged. */}
+                <span className="ml-auto flex items-center gap-1.5">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Agent</span>
+                    <select
+                        value={modelValue}
+                        onChange={(event) => onModelDraftChange(prompt.stage, event.target.value)}
+                        data-testid={`stage-prompt-model-${prompt.stage}`}
+                        aria-label={`${prompt.stage} model`}
+                        title={
+                            modelValue === '' ? 'Use the default model — the spawn pin chain falls through' : modelValue
+                        }
+                        className="min-w-0 max-w-64 truncate rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                    >
+                        <option value="">Use default</option>
+                        {modelChoices.map((choice) => (
+                            <option key={choice.value} value={choice.value}>
+                                {choice.label}
+                            </option>
+                        ))}
+                    </select>
+                </span>
             </div>
             <textarea
                 value={value}
@@ -844,11 +944,11 @@ function StagePromptRow({
                 <DestructiveConfirm
                     triggerTestId={`stage-prompt-restore-${prompt.stage}`}
                     triggerLabel="Restore default"
-                    triggerTitle="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git)"
+                    triggerTitle="Copy kanbyte's embedded stock content into the project file (the file remains — diffable in git; the model selection is preserved)"
                     triggerClassName="rounded px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-500 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
                     popupTestId={`stage-prompt-restore-confirm-${prompt.stage}`}
                     heading={`Restore the ${prompt.stage} prompt?`}
-                    description={`The project's prompt file for ${prompt.stage} will be OVERWRITTEN with kanbyte's stock default — your custom content is destroyed. KanByte offers no undo in-app; if the file is committed to git, you can restore it from its history.`}
+                    description={`The ${prompt.stage} prompt's CONTENT will be OVERWRITTEN with kanbyte's stock default — your model selection is PRESERVED. KanByte offers no undo in-app for the content; if the file is committed to git, you can restore it from its history.`}
                     confirmLabel="Overwrite with stock"
                     pendingLabel="Restoring…"
                     pending={restoring}
@@ -859,37 +959,50 @@ function StagePromptRow({
     );
 }
 
-/** The dedicated Stage prompts pane (add-stage-prompt-files 4.1): the six
- *  stages in flow order — source badge, markdown editor, Restore default — +
+/** The dedicated Prompts pane (add-stage-prompt-files 4.1; renamed by
+ *  refine-settings-prompts-and-stage-models item 4): the six stages in flow
+ *  order — source badge, model selector, markdown editor, Restore default — +
  *  the helper text naming the file location and the version-control story +
  *  the variables reference (static client content, refine-settings-ux-and-
  *  prompt-variables task 2.1). No registry key and no pane footer: the rows
- *  carry the editors + Restore default; the EDITS save through the page's
- *  sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}` per changed
- *  stage, no `config_changed`). */
+ *  carry the editors + selectors + Restore default; the EDITS save through the
+ *  page's sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}` per
+ *  changed stage, content + model together, no `config_changed`). */
 function StagePromptsPane({
     prompts,
     filtering,
     filter,
     drafts,
+    modelDrafts,
+    discovery,
     onDraftChange,
+    onModelDraftChange,
 }: {
     prompts: StagePromptResource[];
     filtering: boolean;
     filter: string;
     /** The page-level prompt drafts (item 5) — the sticky bar saves them. */
     drafts: Record<string, string>;
-    /** Writes the page-level draft (null clears it). */
+    /** The page-level MODEL drafts (task 5.2) — the sticky bar saves them
+     *  alongside the content (ONE PUT per changed stage carries both). */
+    modelDrafts: Record<string, string | null>;
+    /** The SHARED page-level `GET /api/models` discovery (task 5.2 — no
+     *  second fetch): the rows' model selectors' options. */
+    discovery: ModelDiscovery | null;
+    /** Writes the page-level content draft (null clears it). */
     onDraftChange: (stage: string, value: string | null) => void;
+    /** Writes the page-level model draft (`''` = explicit unset). */
+    onModelDraftChange: (stage: string, value: string | null) => void;
 }) {
     return (
         <section data-testid="settings-pane-stage-prompts" className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">Stage prompts</h2>
+            <h2 className="text-base font-semibold">Prompts</h2>
             <p data-testid="settings-pane-description" className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                 The stage prompts live in the project's committed files —{' '}
                 <code>&lt;project_dir&gt;/kanbyte/prompts/&lt;stage&gt;.md</code> — falling back to kanbyte's embedded
                 stock default. Commit these files to keep your customizations: the project's git history IS the version
-                log. Edits take effect on the next trigger — no restart.
+                log. Edits take effect on the next trigger — no restart. Each stage's model selector picks the model
+                that stage spawns on — unset falls through to the default model.
             </p>
             {/* The variables reference (refine-settings-ux-and-prompt-variables
                 task 2.1): STATIC client-side content — the three prompt
@@ -972,12 +1085,35 @@ function StagePromptsPane({
                             prompt={prompt}
                             filtering={filtering}
                             draft={drafts[prompt.stage] ?? null}
+                            modelDraft={modelDrafts[prompt.stage]}
+                            discovery={discovery}
                             onDraftChange={onDraftChange}
+                            onModelDraftChange={onModelDraftChange}
                         />
                     ))}
                 </ul>
             )}
         </section>
+    );
+}
+
+/** The header's Live indicator (refine-settings-prompts-and-stage-models
+ *  item 5 — F5): the board header's treatment VERBATIM (Board.tsx) — green dot
+ *  + "Live" while the event stream is connected, amber + "Reconnecting…"
+ *  while it reconnects; the title strings + dot classes + text are the board's.
+ *  Additive: the board header's pinned order is untouched. */
+function LiveIndicator({ connected }: { connected: boolean }) {
+    return (
+        <span
+            className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400"
+            title={connected ? 'Live event stream connected' : 'Event stream reconnecting…'}
+        >
+            <span
+                className={`h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-400'}`}
+                aria-hidden="true"
+            />
+            {connected ? 'Live' : 'Reconnecting…'}
+        </span>
     );
 }
 
@@ -1002,7 +1138,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     const poolNames = agents.filter((entry) => entry.enabled).map((entry) => entry.name);
 
     // The nav sections (add-stage-prompt-files): the registry groups in
-    // registry order PLUS the dedicated Stage prompts section rendered before
+    // registry order PLUS the dedicated Prompts section rendered before
     // Developer (the Developer-last invariant — the settings shell's MODIFIED
     // requirement: dedicated sections follow their own requirements). A
     // missing Developer (never, per the invariant) would append the dedicated
@@ -1024,7 +1160,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // The active section initializes from the URL's `section` param (deep
     // links, add-developer-section-deep-links D3): an exact case-sensitive
     // slug match activates that section (a registry group OR the dedicated
-    // Stage prompts section); missing/unknown falls back to the default first
+    // Prompts section); missing/unknown falls back to the default first
     // section, no error. NO URL write on mount — the URL gains `section` only
     // on the first nav click.
     const [active, setActive] = useState<string>(() => {
@@ -1041,11 +1177,18 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     // The prompt drafts (refine-settings-ux-and-prompt-variables item 5): the
-    // Stage prompts pane's edits, keyed by stage — the sticky bar saves them
+    // Prompts pane's content edits, keyed by stage — the sticky bar saves them
     // (ONE `PUT /api/prompts/{stage}` per changed stage). NULL-FOLLOWING per
     // row: an absent key reads the resolved content; a key holds the edited
     // text (null CLEARS it — a successful restore resets the row).
     const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
+    // The MODEL drafts (refine-settings-prompts-and-stage-models task 5.2):
+    // the second draft dimension of the Prompts pane, keyed by stage. An
+    // ABSENT key follows the resolved model (null = unset); a string is the
+    // explicit pick; `''` is the explicit "Use default" (unset) choice. A
+    // stage is "changed" if its content OR model draft differs from the
+    // resolved value — the sticky bar's Save carries BOTH per changed stage.
+    const [modelDrafts, setModelDrafts] = useState<Record<string, string | null>>({});
 
     // The discovered-models listing (add-file-driven-config D8): fetched once
     // on mount (a live query — the listing is NOT cached); the graceful ladder
@@ -1105,6 +1248,14 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // board's contract reused EXACTLY — optimistic flip → PUT
     // /api/settings/theme → revert + surfaced error on failure (lib/theme).
     const { theme, toggle } = useTheme();
+
+    // The SSE connection state (refine-settings-prompts-and-stage-models
+    // item 5 — F5): the page subscribes its OWN event stream via the existing
+    // hook (a second SSE client — the stream is a read-only per-connection
+    // replay with per-connection cursors, so multi-client is tolerated and
+    // the subscription carries no side effects). The page reacts to NO event —
+    // the header's Live indicator reads the connection state only.
+    const { connected } = useEventStream(() => {});
 
     // The dedicated section owns the pane when active (it has no registry
     // items — `activeGroup` stays undefined for it); otherwise the active
@@ -1171,6 +1322,22 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         });
     };
 
+    // The model draft's writer (task 5.2 — the same mechanics as the content
+    // draft): null CLEARS the stage's key (the resolved model follows — a
+    // successful save resets the row); a value sets it (`''` = the explicit
+    // "Use default" pick).
+    const setModelDraft = (stage: string, value: string | null): void => {
+        setModelDrafts((current) => {
+            const next = { ...current };
+            if (value === null) {
+                delete next[stage];
+            } else {
+                next[stage] = value;
+            }
+            return next;
+        });
+    };
+
     // Cancel: discard ALL drafts in the pane — client state only, no requests
     // (the resolved values are untouched).
     const cancelPane = (items: SettingResource[]): void => {
@@ -1214,12 +1381,17 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         }
     };
 
-    // Save (Stage prompts pane — item 5): ONE `PUT /api/prompts/{stage}` per
-    // changed stage (the prompts parity endpoints — NO `config_changed`: the
-    // project's git history is the version log; the cargo side pins that
+    // Save (Prompts pane — item 5 + task 5.3): ONE `PUT /api/prompts/{stage}`
+    // per changed stage, body `{content, model}` (the model rides the file's
+    // F1-A frontmatter; `null` = unset — the API's empty-clears convention
+    // never applies here: the wire value is a string or null). An UNCHANGED
+    // dimension rides its RESOLVED value (a content-only edit preserves the
+    // stage's model; a model-only edit preserves the content — the PUT is a
+    // whole-file write). The prompts parity endpoints — NO `config_changed`:
+    // the project's git history is the version log (the cargo side pins that
     // prompt writes emit no events — tests/api_prompts.rs). Partial failure:
     // the successful saves stand; the failed stage's error toasts through the
-    // shared channel and its draft stays for correction.
+    // shared channel and its drafts stay for correction.
     const savePrompts = async (rows: StagePromptResource[]): Promise<void> => {
         if (rows.length === 0) {
             return;
@@ -1227,16 +1399,24 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         setSaving(true);
         let saved = false;
         for (const prompt of rows) {
+            const content = promptDrafts[prompt.stage] ?? prompt.content;
+            const model =
+                modelDrafts[prompt.stage] !== undefined
+                    ? modelDrafts[prompt.stage] === ''
+                        ? null
+                        : modelDrafts[prompt.stage]
+                    : prompt.model;
             const ok = await performAction(
                 `/api/prompts/${prompt.stage}`,
-                { method: 'PUT', body: JSON.stringify({ content: promptDrafts[prompt.stage] ?? '' }) },
+                { method: 'PUT', body: JSON.stringify({ content, model }) },
                 `Could not save the ${prompt.stage} prompt ({status}).`,
             );
             if (ok) {
                 saved = true;
-                // The saved stage's draft resets: the post-reload prop carries
-                // the written content.
+                // The saved stage's drafts reset: the post-reload prop carries
+                // the written content + model.
                 setPromptDraft(prompt.stage, null);
+                setModelDraft(prompt.stage, null);
             }
         }
         setSaving(false);
@@ -1247,12 +1427,17 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
 
     // --- the sticky action bar (item 5): section-aware mechanics. Save
     // commits the ACTIVE section's changed drafts (registry: one PUT per
-    // changed item; prompts: one PUT per changed stage); Cancel discards the
-    // active section's drafts (no requests). The bar's Save is disabled when
-    // the active section has no changed drafts. ---
+    // changed item; prompts: one PUT per changed stage — content + model);
+    // Cancel discards the active section's drafts (no requests). The bar's
+    // Save is disabled when the active section has no changed drafts. ---
+    // A stage is "changed" (task 5.2) if its CONTENT or its MODEL draft
+    // differs from the resolved value.
     const changedPromptRows = promptsRows.filter((prompt) => {
-        const draft = promptDrafts[prompt.stage];
-        return draft !== undefined && draft !== prompt.content;
+        const contentDraft = promptDrafts[prompt.stage];
+        const contentChanged = contentDraft !== undefined && contentDraft !== prompt.content;
+        const modelDraft = modelDrafts[prompt.stage];
+        const modelChanged = modelDraft !== undefined && modelDraft !== (prompt.model ?? '');
+        return contentChanged || modelChanged;
     });
     const changedRegistryItems =
         activeGroup === undefined
@@ -1262,7 +1447,10 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
 
     const cancelSection = (): void => {
         if (activeIsPrompts) {
+            // Cancel discards BOTH draft dimensions (task 5.3): the content
+            // drafts AND the model drafts.
             setPromptDrafts({});
+            setModelDrafts({});
         } else if (activeGroup !== undefined) {
             cancelPane(activeGroup.items);
         }
@@ -1288,6 +1476,14 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         it (the pane headings stay as they are). The "← Board"
                         button is REMOVED: the close-x (right) is the SOLE exit. */}
                     <h1 className="text-lg font-semibold">KanByte</h1>
+                    {/* Live indicator (refine-settings-prompts-and-stage-models
+                        item 5 — F5): the board's treatment VERBATIM (title
+                        strings + dot classes), matching the board's pinned
+                        brand → Live order. The page subscribes its OWN event
+                        stream via the existing hook — the stream is a read-only
+                        per-connection replay (multi-client tolerated), and the
+                        indicator is additive: the board header is untouched. */}
+                    <LiveIndicator connected={connected} />
                     <span className="text-sm text-zinc-500 dark:text-zinc-400">Settings</span>
                     {/* Right-aligned control group (add-settings-header-controls
                         D2): the theme toggle, then the close-x FURTHEST right —
@@ -1368,7 +1564,10 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                 filtering={filtering}
                                 filter={filter.trim()}
                                 drafts={promptDrafts}
+                                modelDrafts={modelDrafts}
+                                discovery={discovery}
                                 onDraftChange={setPromptDraft}
+                                onModelDraftChange={setModelDraft}
                             />
                         ) : (
                             activeGroup && (
@@ -1495,9 +1694,9 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                     EVERY section; it REPLACES the per-pane footer. Section-
                     aware: the registry panes commit their changed drafts (one
                     PUT /api/settings/{key} per changed item — one
-                    config_changed per key); the Stage prompts pane commits
+                    config_changed per key); the Prompts pane commits
                     its changed stages (one PUT /api/prompts/{stage} per
-                    changed stage — no config_changed). Cancel discards the
+                    changed stage — content + model, no config_changed). Cancel discards the
                     active section's drafts (no requests). The testids are the
                     footer's (settings-save / settings-cancel — preserved). */}
                 <div

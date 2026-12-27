@@ -40,8 +40,9 @@ use crate::http::handlers::settings::setting_json;
 ///   lists the ENABLED names as its options.
 /// - `stage_prompts` — the six stages in flow order, each resolved through
 ///   the prompts endpoints' file resolver (add-stage-prompt-files 4.2):
-///   `{stage, content, source}` — the identical wire shape
-///   `GET /api/prompts` serves.
+///   `{stage, content, source, model}` — the identical wire shape
+///   `GET /api/prompts` serves (`model`: the F1-A frontmatter `model:` key,
+///   null when unset).
 pub async fn show() -> laravel::Result<Page> {
     let settings = SettingsService::new().all().await?;
     let agents: Vec<Value> = AgentRegistryService::new()

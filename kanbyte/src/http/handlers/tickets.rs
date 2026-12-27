@@ -22,7 +22,7 @@ use crate::http::handlers::serializers::{run_summary_json, ticket_json};
 use crate::http::middleware::authenticated_actor;
 use crate::infra::herdr::RealHerdr;
 use crate::infra::opencode::OpenCodeAdapter;
-use crate::infra::sqlite::tickets::TicketContentUpdate;
+use crate::infra::sqlite::tickets::{TicketContentUpdate, TicketRepository};
 
 /// Ticket creation input (ticket-lifecycle R1). The unique reference is
 /// minted by the persistence layer, never supplied; tags are agent-generated.
@@ -89,8 +89,8 @@ pub struct RecoverSession {
 /// Restart-session input (add-session-recovery D2/D4): the optional `model`
 /// choice — a `providerID/modelID` pin (the registry's rule, validated at the
 /// HTTP boundary: 422 on a malformed shape). Absent, the pin chain resolves
-/// (assigned agent's pin → default assigned agent's pin → global → server
-/// default).
+/// (the ticket's current stage's selected model → assigned agent's pin →
+/// default assigned agent's pin → global → server default).
 #[laravel::input]
 #[validate(anyone)]
 pub struct RestartSession {
@@ -263,14 +263,26 @@ pub async fn restart_session(
     let actor = authenticated_actor()?;
     // D2 — the malformed-model 422 is input validation at the HTTP boundary
     // (the service doc pins the split): the registry's pin rule is the ONE
-    // rule. Absent, the pin chain resolves (assigned agent → default assigned
-    // agent → global → server default — add-agent-registry D3).
+    // rule. Absent, the pin chain resolves (the ticket's current stage's
+    // selected model → assigned agent → default assigned agent → global →
+    // server default — add-agent-registry D3 + F2-A).
     let model = match input.model {
         Some(model) => {
             agent_registry::validate_model(&model)?;
             Some(model)
         }
-        None => LiveSpawnService::new().resolve_model_pin(&reference).await?,
+        // The stage threads through EVERY resolution site (the
+        // agent-integration MODIFIED requirement): the restarted session
+        // belongs to the ticket's CURRENT stage, so the chain's stage-model
+        // tier resolves against it. A missing ticket reads no stage tier —
+        // the service's 404 stands, the chain falls through unchanged.
+        None => {
+            let stage = TicketRepository
+                .find_by_reference(&reference)
+                .await?
+                .map(|ticket| ticket.stage);
+            LiveSpawnService::new().resolve_model_pin(&reference, stage).await?
+        }
     };
     let settings = SettingsService::new();
     let mut driver = OpenCodeAdapter::from_resolved(settings.opencode_api_url().await?, model.clone());
