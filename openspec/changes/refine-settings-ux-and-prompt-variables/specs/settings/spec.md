@@ -28,7 +28,7 @@ the per-row Clear override.
 
 ### Requirement: Per-field save status feedback
 
-Every settings save SHALL report its outcome on the field that triggered it — a scoped per-row status indicator (green = saved; red = failed, carrying the API's message) — NOT only a global toast. Immediate saves (selects, toggles, the theme select), debounced text saves, and Clear override all report through it; a failed save keeps the field's value for correction. Locked secret rows (no control) are exempt.
+Every settings save SHALL report its outcome on the field that triggered it — a scoped per-row status indicator (green = saved; red = failed + the API's message) — NOT only a global toast. Immediate, debounced, and Clear-override saves report through it; a failed save keeps the field's value for correction. GREEN fades out and dismisses ~3s after landing; RED persists — no fade, no timer — until the field's next save lands. Locked secret rows are exempt.
 
 #### Scenario: A successful save greens the field
 
@@ -39,6 +39,16 @@ Every settings save SHALL report its outcome on the field that triggered it — 
 
 - **WHEN** a field's save request fails
 - **THEN** that row shows a red indicator carrying the API's message and keeps the field's value for correction; other fields are unaffected
+
+#### Scenario: Success feedback fades after ~3s
+
+- **WHEN** a save succeeds and the row's green indicator has landed
+- **THEN** the indicator fades out and auto-dismisses ~3s later with no user action (the config rows and the stage-prompt rows alike — one indicator component), and the row returns to rest
+
+#### Scenario: Error feedback persists until the next save
+
+- **WHEN** a save fails and the row's red indicator is showing
+- **THEN** it PERSISTS — no fade, no timer, and it survives the field's edit — until the next save on that field lands: a success replaces it with green (which then fades ~3s), a further failure replaces it with the new API message (still persisting)
 
 ## MODIFIED Requirements
 

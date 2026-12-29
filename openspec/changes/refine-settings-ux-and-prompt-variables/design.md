@@ -448,4 +448,97 @@ Four entries pin the reversed mechanic and get a dated SUPERSESSION NOTE appende
   idle," the builder may tune. Flagged for confirmation.
 - Whether the per-field indicator should auto-clear after success or persist until
   the next change. The spec pins the observable (green on success); the clearance
-  timing is the builder's call. Flagged for confirmation.
+  timing is the builder's call. Flagged for confirmation. **(RESOLVED by the
+  save-feedback fade directive below — the owner has called it.)**
+
+## Save-feedback fade (owner directive 2026-12-29 — cycle 2)
+
+The owner user-tested the §9 save flow and returned a follow-up directive on the
+indicator lifecycle. Verbatim: "when it sats 'Saved' or gives other ui feedback,
+have it disapear with a fade after 3 seconds" — clarified: "exception is an error
+which must stay."
+
+### What it overrides
+
+- §9.3's "the indicator settles/clears after success" — CONCRETIZED: SUCCESS
+  fades out + auto-dismisses ~3s after landing.
+- The builder's recorded decision "the indicator PERSISTS until the field's next
+  edit (deterministic + symmetric — the 'settles after success' reading; no
+  clearance timer); a failed save keeps the field's value for correction"
+  (Settings.tsx:120-125 + :1392-1394 — `clearStatus` fired from
+  `onImmediateSave`/`onDebouncedSave` + the prompt-flow equivalents). The
+  owner's rule REVERSES the failed half: RED must STAY — it survives the
+  correction edit until the next save outcome replaces it.
+- This RESOLVES the save-behaviour open item above (the clearance timing was the
+  builder's call; the owner has now called it).
+
+### The precise dismiss-trigger reading (recorded)
+
+- GREEN ("Saved"): lands on a successful save → fades out → auto-dismisses ~3s
+  after landing, no user action. BOTH the config rows and the stage-prompt rows
+  (one `SaveStatus` component).
+- RED (failure + the API's message): PERSISTS — no fade, no timer, no
+  clear-on-edit — until the FIELD'S NEXT SAVE LANDS: a success replaces it with
+  green (which then fades ~3s); a further failure replaces it with the new API
+  message (still persisting). The error stays visible THROUGH the user's
+  correction so the signal is not lost mid-fix; it is replaced by the corrected
+  save's outcome. (Reading recorded for confirmation — the owner's "must stay"
+  names no explicit dismiss point; "until the next save lands" is the natural
+  resolution of a failed save.)
+
+### Mechanics grounding
+
+- `SaveStatus` (Settings.tsx:142-157) renders from the page-level `fieldStatus`
+  map (:1179); `writeStatus`/`clearStatus` (:1395-1407); clear-on-edit fires from
+  `onImmediateSave` (:1472), `onDebouncedSave` (:1485), and the prompt-flow
+  equivalents (:1538, :1563).
+- E2E: the immediate `Saved` pins (settings.spec.ts:165/:249/:397/:438/:854,
+  design-system.spec.ts:247-254 incl. the per-theme colour check) all assert
+  within ~1s of the PUT — the ~3s window does not flake them. NO persistence-style
+  pin exists today. NEW legs must pin DETACHMENT (`toHaveCount(0)`): Playwright
+  counts an `opacity:0` element as VISIBLE, so a visibility-only pin would not
+  prove dismissal.
+- GLOSSARY: verified — NO entry pins the indicator's LIFECYCLE (the §9
+  supersession notes record the indicator's EXISTENCE + tokens, not its timing;
+  the "persists until next edit" decision lives in code comments only). No
+  add-only supersession note required; the spec delta + this section carry the
+  record.
+
+### ActionToasts — the owner's "other ui feedback" (finding + recommendation)
+
+The shared action-toast channel (ActionToasts.tsx) ALREADY auto-dismisses —
+`TOAST_TTL_MS = 6_000` + click-to-dismiss (the established Phase F-2 /
+design-system design: the ONE error surface, danger family). Two notes:
+- It is an ERROR-ONLY channel (boardActions pushes failures only), so a BROAD
+  reading of "errors must stay" would collide with its 6s TTL.
+- Recommendation (non-gating, for the reviewer): leave the toast channel
+  UNCHANGED — the directive's subject is the save-feedback indicator ("when it
+  says 'Saved'"); the toast TTL is pinned design-system design on a separate
+  channel. If the owner wants persistent error toasts (or a fade animation on
+  them), that is a follow-up directive, not this fold.
+
+### Vehicle — FOLD into this change (D9/§9 precedent)
+
+The directive reverses/resolves pins THIS change owns (§9.3's clearance reading,
+the builder's recorded no-timer decision, the open item above) — the established
+fold criterion ("fold ONLY when reversing pins the host change OWNS"). The D9
+precedent (§9's own fold) is the template: revised requirement content IN PLACE
+("Per-field save status feedback" — still ADDED against main, still unpromoted,
+header kept for archive targeting), appended design section + tasks §10. A
+separate ADDED-only change would leave two unpromoted deltas pinning conflicting
+indicator lifecycles in the same stack — the exact contradiction the §9 fold's
+vehicle section avoided. ADDED-only stacking preserved (main has no save-status
+requirement). Promotion order unaffected (this change stays THIRD; the folded
+work rides its promotion).
+
+### Open items for the reviewer (fade)
+
+- The RED dismiss-trigger reading ("until the field's next save lands" — NOT on
+  mere edit) — recorded above; confirm or correct.
+- The ActionToasts recommendation (leave unchanged; the error-only-channel
+  tension noted) — confirm.
+- Whether an intermediate edit clears a still-visible GREEN early (the pinned
+  observable is the ~3s dismissal) — builder's call, flagged.
+- The fade mechanism (CSS transition → unmount vs. animation) + the exact window
+  (~3s = the owner's figure; the spec pins "~3s") — builder's call; the e2e pins
+  DETACHMENT after the window, not the animation itself.

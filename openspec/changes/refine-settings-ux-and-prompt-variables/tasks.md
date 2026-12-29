@@ -176,6 +176,44 @@ endpoints already exist; ZERO src/ Rust, E-gate OUT, cargo NOT required.
   live_spawn gate untouched; scheduler sweep OFF); `openspec validate --all
   --strict` 17/17.
 
+## 10. Save-feedback fade (owner directive 2026-12-29 — cycle 2)
+
+The owner's follow-up directive RESOLVES the save-behaviour open item "whether
+the per-field indicator should auto-clear after success or persist until the next
+change" (design.md): SUCCESS feedback fades out and auto-dismisses ~3s after it
+lands; ERROR feedback is the exception — it MUST STAY (no fade, no timer) until
+the field's next save lands. This OVERRIDES §9.3's "the indicator settles/clears
+after success" reading and the builder's recorded "persists until the field's
+next edit — no clearance timer; a failed field's red clears on the correction
+attempt" decision (Settings.tsx FieldStatus/SaveStatus comments). §9.3 stays
+untouched as the historical record (the §9-reverses-§6 pattern). FRONTEND-ONLY
+(resources/js) — zero src/, E-gate OUT, cargo NOT required.
+
+- [ ] 10.1 Implement the indicator lifecycle in Settings.tsx: GREEN "Saved" fades
+  out and unmounts ~3s after landing (timer → fade → remove; the config rows AND
+  the stage-prompt rows — one `SaveStatus` component). RED persists — no timer,
+  no fade, and NO clear-on-edit: the current `clearStatus` calls
+  (`onImmediateSave` :1472, `onDebouncedSave` :1485, the prompt-flow equivalents
+  :1538/:1563) clear the FAILED state on the correction attempt — reverse that:
+  red survives the edit until the next save outcome replaces it (success → green
+  → fades ~3s; failure → the new API message → persists). Update the
+  recorded-decision comments (Settings.tsx:120-125, :1392-1394) to the owner's
+  rule. Whether an intermediate edit clears a still-visible GREEN early is the
+  builder's call (the ~3s dismissal is the pinned observable).
+- [ ] 10.2 E2E legs: ADD a fade leg (after a successful save the indicator
+  DETACHES after the ~3s window — pin `toHaveCount(0)` / `not.toBeAttached()`;
+  Playwright counts an `opacity:0` element as VISIBLE, so a visibility-only pin
+  would NOT prove dismissal) + a persistence leg (a failed field's red is still
+  present past the 3s window AND survives an edit, until the next save replaces
+  it). The existing immediate `Saved` pins (settings.spec.ts:165/:249/:397/:438/
+  :854, design-system.spec.ts:247-254 incl. the per-theme colour check) assert
+  within the window — unchanged; verify no flake.
+- [ ] 10.3 Gates: `npm run types:check` + `npm run check` + `npm run build`
+  clean; Playwright spawn-off green (the reworked legs, no regression); strays
+  0/0 before AND after; no live agents spawned (dev :8000 + live_spawn gate
+  untouched; scheduler sweep OFF); `openspec validate --all --strict` green
+  (18/18 — the fold adds no change dir).
+
 ## Promotion note (for the coordinator)
 
 STRICT promotion order: `redesign-single-ticket-lifecycle` FIRST →
