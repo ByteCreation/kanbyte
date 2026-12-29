@@ -43,7 +43,7 @@ Config items SHALL declare prerequisites in the registry (data-driven — curren
 
 ### Requirement: Essential-config guidance
 
-When essential config (project_dir) is unset, the board SHALL show a dismissible quick-essential-setup dialog (closeable — browsing stays free) stating the config must be set before dependent actions, with a direct project_dir input, AND a persistent amber '!' header indicator next to Settings (click → the config to fill) while incomplete. The wizard's copy SHALL state the same, keeping min-set + skip.
+When essential config (project_dir) is unset, the board SHALL show a dismissible quick-essential-setup dialog (closeable — browsing stays free) stating the config must be set before dependent actions, with a direct project_dir input, AND a persistent amber '!' header indicator next to Settings (click reopens the dialog, clearing the dismissal) while incomplete. The wizard's copy SHALL state the same, keeping min-set + skip.
 
 #### Scenario: A partial-config instance is guided on the board
 
@@ -58,7 +58,17 @@ When essential config (project_dir) is unset, the board SHALL show a dismissible
 #### Scenario: The amber indicator warns while essential config is incomplete
 
 - **WHEN** `project_dir` is unset (essential config incomplete)
-- **THEN** a persistent amber '!' warning indicator renders in the header next to Settings (the design-system warning token); clicking it takes the user to the config that needs filling (the Agent runtime section); the indicator disappears once `project_dir` is set
+- **THEN** a persistent amber '!' warning indicator renders in the header next to Settings (the design-system warning token); clicking it REOPENS the guidance dialog — clearing the persisted dismissal so it renders — and the indicator disappears once `project_dir` is set (the gear → /settings stays: the full-settings route remains reachable; the indicator's accessible name matches the reopen action)
+
+#### Scenario: The '!' reopen clears the dismissal once
+
+- **WHEN** the user clicks the '!' indicator after manually closing the dialog (Later/Escape/backdrop)
+- **THEN** the stored dismissal is cleared and the dialog renders; closing it AGAIN re-persists the dismissal (no re-nag on reload — the doctrine holds); a successful save closes the dialog without ever setting the flag
+
+#### Scenario: The dialog title is legible in dark mode
+
+- **WHEN** the board runs in dark mode and the guidance dialog renders
+- **THEN** the dialog's title carries an explicit light/dark text color legible on the dark floating card (matching the sibling-overlay heading convention); light mode is unchanged — every guidance surface is dark-mode correct (the owner tests in dark mode)
 
 #### Scenario: Closing the dialog never hard-gates
 
@@ -69,3 +79,17 @@ When essential config (project_dir) is unset, the board SHALL show a dismissible
 
 - **WHEN** the /setup wizard renders (a fresh install)
 - **THEN** its copy states that essential config (project_dir) must be set before dependent actions can be used and that the board stays viewable — while keeping the min-set collection + skip (behaviour unchanged)
+
+### Requirement: Essential-config prominence in Settings
+
+Settings SHALL lead with the essential config — every registry group carrying an essential setting (the essential set, data-driven current AND future) pins to the TOP of the section nav, registry order preserved among the rest. An essential setting that is UNSET SHALL carry amber (warning-token) text stating it is essential and has to be filled in; the note clears once set. Every surface dark-mode correct.
+
+#### Scenario: The essential config section leads the settings nav
+
+- **WHEN** the Settings page renders
+- **THEN** the group carrying essential settings (Agent runtime today — project_dir) renders at the TOP of the section nav (essential-first pinning — structural, regardless of set state; data-driven off the essential set so a future essential setting's group leads too); the remaining registry order is preserved and the Prompts-before-Developer invariant is unchanged
+
+#### Scenario: An unset essential setting states it is essential
+
+- **WHEN** an essential setting (project_dir today) is UNSET
+- **THEN** its settings row carries amber (warning-token) text stating it is essential and has to be filled in (dark-mode correct); when it is SET the note clears; universal — future essential settings inherit the note (data-driven off the essential set)

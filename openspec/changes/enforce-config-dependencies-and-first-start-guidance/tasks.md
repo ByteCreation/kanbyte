@@ -117,6 +117,8 @@ gates, commits); GLOSSARY add-only; never promote unprompted.
 - [x] 4.6 **The amber indicator**: project_dir unset → the header shows the amber
   "!" indicator next to the gear; clicking it navigates to `/settings?section=
   agent-runtime`; set project_dir → the indicator disappears. Spawn-off (UI-only).
+  **(SUPERSEDED by batch E §6.2 — the click REOPENS the dialog, not navigates;
+  the e2e leg updates in §6.5.)**
 
 ## 5. GLOSSARY (add-only — three new entries)
 
@@ -140,24 +142,79 @@ gates, commits); GLOSSARY add-only; never promote unprompted.
   while essential config is incomplete; click → the config to fill; survives dialog
   dismissal). The board is never hard-gated (guidance + sign-posting, not a gate;
   the reconciled reading — browsing free, dependent actions gated). Covers the shape
-  the /setup redirect misses. (enforce-config-dependencies)
+  the /setup redirect misses. **(The indicator's "click → the config to fill"
+  wording is SUPERSEDED by batch E §6.2 — click reopens the dialog; the GLOSSARY
+  entry updates in §6.6.)** (enforce-config-dependencies)
 
-## 6. Gates
+## 6. Batch E — dark-mode test refinements (follow-up build; the base impl landed 309ea74)
 
-- [x] 6.1 **E-gate (cargo)**: `cargo test` + `cargo clippy --all-targets` +
+Owner's dark-mode testing feedback (batch E) — three refinements to the landed
+guidance feature. FRONTEND-LED: npm build + Playwright apply; cargo only if the
+settings listing grows an `essential` flag (§6.4). The owner tests in DARK mode —
+every batch-E surface is dark-mode correct.
+
+- [ ] 6.1 **Dialog title dark-mode legibility** — `EssentialSetupDialog.tsx:127`
+  the h2 carries NO text color (dark-on-dark on the `CARD_FLOATING_CLASSES`
+  dark:bg-zinc-900 card). Give it an explicit light/dark text color matching the
+  sibling-overlay heading convention (ConfirmPopup's `text-zinc-700
+  dark:text-zinc-200` family — the exact tokens are the design system's call);
+  light mode unchanged.
+- [ ] 6.2 **"!" indicator reopens the dialog** — `Board.tsx:197` onClick currently
+  navigates to `/settings?section=agent-runtime`. Change: clear the persisted
+  `kanbyte:essential-setup-dismissed` flag + REOPEN the EssentialSetupDialog
+  (mechanism the builder's call — lift the open state to Board / imperative handle
+  / reopen-signal prop). Update the indicator's accessible name + title to match
+  the reopen action (currently "open the Agent runtime settings"). Closing again
+  re-persists the dismissal; a successful save never sets the flag (unchanged).
+  The gear → /settings stays (the full-settings route remains reachable).
+- [ ] 6.3 **Essential-first nav pinning** — `Settings.tsx` nav (:1276-1312): the
+  group(s) carrying essential settings (`SettingKey::ESSENTIAL` — Agent runtime
+  today) pin to the TOP of the section nav (STRUCTURAL — regardless of set state;
+  data-driven so a future essential setting's group leads too); registry order
+  preserved among the rest; the Prompts-before-Developer invariant unchanged.
+  SCOPE READING (flagged for owner correction): section/GROUP ordering, not
+  row-order within a section.
+- [ ] 6.4 **Amber essential note** — an UNSET essential setting's row carries amber
+  (warning-token family — consistent with the "!" indicator + the secret badge)
+  text stating it is essential and has to be filled in; clears once set; universal
+  (future essential settings inherit — data-driven); dark-mode correct. The
+  settings listing exposes which settings are essential (an additive `essential`
+  field on the serialized setting — builder's call; if added, the cargo gate
+  applies + a feature test).
+- [ ] 6.5 **Update the landed e2e indicator leg** — `e2e/config-dependencies.
+  spec.ts:257-270` asserts click → navigates to `/settings?section=agent-runtime`;
+  update to the reopen behavior (click → the dialog reopens after dismissal;
+  dismissing again re-persists; set project_dir → the indicator disappears). The
+  refusal-LINK legs (:95-101, :223) are UNCHANGED (the refusal still links to the
+  section deep link).
+- [ ] 6.6 **Update this change's GLOSSARY entries** — the "First-start guidance"
+  entry's indicator wording ("click → `/settings?section=agent-runtime`") is
+  superseded by the reopen; record the Settings prominence (essential-first
+  ordering + the amber essential note). These are entries THIS change added
+  (unpromoted) — keeping them accurate to the spec (the add-only nuance — editing
+  a just-added entry vs a historical one — flagged for the reviewer).
+- [ ] 6.7 **Batch E e2e legs** (additive; spawn-off; strays 0/0 before AND after):
+  the dialog title's dark-mode legibility (dark mode → the title is legible on the
+  card); the "!"-reopen + dismissal-clear interaction; the essential-first nav
+  ordering; the amber essential note (unset → the note; set → none). Dark-mode
+  correctness across every batch-E surface.
+
+## 7. Gates
+
+- [x] 7.1 **E-gate (cargo)**: `cargo test` + `cargo clippy --all-targets` +
   `cargo fmt` green (the E-gate APPLIES — full-stack; the new feature tests + the
-  existing suite).
-- [x] 6.2 `npm run types:check` + `npm run check` + `npm run build` clean (build
-  before Playwright — e2e serves from public/build).
-- [x] 6.3 Playwright spawn-off green (the new/updated legs, no regression); strays
+  existing suite). Batch E: cargo re-applies if §6.4 grows the `essential` flag.
+- [x] 7.2 `npm run types:check` + `npm run check` + `npm run build` clean (build
+  before Playwright — e2e serves from public/build). Batch E: applies (frontend-led).
+- [x] 7.3 Playwright spawn-off green (the new/updated legs, no regression); strays
   0/0 before AND after; no live agents spawned (dev :8000 + the live_spawn gate
-  untouched; the scheduler sweep OFF).
-- [x] 6.4 `openspec validate --all --strict` green (20/20 — this change adds one
+  untouched; the scheduler sweep OFF). Batch E: applies (§6.5/§6.7 legs).
+- [x] 7.4 `openspec validate --all --strict` green (20/20 — this change adds one
   change dir; the known INFO lines expected: 2× "Stage prompts settings section"
   MODIFIED-not-found + the design-system "target spec does not exist; only ADDED
   allowed" line).
-- [x] 6.5 No GLOSSARY rewrite (add-only — the three new entries); ADDED-only
+- [x] 7.5 No GLOSSARY rewrite (add-only — the three new entries); ADDED-only
   stacking (main specs untouched — no MODIFIED against the existing "First-start
   onboarding" / "project_dir" requirements; the supersession is recorded in
   design.md + the main-spec language flagged for the promotion pass); never promote
-  unprompted.
+  unprompted. Batch E: §6.6 updates this change's own entries (flagged).

@@ -43,6 +43,30 @@ The refinement adds three things the first directive left open:
    dependent ACTIONS (ticket creation named; agent spawn/Go mapped), each with
    clear sign-posting. Browsing stays FREE — "the interface never forces a route."
 
+OWNER TESTING FEEDBACK (2026-12-29, verbatim, THIRD — dark-mode test of the
+landed feature; batch E): "the popup alrtign to essential config the title can't
+be read on dark mode, check it. when press x and the ! appears, clicking the !
+rings the popup back. in config the essential config needs to be at the top, and
+if not set amber text states that is has to be filled in & is essential"
+
+The feedback adds three refinements (folded into this change — the delta is
+still UNPROMOTED, so the feature stays coherent for the single promotion):
+1. **DIALOG TITLE DARK-MODE LEGIBILITY** — the quick-essential-setup dialog's
+   title is unreadable in dark mode (no explicit text color on the h2 → dark-on-
+   dark on the floating card). Fix: explicit light/dark color matching the
+   sibling-overlay heading convention. The owner tests in DARK mode — every
+   guidance surface must be dark-mode correct.
+2. **"!" INDICATOR REOPENS THE DIALOG** — clicking the amber "!" brings the
+   quick-essential-setup popup BACK (it currently navigates to the settings deep
+   link). The reopen clears the persisted dismissal (the manual-dismissal doctrine
+   otherwise holds: closing again re-persists; a save never sets the flag). The
+   gear → /settings stays (the full-settings route remains reachable).
+3. **ESSENTIAL CONFIG AT THE TOP OF SETTINGS + AMBER "ESSENTIAL" STATE** — the
+   essential config's group pins to the TOP of the Settings section nav
+   (essential-first, data-driven off the essential set — current AND future),
+   and an essential setting that is UNSET carries amber (warning-token) text
+   stating it is essential and has to be filled in (clears once set).
+
 The concrete today-dependency is `project_dir` → stage prompts: the write doors
 (`PUT /api/prompts/{stage}`, `POST /api/prompts/{stage}/restore-default`) already
 422 when project_dir is unset (`http/handlers/prompts.rs:60-67
@@ -109,15 +133,35 @@ gating + wizard copy. **The E-gate (cargo) APPLIES.**
    instance (the owner's shape) the `/setup` redirect never reaches.
 10. **A persistent amber "!" header indicator** next to Settings (the gear,
     right-aligned header group) while essential config is incomplete — clicking
-    it takes the user to the config that needs filling (`/settings?section=
-    agent-runtime`). The design-system warning token (amber); the exact
-    glyph/treatment is the design's call ("a amber ! maybe"). It SURVIVES
-    dismissing the dialog and disappears once project_dir is set. Header order
-    stays pinned (additive control, no reorder).
+    it REOPENS the quick-essential-setup dialog (clearing the persisted
+    dismissal; closing again re-persists). The design-system warning token
+    (amber); the exact glyph/treatment is the design's call ("a amber ! maybe").
+    It SURVIVES dismissing the dialog and disappears once project_dir is set.
+    Header order stays pinned (additive control, no reorder). The gear → /settings
+    stays (the full-settings route remains reachable).
 11. **The /setup wizard's copy** states the same ("must be set before dependent
     actions can be used"; board stays viewable) while keeping the min-set
     collection + skip (behaviour unchanged; `setup-project-dir` already collects
     it at step 1).
+
+### Batch E refinements — dark-mode legibility + dialog reopen + Settings prominence (design.md §Batch E)
+
+12. **Dialog title dark-mode legibility**: the quick-essential-setup dialog's
+    title carries an explicit light/dark text color (matching the sibling-overlay
+    heading convention — ConfirmPopup's `text-zinc-700 dark:text-zinc-200`
+    family), legible on the dark floating card; light mode unchanged.
+13. **"!" indicator reopens the dialog**: the indicator's click clears the
+    persisted dismissal + reopens the dialog (mechanism the builder's call —
+    lifted state vs imperative handle vs a reopen signal); the accessible name
+    matches the reopen action. The dismissal doctrine otherwise holds.
+14. **Essential-config prominence in Settings**: the group carrying essential
+    settings (Agent runtime today) pins to the TOP of the section nav
+    (essential-first — structural, data-driven off `SettingKey::ESSENTIAL`,
+    future-proof; the Prompts-before-Developer invariant unchanged), and an
+    UNSET essential setting carries amber (warning-token) text stating it is
+    essential and has to be filled in (clears once set; dark-mode correct). The
+    settings listing exposes which settings are essential (additive field —
+    builder's call).
 
 ### Reconciliation (design.md §Reconciliation — SUPERSESSION recorded)
 
@@ -132,9 +176,9 @@ sign-post), not gates. Under ADDED-only stacking the main-spec pin (settings spe
 main-spec language is FLAGGED for the promotion pass (annotate "never hard-gated"
 as "browsing free; dependent actions gated").
 
-## Vehicle — NEW ADDED-only change
+## Vehicle — NEW ADDED-only change (batch E AMENDS it in place)
 
-A NEW concern (no existing change owns it). TWO ADDED requirements on the
+A NEW concern (no existing change owns it). THREE ADDED requirements on the
 `settings` capability (precedent: `surface-model-retrieval-failures` ADDED to
 `settings`). ADDED-only stacking preserved (main untouched — the requirements ADD
 to the capability, they do not MODIFY the existing "First-start onboarding" or
@@ -144,30 +188,55 @@ spec :151), and the `?section=` deep links are in main. Promotion remains
 owner-gated — it rides the same pass, no ordering constraint against FOURTH/FIFTH
 (different requirements; no conflict with the F1 correction round).
 
+**Batch E scope call — AMEND this (still-UNPROMOTED) delta, NOT a new stacked
+change.** Rationale: the "!"-reopen refinement DIRECTLY contradicts this delta's
+indicator scenario (click → settings deep link); a new stacked change would leave
+two ADDED-only deltas promoting CONTRADICTORY pins. The dialog-title + Settings-
+prominence refinements belong to the same guidance feature. The delta is unpromoted
+(the owner's promotion gate hasn't run), so amending in place keeps the feature
+coherent for the single promotion — the same doctrine as the F1 correction round
+(in-place edits to unpromoted deltas) and the cycle-2 owner-refinement fold-in.
+The implementation has landed (`309ea74`); the batch-E amendment rides the
+follow-up build.
+
 ## Impact
 
-- Affected spec: `settings` (TWO ADDED requirements + 12 scenarios).
-- Affected code: `src/domain/settings.rs` (prerequisites() accessor),
-  `src/application/settings.rs` (set() guard call), `src/http/handlers/prompts.rs`
-  (guard call replacing the hardcoded 422), `src/http/handlers/tickets.rs` (store()
-  guard call — ticket-creation gating), `resources/js/lib/boardActions.ts`
-  (structured exposure), `resources/js/pages/Settings.tsx` (SaveStatus link),
-  `resources/js/pages/Board.tsx` (guidance dialog + amber header indicator),
+- Affected spec: `settings` (THREE ADDED requirements + 16 scenarios).
+- Affected code: `src/domain/settings.rs` (prerequisites() accessor; the
+  `ESSENTIAL` set hook landed — `SettingKey::ESSENTIAL` = `[ProjectDir]`),
+  `src/application/settings.rs` (set() guard call; the settings listing may
+  expose an additive `essential` flag — builder's call),
+  `src/http/handlers/prompts.rs` (guard call replacing the hardcoded 422),
+  `src/http/handlers/tickets.rs` (store() guard call — ticket-creation gating),
+  `resources/js/lib/boardActions.ts` (structured exposure),
+  `resources/js/pages/Settings.tsx` (SaveStatus link; BATCH E: essential-first
+  nav pinning + the amber essential note),
+  `resources/js/pages/Board.tsx` (guidance dialog + amber header indicator;
+  BATCH E: the indicator's click reopens the dialog),
+  `resources/js/components/board/EssentialSetupDialog.tsx` (BATCH E: the title's
+  dark-mode text color + the reopen/dismiss-clear interaction),
   `resources/js/components/board/NewBriefDialog.tsx` (ticket-creation sign-post),
   `resources/js/pages/Setup.tsx` (copy).
 - **E-gate (cargo) APPLIES** (full-stack): cargo test / clippy / fmt + the existing
   feature tests green; NEW feature tests for the guard + the prompts-door refusal
-  + the ticket-creation gate.
+  + the ticket-creation gate (+ the essential-flag exposure if the listing grows
+  one). BATCH E is frontend-led (title color, reopen, nav ordering, amber note) —
+  npm build + Playwright apply; cargo only if the listing exposes the essential
+  flag.
 - GLOSSARY: THREE new entries (Config dependency; Essential config; First-start
   guidance) — ADD-ONLY.
 - api-parity: the 422 error body gains ADDITIVE structured fields (the top-level
-  `message` is unchanged); `POST /api/tickets` gains a prerequisite refusal (422)
-  — additive, legal.
+  `message` is unchanged); `POST /api/tickets` gains a prerequisite refusal (422);
+  the settings listing may gain an additive `essential` flag — additive, legal.
 - e2e: NEW additive legs (the prompts-door actionable refusal + link, the guidance
   dialog, the amber indicator, the ticket-creation gate + sign-post, the wizard
-  copy, the prerequisite-set lift). Spawn-off safe (the dialog + indicator are
-  UI-only; no agents). The existing pin (settings.spec.ts:1166 the refusal toast
-  contains 'project_dir') SURVIVES (the new message names project_dir).
+  copy, the prerequisite-set lift; BATCH E: the dialog title's dark-mode
+  legibility, the "!"-reopen + dismissal-clear interaction, the essential-first
+  nav ordering, the amber essential note). Spawn-off safe (the dialog + indicator
+  are UI-only; no agents). The existing pin (settings.spec.ts:1166 the refusal
+  toast contains 'project_dir') SURVIVES (the new message names project_dir).
+- The owner tests in DARK mode — every batch-E surface is dark-mode correct.
 - No endpoint add/remove; no scope/event/wire-shape change beyond the additive
-  error fields; the interface never forces a route — browsing stays free, only
-  dependent actions + saves block (the reconciled reading of "never hard-gated").
+  error fields (+ the additive essential flag); the interface never forces a
+  route — browsing stays free, only dependent actions + saves block (the
+  reconciled reading of "never hard-gated").

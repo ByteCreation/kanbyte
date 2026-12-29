@@ -167,8 +167,12 @@ then when clicked user is taken to config that needs filling in."
 - **Placement**: the board header, NEXT TO the Settings gear (the right-aligned
   group, Board.tsx:147-179) — additive; the pinned header order (reorder-board-header)
   is NOT reordered.
-- **Click destination**: the config that needs filling — `/settings?section=
-  agent-runtime` (project_dir's section; the landed deep link).
+- **Click destination** (cycle-2; SUPERSEDED by batch E): originally "the config
+  that needs filling — `/settings?section=agent-runtime`" (the landed deep link).
+  **Batch E SUPERSEDES**: clicking the "!" REOPENS the quick-essential-setup
+  dialog (clearing the persisted dismissal) — the owner's "clicking the ! rings
+  the popup back." The gear → /settings stays (the full-settings route remains
+  reachable; the dialog copy "Set it now, or later in Settings" is unchanged).
 - **Treatment**: the design-system WARNING token (amber — the `bg-warning` family
   the Live indicator already uses); glyph "!" (owner: "a amber ! maybe" — the exact
   glyph/treatment is the design's call). Persistent (survives dismissing the
@@ -196,6 +200,88 @@ The owner's refinement SUPERSEDES the landed principle:
   hard-gated" as "browsing free; dependent actions gated — see
   enforce-config-dependencies"). The builder updates the `first_start.rs:9` comment
   to the reconciled reading when it lands the ticket gate.
+
+## Batch E — dark-mode test feedback (grounding + decisions)
+
+Owner testing feedback (verbatim): "the popup alrtign to essential config the title
+can't be read on dark mode, check it. when press x and the ! appears, clicking the
+! rings the popup back. in config the essential config needs to be at the top, and
+if not set amber text states that is has to be filled in & is essential"
+
+### Batch E grounding (verified at HEAD 25a23ec — impl landed 309ea74)
+
+- **The dialog title bug is real**: `EssentialSetupDialog.tsx:127` — `<h2
+  id="essential-setup-heading" className="text-base font-semibold">` carries NO
+  text color; the card surface is `CARD_FLOATING_CLASSES` (dark:bg-zinc-900) and
+  the title inherits the board page's dark-mode text (near-black) → dark-on-dark.
+  The description paragraph right below (:130) HAS `dark:text-zinc-400` — only the
+  title is missing its color. The sibling-overlay heading convention
+  (`ConfirmPopup.tsx:145`) = explicit `text-zinc-700 dark:text-zinc-200`.
+- **The indicator navigates, it does not reopen**: `Board.tsx:197` — `onClick={()
+  => router.visit('/settings?section=agent-runtime')}` (aria-label "open the Agent
+  runtime settings"). The dialog's dismissal state is INTERNAL to
+  `EssentialSetupDialog` (:38-45; `open = incomplete && !dismissed && !saved`, :51;
+  `DISMISSAL_KEY = 'kanbyte:essential-setup-dismissed'`, :27). Board renders it
+  (:241) with just the `incomplete` prop. A "!"-triggered reopen MUST clear/bypass
+  the stored flag or nothing renders; the open state must be lifted / signalled.
+- **The essential-set hook EXISTS**: `SettingKey::ESSENTIAL`
+  (`domain/settings.rs:196` = `&[SettingKey::ProjectDir]`; pinned :885) — the
+  data-driven hook for essential-first ordering + the amber note (current AND
+  future: the set grows → the ordering + note follow).
+- **The Settings nav is registry-ordered**: `Settings.tsx:1276-1312` — groups in
+  registry order (the server's order), with the dedicated Prompts section inserted
+  before Developer (the Developer-last invariant). Essential-first pinning must
+  preserve the Prompts-before-Developer invariant + registry order among the rest.
+- **The row structure** (`Settings.tsx:394-407`): line 1 = label + key chip +
+  source badge (+ a `Badge tone="warning"` "secret" badge convention exists) —
+  the amber essential note rides this area (a warning-tone badge or amber text).
+
+### Batch E decisions
+
+12. **Dialog title dark-mode legibility** — the h2 carries an explicit light/dark
+    text color matching the sibling-overlay heading convention (ConfirmPopup's
+    `text-zinc-700 dark:text-zinc-200` family — the exact tokens are the design
+    system's call). OBSERVABLE: legible on the dark floating card in dark mode;
+    light mode unchanged. The owner tests in DARK mode — every guidance surface
+    is dark-mode correct.
+13. **"!" reopen clears the dismissal PERMANENTLY** — the "!" click removes the
+    stored `kanbyte:essential-setup-dismissed` flag (so the dialog renders) +
+    reopens it. Rationale: dismissal means "not now" (Later/Escape/backdrop); an
+    explicit "!" click is the INVERSE intent ("show me now") — leaving a stale
+    flag would be surprising. If the user closes again, the flag RE-PERSISTS (the
+    no-re-nag doctrine holds); a successful save never sets the flag (unchanged).
+    A session-scoped override was considered + rejected (extra mechanism for
+    marginal benefit; the permanent clear keeps the doctrine coherent).
+14. **The reopen mechanism is the builder's call** — lifted state (Board owns
+    dismissed + forced-open; the dialog becomes controlled) vs an imperative
+    handle (ref + open()) vs a reopen-signal prop. The spec pins the OBSERVABLE:
+    "!" click reopens the dialog even after a manual dismissal; the accessible
+    name matches the reopen action (the current "open the Agent runtime settings"
+    label is updated).
+15. **Essential-first pinning (structural + data-driven)** — every registry group
+    carrying an essential setting (per `SettingKey::ESSENTIAL`) pins to the TOP
+    of the Settings section nav, REGARDLESS of set state (structural — the owner:
+    "the essential config needs to be at the top"); registry order is preserved
+    among the rest + the Prompts-before-Developer invariant is unchanged. Future
+    essential settings' groups lead too (the set grows → the ordering follows).
+    **SCOPE READING (flagged for owner correction at review)**: "at the top" =
+    SECTION/GROUP ordering (the essential group leads the nav), NOT row-order
+    within a section.
+16. **The amber essential note** — an UNSET essential setting's row carries amber
+    (warning-token family — consistent with the "!" indicator + the secret badge)
+    text stating it is essential and has to be filled in; the note CLEARS once
+    set; universal (future essential settings inherit — data-driven). Dark-mode
+    correct. The settings listing exposes which settings are essential (an
+    additive `essential` field on the serialized setting — builder's call; cargo
+    gate applies if the listing grows the field).
+17. **Batch E scope call — AMEND the still-UNPROMOTED delta** (NOT a new stacked
+    change): the "!"-reopen refinement directly contradicts this delta's indicator
+    scenario (click → settings deep link); a new stacked change would promote
+    contradictory ADDED-only pins. The delta is unpromoted (the owner's promotion
+    gate hasn't run) + the dialog-title/prominence refinements belong to the same
+    guidance feature → amend in place (the same doctrine as the F1 correction
+    round + the cycle-2 fold-in). The implementation landed (`309ea74`); the
+    batch-E amendment rides the follow-up build.
 
 ## Decisions
 
@@ -232,22 +318,35 @@ The owner's refinement SUPERSEDES the landed principle:
     ACTIONS (ticket creation named; agent spawn mapped — live_spawn still owns
     readiness), not just saves; browsing stays FREE ("never forces a route").
 
-## Open items for the reviewer (cycle 2)
+## Open items for the reviewer
 
-- **Essential-config subset** (project_dir-only vs the D6 min-set for ticket
-  creation): the lean is project_dir-only (rationale §Essential config); the
-  min-set extension is a recorded one-line option. CONFIRM or redirect.
-- **The dependent-actions map** (ticket creation → project_dir; dependent saves →
-  prerequisites; prompts doors → project_dir; agent spawn → live_spawn owns
-  readiness; default_assigned membership kept). CONFIRM.
-- **The sign-posting shape** (actionable message + link per action; the amber
-  indicator as the ambient persistent sign-post; New Brief disabled-with-reason vs
-  error-on-attempt = the design's call, observable pinned). CONFIRM.
-- **The supersession mechanism under ADDED-only** (record the supersession here +
-  flag the main :153 language for the promotion pass; the builder updates the
-  first_start.rs comment). CONFIRM or redirect.
-- **The indicator spec** (show/placement/destination/treatment; additive, pinned
-  header order intact). CONFIRM.
-- **The merged req 2** (dialog + indicator as ONE "Essential-config guidance"
-  requirement — the owner frames them as one guidance surface). CONFIRM the
-  structure (vs splitting into a third requirement).
+### Cycle-2 points — ALL CONFIRMED (cycle-2 green light, no fold-ins)
+
+- ~~Essential-config subset (project_dir-only vs D6 min-set)~~ — CONFIRM (project_dir-only lean; the min-set extension recorded as a one-line option).
+- ~~The dependent-actions map~~ — CONFIRM.
+- ~~The sign-posting shape~~ — CONFIRM.
+- ~~The supersession mechanism under ADDED-only~~ — CONFIRM.
+- ~~The indicator spec (cycle-2 shape)~~ — CONFIRM (SUPERSEDED by batch E's reopen — see §Batch E).
+- ~~The merged req 2~~ — CONFIRM (batch E ADDS a third requirement — essential-config prominence — without splitting req 2).
+
+### Batch E points (NEW — adjudicate)
+
+- **The dialog title dark-mode fix** (explicit light/dark color, sibling-overlay
+  convention; dark-mode correct). CONFIRM or redirect.
+- **The "!" reopen clears the dismissal PERMANENTLY** (decision 13 — the inverse-
+  intent rationale; closing again re-persists; a save never sets the flag) vs a
+  session-scoped override (considered + rejected). CONFIRM or redirect.
+- **The reopen mechanism is the builder's call** (lifted state vs imperative
+  handle vs signal prop; observable pinned). CONFIRM.
+- **Essential-first pinning is STRUCTURAL + data-driven** (decision 15 — the
+  essential group leads regardless of set state; future essential settings'
+  groups lead too; Prompts-before-Developer invariant preserved). CONFIRM or
+  redirect.
+- **The SCOPE READING** — "at the top" = SECTION/GROUP ordering, NOT row-order
+  within a section (decision 15). CONFIRM or flag for owner correction.
+- **The amber essential note** (decision 16 — warning-token, per-row when unset,
+  clears when set, universal, dark-mode correct; the additive `essential` field
+  on the listing = builder's call). CONFIRM.
+- **The batch E scope call** — AMEND the still-unpromoted delta (decision 17 —
+  the reopen contradiction + the single-promotion coherence). CONFIRM or redirect
+  (a new stacked change would promote contradictory pins).
