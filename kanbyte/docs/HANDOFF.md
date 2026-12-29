@@ -35,6 +35,21 @@ review).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
+## Overnight delegation (2026-12-29 — owner AFK, "you are in charge")
+
+Owner directive #1 (verbatim): "after this batch of work is done you have the green light to review smokes to make sue they are relevent still for this itteration of the app, then yopu have the green light to run them, and have the green light to validite issues by verifying they are real and then fix them, test edit smokes or create new runs, rerun, keep goin until all is good. reen light for all of it. human afk you are in charge, see you in the morning"
+
+Owner directive #2 (project_dir, verbatim): "if you need to set project path et it to \"/home/adam/work/kanbyte-workspaces/KB-3\" - do not let this block anything you write this config if you need it. human is afk and expects all this work to be compelted autonomuoly over nigh"
+
+Scope of the delegation (effective after Batch F lands + redeploys):
+
+1. **Smoke relevance review** — `LIVE_SMOKE_RUNBOOK.md` + `E2E_FLOW_TEST_PLAN.md` checked against the current app iteration; stale steps updated (smoke-workstream artifacts = coordinator-direct per "test edit smokes or create new runs").
+2. **Smoke run** — the runbook's "owner-triggered + owner-present" rule is DELEGATED to the coordinator for this window (the owner's verbatim words supersede it for this run). Scope A first; Scope B at coordinator discretion if A passes cleanly. The ABORT criteria still bind (stray agents after cleanup · session count > estimate +50% · app 500s · agent misbehavior → stop, clean up, morning report). Cleanup is part of the run (A8); runs are never hard-deleted.
+3. **Issue loop** — smoke-found issues validated as REAL (reproduced) before fixing; fix; edit/create smoke runs; re-run; iterate until good. Product-code fixes ride the lane pipeline per the standing rules; small no-delta-class fixes may land directly per the `bc123a1`/`869fd2c` precedent with the delegation recorded in the commit.
+4. **project_dir — SET per owner directive #2**: `/home/adam/work/kanbyte-workspaces/KB-3` (KB-3/work created mirroring the KB-1/KB-2 convention). Written to the kanbyte.env file tier (gitignored; "write this config if you need it") + the server restarted to pick it up (PID 890008, /up 200; the settings API resolves it `source: file`, `essential: true`; the board prop reads `essentialConfigIncomplete: false` → the guidance dialog + amber indicator are retired now that the essential config is complete — correct UX). The runbook precondition-6 hard gate is SATISFIED. The owner can clear/re-set it via the UI in the morning.
+5. **Overnight auth bootstrap**: `KANBYTE_SEED_TOKEN` generated (openssl rand -hex 24) → the serve env + `/tmp/opencode/kanbyte-seed-token` (600; env-only, never committed — N2 hygiene). `OPENCODE_PASSWORD` re-derived from `~/.config/opencode/service.json` into the serve env at each restart. **EVERY future restart tonight MUST carry both envs**: `kill $(pgrep -x kanbyte)` → `setsid nohup env SERVER_HOST=0.0.0.0 KANBYTE_SEED_TOKEN="$(cat /tmp/opencode/kanbyte-seed-token)" OPENCODE_PASSWORD="$(jq -r .password ~/.config/opencode/service.json)" ./target/debug/kanbyte serve` (NEVER pkill -f). The app-root `.env` (2336 bytes, Dec 21) exists and the server reads it (DB etc.); `config/.env` does NOT exist on this host (the DEPLOYMENT.md mention is aspirational — secrets are env-only).
+6. **Promotion stays PARKED** — the owner-gated milestone decision is NOT covered by this delegation (the owner's words scope to the smoke workstream). Never promote unprompted.
+
 ## Current state (all verified at refresh)
 
 - **Head**: `f820aef` (the spec lane commits concurrently — ALWAYS
