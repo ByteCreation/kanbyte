@@ -186,6 +186,11 @@ all-caps role token.
 
 ## D4 — Logo: vector "Kb" monogram
 
+> **SUPERSEDED (2026-12-29) by D8** — the owner rejected the hand-authored
+> geometric monogram as "childish"; the signed-off redesign (Inter outlined
+> wordmark + Kb mini + #2563eb accent bar) is D8. D4's text is PRESERVED for
+> history; its "geometric monogram" constraints are RETIRED.
+
 Owner ruling: a clean geometric VECTOR monogram ("Kb" mark) in the brand palette,
 NOT AI-generated raster. Constraints:
 - Geometric "Kb" monogram (K-cap + b-lower).
@@ -218,6 +223,11 @@ default fallback brand-consistent too. **Builder decides + RECORDS the decision.
 
 Verification: the served head emits the icon links (e2e pin if cheap).
 
+(Post-correction D8: the integration surface is UNCHANGED — same four files +
+same head `<link>` tags; the "Kb mark" they carry is now the D8 MINI mark. The
+e2e head-link pins board.spec.ts:26-32 survive — they pin the tags/hrefs, not the
+mark's design.)
+
 ## D6 — GLOSSARY: in-place correction + rename entry (ADJUDICATED)
 
 **RULING (reviewer): CONFIRMED** — new entries (add-only): the short form "Kb" +
@@ -237,6 +247,129 @@ Branding is grounded in the same heuristics as the design system:
   recognizable.
 - **H8 aesthetic & minimalist design**: a clean geometric monogram (not decorative
   noise).
+
+## D8 — Logo redesign correction round (owner sign-off 2026-12-29)
+
+**VEHICLE — DECISION: fold as a CORRECTION ROUND into THIS change** (NOT a new
+eighth change). SPEC-REVIEWER adjudicates confirmation. Justification:
+- **SINGLE SOURCE OF TRUTH**: this change's unpromoted `branding` delta is the
+  ONLY spec source pinning the logo (the "Brand logo" + "Website icon" ADDED
+  requirements). The redesign corrects that source IN PLACE — no duplication, no
+  cross-change stacking, no contradiction between two unpromoted changes both
+  specifying the logo.
+- **STAYS ADDED-ONLY**: the correction edits this change's OWN ADDED requirements
+  in place (they are not yet in main). Operative facts: NO MODIFIED-against-main,
+  NO new change directory (the active-change count stays at seven), and
+  `openspec validate --all --strict` stays green (17 items). The branding delta
+  remains ADDED-only within its own unpromoted change. (The older "archive stays
+  empty" framing is stale — promotion pass `7649642` already archived the
+  21-change stack, per HANDOFF — but it is irrelevant here: this round adds no
+  MODIFIED delta and no new directory.)
+- **PRECEDENT**: the D3 completeness fold (commit 4f71143) folded a post-landing
+  correction into THIS change — the established correction-round pattern. The
+  coordinator's brief offers the fold as the first option.
+- **PROMOTION ORDER UNCHANGED**: branding stays SIXTH; the signed-off logo rides
+  along (when branding promotes, the approved logo spec lands). A new eighth
+  change would add a promotion slot + a stacking dependency on branding (and
+  would still have to edit this delta or duplicate/contradict it).
+- **EXCLUSIONS CARRY OVER**: the "Brand name and short form" requirement (R1a
+  wire value, KB- prefix, KANBYTE_* env) is UNCHANGED — the correction inherits
+  it; a new change would have to restate the carry-over exclusions.
+
+Counter-consideration (recorded honestly): the branding implementation landed
+(28df5e3) + was admitted; the correction round re-opens tasks.md with new asset
+tasks. That is what a correction round IS — the change is unpromoted, so its spec
+is still LIVE (the deltas have not landed in main). The D3-fold precedent
+confirms post-landing spec corrections to this change are the accepted pattern.
+
+**D4 SUPERSESSION**: the D4 monogram design (geometric hand-authored "Kb",
+primary blue + zinc, static two-colour) is SUPERSEDED by the signed-off redesign
+below. D4's text is PRESERVED (design.md records history); its "geometric
+monogram" constraints are retired.
+
+**THE SIGNED-OFF DESIGN** (owner, 2026-12-29, after iteration — the current
+hand-authored monogram is REJECTED as "childish"; the logo must read
+professional / stylish / trustworthy):
+- **Typeface: INTER** (the bytecreation.co.uk face), shipped as **OUTLINED vector
+  paths** — font-independent; the logo SHALL NOT depend on a runtime webfont.
+  (NOTE: the app head loads Instrument Sans/Serif from fonts.bunny.net — the logo
+  must NOT use those or ANY webfont; the Inter glyphs are outlined + baked into
+  SVG paths.)
+- **FULL logo = wordmark ONLY**: "Kanbyte" with "Kan" at weight **700** + "byte"
+  at weight **300** (strong/light split), SINGLE ink colour. NO monogram, NO
+  accent bar in the full logo.
+- **MINI logo (favicon mark) = "Kb" monogram**: "K" at weight **700** (bold) +
+  "b" at weight **300** (de-bolded/light), PLUS **ONE accent underline bar** in
+  brand blue **#2563eb**. The LIGHT version is "the light logo" (the ONLY light
+  version); a DARK counterpart (off-white ink #E8E6E1, same blue bar) exists for
+  theme.
+- **Ink**: light mode charcoal **#191C1F**; dark mode off-white **#E8E6E1**.
+  Accent bar **#2563eb** in both.
+- **Theme-aware** (light + dark); **crisp at favicon sizes 16/32/48**.
+- **Reference language**: bytecreation.co.uk (restrained mark + one sparing
+  accent + clean typography).
+
+**DELIVERABLE SURFACE** (replaces the current hand-authored monogram assets):
+- `public/favicon.svg` (Kb mini mark), `favicon.ico` (16/32/48),
+  `favicon-32x32.png`, `apple-touch-icon.png`. The head `<link>` tags
+  (resources/views/app.html) KEEP pointing at these (unchanged hrefs — the e2e
+  pins board.spec.ts:26-32 survive).
+- The full wordmark is a new surface ONLY if/where a header/brand mark is used;
+  the CURRENT landed scope is **favicon-only** (no header mark) — do NOT add a
+  header mark unprompted.
+
+**DECIDE (builder + reviewer) — the dark-version mechanism**: the surface is the
+four files + the head links "keep pointing at these"; the owner wants theme-aware
+(light + dark) with a dark counterpart. Candidate mechanisms: (a) favicon.svg
+with an embedded `prefers-color-scheme` media query (SVG `<style>` supports it);
+(b) a separate dark asset + a `<link media="(prefers-color-scheme: dark)">` tag
+("keep pointing at these" could admit an added dark tag); (c) PNG/ico light-only
++ the SVG carries the theme. **CONSTRAINT (not mechanism)**: theme-aware; the
+light version is the only light version; dark = off-white ink #E8E6E1 + same
+#2563eb bar; crisp at 16/32/48 in both. The builder records the decision (like
+D5's favicon.ico replace-or-keep); the reviewer adjudicates if the mechanism is
+constrained.
+
+**SPEC-REVIEWER note (N3, 2026-12-29)**: the favicon is a SEPARATE document —
+it CANNOT see the app's in-app theme toggle (the `.dark` class on `<html>` does
+not propagate to it). Candidates (a)/(b)/(c) all deliver theme-awareness via the
+OS/browser `prefers-color-scheme` — the favicon's dark variant activates on OS
+dark mode, NOT on the app's Settings toggle. A 4th option (d) — swap the
+`<link>` href on theme change via JS — exists but is heavier and likely beyond
+intent. The OS-prefers-color-scheme reading is the standard, sufficient one;
+the builder records which the owner intends at implementation so the expectation
+is set.
+
+**EXCLUSIONS (carry over — must NOT change)**: the event-actor wire value
+"KanByte agent" (event_log.rs:28; parsed scoped_token_auth.rs:62 +
+sqlite/events.rs:45); the "KB-" ticket-reference prefix; the `KANBYTE_*` env
+identifiers. Brand name "Kanbyte"; short form "Kb" = brand abbreviation only.
+The correction is **asset-only (public/) + GLOSSARY + openspec — ZERO src/**
+(E-gate OUT; no endpoint/wire/scope/event change; cargo NOT required).
+
+**GLOSSARY (builder task — add-only)**: the "Brand logo" entry (:9) pins the
+former design → a SUPERSESSION NOTE records the redesign (the hand-authored
+geometric monogram is rejected/superseded; the new = Inter outlined wordmark +
+Kb mini + #2563eb accent bar; ink #191C1F/#E8E6E1; theme-aware; favicon-only
+surface kept). The "Brand name" (:8) + "Website icon" (:10) entries remain
+accurate (the short form Kb + the favicon surface are unchanged) — no supersession
+needed there (builder verifies).
+
+**HCI grounding (D7 carries over)**: **H8 aesthetic & minimalist design** (the
+bytecreation reference: restrained mark + one sparing accent + clean typography —
+the redesign refines the mark within the same H8 frame); **H6 recognition** (a
+professional/trustworthy mark); **H4 consistency** (the #2563eb accent = the
+brand blue / design-system primary token). D7's "geometric monogram" phrasing is
+superseded by the Inter-based wordmark + mini; the H8 principle (restrained,
+clean, not decorative noise) HOLDS.
+
+**Spec deltas (authored by the spec-writer in this correction round)**: the
+"Brand logo" requirement is REWRITTEN in place (the logo system: Inter outlined
+wordmark + Kb mini + accent bar + ink/theme/crisp constraints + favicon-only
+surface); the "Website icon uses the logo" requirement gets a mini-mark precision
+update (the favicon uses the MINI mark; the surface/links are unchanged); the
+"Brand name and short form" requirement is UNCHANGED. All remain ADDED requirements
+of the unpromoted `branding` capability (no MODIFIED-against-main).
 
 ## Resolved decisions (reviewer verdict 2026-12-27: GREEN LIGHT subject to R1)
 

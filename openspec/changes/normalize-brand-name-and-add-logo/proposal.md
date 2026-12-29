@@ -22,6 +22,13 @@ Owner rulings (via coordinator, 2026-12-27):
 
 ## What Changes
 
+> **CORRECTION ROUND (2026-12-29, owner sign-off)**: the logo design landed in
+> 28df5e3 was REJECTED as "childish"; the signed-off redesign (Inter outlined
+> wordmark + "Kb" mini + #2563eb accent bar, theme-aware) folds INTO this change
+> as a correction round (design.md D8; tasks.md §8). Brand-name normalization +
+> exclusions are UNCHANGED. The spec deltas' logo requirements are rewritten in
+> place (still ADDED — the capability is unpromoted).
+
 - **Brand-name normalization (full consistency).** "KanByte" → "Kanbyte" across
   the FULL rename surface: UI display strings (page titles, headings, dialog
   copy), code comments, product docs (GLOSSARY, AGENT_API, deployment docs),
@@ -32,7 +39,8 @@ Owner rulings (via coordinator, 2026-12-27):
   the ticket-reference prefix "KB-".
 - **Brand short form "Kb".** K-cap + b-lower wherever the brand is abbreviated
   (the logo monogram; the convention is established for any future abbreviation).
-- **Brand logo — vector "Kb" monogram.** A clean geometric SVG monogram in the
+- **Brand logo — vector "Kb" monogram** *(superseded by the 2026-12-29
+  correction round — D8)*. A clean geometric SVG monogram in the
   brand palette (primary blue + zinc, theme-aware), crisp at 16px (favicon
   legibility is the hard constraint). Authored by the builder; lives in `public/`
   (`favicon.svg`). **NO header brand mark** (not requested — the owner asked for
@@ -47,7 +55,8 @@ Owner rulings (via coordinator, 2026-12-27):
 - **Capabilities**: a NEW `branding` capability (ADDED-only — the known-clean
   pattern; no stacking).
   - `branding` (NEW): 3 ADDED requirements — brand name + short form (casing +
-    scope + exclusions); brand logo (vector Kb monogram); website icon (favicon
+    scope + exclusions); brand logo (vector Kb monogram — superseded by the
+    2026-12-29 correction round, D8); website icon (favicon
     integration).
   - **No MODIFIED deltas needed.** The 20 "KanByte" mentions across the 6 main
     specs (agent-integration 12, board-ui 2, pipeline-orchestration 2,

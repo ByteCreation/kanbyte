@@ -124,6 +124,28 @@
 - [x] 7.5 No live agents spawned; dev :8000 + live_spawn gate untouched during
   gates; scheduler sweep OFF.
 
+## 8. Correction round — logo redesign (owner sign-off 2026-12-29; design.md D8)
+
+- [ ] 8.1 Author the signed-off logo assets: Inter OUTLINED to SVG paths (no
+  webfont dependency). `public/favicon.svg` = the MINI mark ("Kb": K 700 +
+  b 300 + ONE #2563eb accent underline bar); theme-aware (light ink #191C1F /
+  dark ink #E8E6E1, same bar). Record the dark-version mechanism (design.md D8
+  DECIDE). Rebuild `favicon.ico` (16/32/48), `favicon-32x32.png`,
+  `apple-touch-icon.png` from the new mini. The full wordmark ("Kan" 700 +
+  "byte" 300, single ink, no bar) ships ONLY where a brand mark is placed —
+  current scope is FAVICON-ONLY; no header mark unprompted. The head `<link>`
+  tags (resources/views/app.html) keep the same hrefs (the
+  board.spec.ts:26-32 pins survive).
+- [ ] 8.2 GLOSSARY.md: supersession note on the "Brand logo" entry (the
+  hand-authored geometric monogram rejected/superseded by the signed-off
+  redesign — add-only: append, do NOT delete). Verify "Brand name" +
+  "Website icon" remain accurate.
+- [ ] 8.3 Verify the EXCLUSIONS are untouched (event-actor wire value
+  "KanByte agent", the KB- prefix, KANBYTE_* env) — asset-only round, ZERO
+  src/; re-run the gate (cargo NOT required — E-gate OUT).
+- [ ] 8.4 Rebuild the frontend bundle + re-run the Playwright pin
+  (board.spec.ts:26-32). Strays 0/0 before/after.
+
 ## Promotion note (for the coordinator)
 
 STRICT promotion order: `redesign-single-ticket-lifecycle` FIRST →
