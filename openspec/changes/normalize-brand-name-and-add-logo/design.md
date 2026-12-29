@@ -340,6 +340,19 @@ intent. The OS-prefers-color-scheme reading is the standard, sufficient one;
 the builder records which the owner intends at implementation so the expectation
 is set.
 
+**DECIDED (builder, 2026-12-29) — dark-version mechanism: candidate (a)**: an
+embedded `@media (prefers-color-scheme: dark)` query inside
+`public/favicon.svg` (its `<style>` block flips `.ink` #191C1F → #E8E6E1; the
+accent bar stays #2563eb in both). Rationale: honours "the head links keep
+pointing at these" with ZERO added `<link>` tags (app.html untouched — the
+board.spec.ts:26-32 pins survive); no JS href-swap (option (d), out of intent
+per N3); the raster fallbacks (`favicon.ico` 16/32/48, `favicon-32x32.png`,
+`apple-touch-icon.png` 180 on the zinc-50 tile) bake the LIGHT ink — they are
+the legacy surfaces for contexts that cannot evaluate the media query, and
+light is the app's default theme reading. Crispness at 16/32/48 verified by
+native per-size rasterization of the OUTLINED Inter paths (no webfont resolved
+at render time — the SVG is font-independent).
+
 **EXCLUSIONS (carry over — must NOT change)**: the event-actor wire value
 "KanByte agent" (event_log.rs:28; parsed scoped_token_auth.rs:62 +
 sqlite/events.rs:45); the "KB-" ticket-reference prefix; the `KANBYTE_*` env
