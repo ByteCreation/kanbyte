@@ -7,13 +7,13 @@ package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and
 package `9207451` + implementation `a0a1005` landed; design-system package
 `3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed; branding
 package `b7b1a37` + implementation `28df5e3` landed; settings-polish package `27c181f` +
-implementation `7c19823` landed).** Read this first in any
+implementation `7c19823` landed; AMENDED 2026-12-29 (logo-redesign correction round: spec `8fbeea6` + implementation `4fd508e` landed — the owner-signed-off Inter-outlined Kb mini mark replaces the rejected geometric monogram; dev :8000 restarted post-reboot, PID 203962, all four favicon assets served current)).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `7c19823` (local = origin; the spec lane commits concurrently — ALWAYS
+- **Head**: `4fd508e` (local = origin; the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
@@ -26,7 +26,7 @@ in a fully landed, deployed, verified state.
   + correction round `58642de` + fold `f419d7f` + §9 correction round
   `c38460b` (D4b theme-toggle revert + D9 disabled-Save legibility) + HANDOFF
   `2641fab` + branding package `b7b1a37` + **implementation `28df5e3`** (the
-  owner's brand directive: KanByte → Kanbyte + Kb monogram + favicon) + HANDOFF `3231548` + D3 fold `4f71143` (branding design.md completeness + {EM} defect fix) + settings-polish package `27c181f` + **implementation `7c19823`** (the owner's five-item settings UI polish). This
+  owner's brand directive: KanByte → Kanbyte + Kb monogram + favicon) + HANDOFF `3231548` + D3 fold `4f71143` (branding design.md completeness + {EM} defect fix) + settings-polish package `27c181f` + **implementation `7c19823`** (the owner's five-item settings UI polish) + logo-redesign correction spec `8fbeea6` + **implementation `4fd508e`** (the owner's signed-off Inter logo, replacing the geometric monogram). This
   HANDOFF amendment follows as the next docs commit (the `6f2c5ad` pattern: the
   snapshot records the head, not its own commit).
 - **Promotion pass already happened**: `7649642` promoted the 21-change stack
@@ -78,7 +78,7 @@ in a fully landed, deployed, verified state.
   → "KB-7 Kanbyte", CLI, docs, specs) + the "Kb" brand-abbreviation + a
   hand-authored geometric "Kb" monogram (SVG + 32x32 PNG + apple-touch-icon
   links in the head; favicon.ico REPLACED with the Kb mark at 16/32/48; NO
-  header mark — favicon-only scope). EXCLUSIONS held: the "KanByte agent"
+  header mark — favicon-only scope). SUPERSEDED 2026-12-29: the geometric monogram was rejected by the owner as childish; the correction round (spec `8fbeea6` + implementation `4fd508e`) replaces it with the signed-off Inter design — full wordmark "Kanbyte" (Kan 700 / byte 300, single ink, no monogram/bar) + mini "Kb" (K 700 / b 300 + one #2563eb accent bar), theme-aware ink (#191C1F light / #E8E6E1 dark), outlined vector paths, crisp 16/32/48; favicon-only scope held; app.html icon links unchanged; gate: validate 17/17, Playwright 70/70, strays 0/0 ×2, zero src/. EXCLUSIONS held: the "KanByte agent"
   event actor (wire identifier — byte-identical, empty diffs on all four
   wire files), all KANBYTE_* env identifiers (counts match HEAD; the flagged
   transient sed incident fully reversed), the KB- ticket prefix. Src
