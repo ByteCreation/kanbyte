@@ -1,8 +1,8 @@
 import { Head, router } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
-import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
+import { MoonIcon, RefreshIcon, SunIcon, XIcon } from '../components/board/icons';
 import { Badge } from '../components/ui/Badge';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
@@ -156,6 +156,22 @@ function SaveStatus({ status, testId }: { status: FieldStatus | undefined; testI
     );
 }
 
+/** Whether a `GET /api/models` body carries at least one model name — the
+ *  listing OR the readable server default (the D8 option construction's two
+ *  rungs). The failure-surfacing trigger's truth (surface-model-retrieval-
+ *  failures): "No models found" means NO dropdown option would render — an
+ *  empty listing AND no readable default. */
+function discoveryHasModelNames(body: ModelDiscovery | null): boolean {
+    if (body === null) {
+        return false;
+    }
+    if (body.models.length > 0) {
+        return true;
+    }
+    const fallback = body.default;
+    return fallback !== null && typeof fallback['providerID'] === 'string' && typeof fallback['modelID'] === 'string';
+}
+
 /** The group name's testid slug ('Agent runtime' → 'agent-runtime'). */
 function slug(group: string): string {
     return group.toLowerCase().replace(/\s+/g, '-');
@@ -208,6 +224,9 @@ function SettingDraft({
     setting,
     poolNames,
     discovery,
+    modelError,
+    modelsRetrying,
+    onRetryModels,
     draft,
     status,
     sourceOverride,
@@ -223,6 +242,14 @@ function SettingDraft({
      *  is in flight or degraded (the manual entry stays available — never a
      *  dead end). */
     discovery: ModelDiscovery | null;
+    /** The model-retrieval failure's {status-code} token
+     *  (surface-model-retrieval-failures) — null while the retrieval stands
+     *  good; drives the `opencode_model` row's refresh icon + amber error. */
+    modelError: string | null;
+    /** The retry in flight (the refresh icon disables while it runs). */
+    modelsRetrying: boolean;
+    /** The refresh icon's handler — re-runs the retrieval IN PLACE. */
+    onRetryModels: () => void;
     draft: string;
     /** The per-field save outcome (§9.3) — undefined until the field's first
      *  save result. */
@@ -423,6 +450,26 @@ function SettingDraft({
                                 ))}
                             </SelectInput>
                         )}
+                        {/* The model-retrieval failure surfacing
+                            (surface-model-retrieval-failures): the refresh icon
+                            sits BESIDE the picker — or, on a hard failure where
+                            the picker is hidden, beside the manual entry — and
+                            re-runs the `GET /api/models` retrieval IN PLACE (no
+                            page reload). The graceful fallbacks stay
+                            (never a dead end): the manual entry remains during
+                            the surfacing. */}
+                        {setting.key === 'opencode_model' && modelError !== null && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                icon={<RefreshIcon />}
+                                onClick={onRetryModels}
+                                disabled={modelsRetrying}
+                                aria-label="Refresh the discovered models"
+                                title={modelsRetrying ? 'Refreshing the model list…' : 'Refresh the model list'}
+                                data-testid="settings-model-refresh"
+                            />
+                        )}
                         {effectiveSource === 'file' && (
                             <ConfirmPopup
                                 triggerTestId={`settings-clear-${setting.key}`}
@@ -440,6 +487,20 @@ function SettingDraft({
                     </span>
                 )}
             </div>
+
+            {/* The amber model-retrieval error (surface-model-retrieval-
+                failures): the warning-text token (NEVER a hardcoded colour —
+                the Design system's amber = warning role) carries the owner's
+                literal template; {status-code} is the retrieval's ACTUAL HTTP
+                status ("network" when the fetch threw — no status exists).
+                BENEATH the dropdown; the manual entry stays (never a dead
+                end), and the passive settings-model-warning text coexists
+                below (the recorded call). */}
+            {setting.key === 'opencode_model' && modelError !== null && (
+                <p data-testid="settings-model-error" className="text-xs text-warning-text">
+                    Error: {modelError}. No models found. Refresh to try again.
+                </p>
+            )}
 
             {/* Line 2 (D2/D6): the visible description — what the setting
                 does, left-aligned beneath the name/control row. */}
@@ -754,6 +815,9 @@ function StagePromptRow({
     status,
     sourceOverride,
     discovery,
+    modelError,
+    modelsRetrying,
+    onRetryModels,
     onContentEdit,
     onModelEdit,
     onRestored,
@@ -777,6 +841,15 @@ function StagePromptRow({
      *  second fetch): the selector's options; null while in flight or degraded
      *  (the "Use default" option stays — never a dead end). */
     discovery: ModelDiscovery | null;
+    /** The model-retrieval failure's {status-code} token
+     *  (surface-model-retrieval-failures) — drives this row's refresh icon +
+     *  amber error beneath the selector (the row shows NO warning on failure
+     *  today; this ADDS it — task 2.2). */
+    modelError: string | null;
+    /** The retry in flight (the refresh icon disables while it runs). */
+    modelsRetrying: boolean;
+    /** The refresh icon's handler — re-runs the retrieval IN PLACE. */
+    onRetryModels: () => void;
     /** The content editor's edit (DEBOUNCED save — §9.1): writes the draft +
      *  schedules the ~1s-idle PUT. */
     onContentEdit: (stage: string, value: string) => void;
@@ -921,8 +994,34 @@ function StagePromptRow({
                             </option>
                         ))}
                     </SelectInput>
+                    {/* The model-retrieval failure surfacing
+                        (surface-model-retrieval-failures task 2.2 — the row
+                        shows NO warning on failure today; this ADDS it): the
+                        refresh icon sits BESIDE the selector and re-runs the
+                        retrieval IN PLACE. "Use default" stays (never a dead
+                        end). */}
+                    {modelError !== null && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={<RefreshIcon />}
+                            onClick={onRetryModels}
+                            disabled={modelsRetrying}
+                            aria-label={`Refresh the discovered models for the ${prompt.stage} prompt`}
+                            title={modelsRetrying ? 'Refreshing the model list…' : 'Refresh the model list'}
+                            data-testid={`stage-prompt-model-refresh-${prompt.stage}`}
+                        />
+                    )}
                 </span>
             </div>
+            {/* The amber error (BENEATH the selector — the same token + the
+                owner's literal template as the settings row's; {status-code}
+                the retrieval's actual HTTP status). */}
+            {modelError !== null && (
+                <p data-testid={`stage-prompt-model-error-${prompt.stage}`} className="text-xs text-warning-text">
+                    Error: {modelError}. No models found. Refresh to try again.
+                </p>
+            )}
             <TextArea
                 value={value}
                 onChange={(event) => onContentEdit(prompt.stage, event.target.value)}
@@ -973,6 +1072,9 @@ function StagePromptsPane({
     statuses,
     sourceOverrides,
     discovery,
+    modelError,
+    modelsRetrying,
+    onRetryModels,
     onContentEdit,
     onModelEdit,
     onRestored,
@@ -993,6 +1095,15 @@ function StagePromptsPane({
     /** The SHARED page-level `GET /api/models` discovery (task 5.2 — no
      *  second fetch): the rows' model selectors' options. */
     discovery: ModelDiscovery | null;
+    /** The model-retrieval failure's {status-code} token
+     *  (surface-model-retrieval-failures) — every row's selector surfaces it
+     *  (ONE shared fetch feeds them all; the surfacing rides the shared
+     *  outcome). */
+    modelError: string | null;
+    /** The retry in flight (the refresh icons disable while it runs). */
+    modelsRetrying: boolean;
+    /** The refresh icons' handler — re-runs the retrieval IN PLACE. */
+    onRetryModels: () => void;
     /** The content editor's edit (DEBOUNCED — §9.1). */
     onContentEdit: (stage: string, value: string) => void;
     /** The model selector's edit (IMMEDIATE — §9). */
@@ -1086,6 +1197,9 @@ function StagePromptsPane({
                             status={statuses[`prompt:${prompt.stage}`]}
                             sourceOverride={sourceOverrides[prompt.stage]}
                             discovery={discovery}
+                            modelError={modelError}
+                            modelsRetrying={modelsRetrying}
+                            onRetryModels={onRetryModels}
                             onContentEdit={onContentEdit}
                             onModelEdit={onModelEdit}
                             onRestored={onRestored}
@@ -1224,24 +1338,60 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // on mount (a live query — the listing is NOT cached); the graceful ladder
     // means a failed/degraded fetch leaves the picker empty and manual entry
     // available. The endpoint answers `{models, default, location, warning}`.
+    //
+    // Failure surfacing + retry (surface-model-retrieval-failures): the fetch
+    // captures the outcome — a HARD FAILURE (non-ok response / network error)
+    // or an EMPTY LISTING (no model name from the listing NOR a readable
+    // default) sets `modelError`, the amber error's {status-code} token: the
+    // retrieval's ACTUAL HTTP status (the common graceful-ladder mode is 200 +
+    // empty + warning, so the status then reads 200 — faithful to the owner's
+    // literal pin), or "network" when the fetch threw (no status exists — the
+    // recorded builder decision, task 1.2). The refresh icon re-runs this IN
+    // PLACE (no router.reload(); task 1.1); success populates the dropdowns
+    // and clears the error (task 2.3). The passive settings-model-warning text
+    // COEXISTS (recorded decision, task 2.4 — subsuming it would lose its
+    // diagnostic; the empty-listing body stays in `discovery` so its warning
+    // keeps rendering alongside the amber error).
     const [discovery, setDiscovery] = useState<ModelDiscovery | null>(null);
-    useEffect(() => {
-        let cancelled = false;
-        fetch('/api/models', { headers: { Accept: 'application/json' } })
-            .then((response) => (response.ok ? response.json() : null))
-            .then((body: ModelDiscovery | null) => {
-                if (!cancelled && body !== null) {
-                    setDiscovery(body);
-                }
-            })
-            .catch(() => {
-                // Network-level failure only (the endpoint never errors on the
-                // server side): the picker stays hidden, manual entry stands.
-            });
-        return () => {
-            cancelled = true;
-        };
+    const [modelError, setModelError] = useState<string | null>(null);
+    const [modelsRetrying, setModelsRetrying] = useState(false);
+
+    const loadModels = useCallback(async (): Promise<void> => {
+        setModelsRetrying(true);
+        try {
+            const response = await fetch('/api/models', { headers: { Accept: 'application/json' } });
+            if (!response.ok) {
+                // Hard failure: the dropdowns carry no models — discovery drops
+                // to null (the picker hides / the stage selectors keep "Use
+                // default") and the status + retry surface.
+                setDiscovery(null);
+                setModelError(String(response.status));
+                return;
+            }
+            const body = (await response.json()) as ModelDiscovery;
+            if (!discoveryHasModelNames(body)) {
+                // Empty listing: the body STAYS in discovery so the passive
+                // warning text (reading discovery.warning) coexists with the
+                // amber error (the recorded coexist call).
+                setDiscovery(body);
+                setModelError(String(response.status));
+                return;
+            }
+            setDiscovery(body);
+            setModelError(null);
+        } catch {
+            // Network-level failure (no HTTP status): the recorded fallback is
+            // "network" — it fills the amber template's {status-code} slot.
+            setDiscovery(null);
+            setModelError('network');
+        } finally {
+            setModelsRetrying(false);
+        }
     }, []);
+
+    useEffect(() => {
+        void loadModels();
+    }, [loadModels]);
 
     // The flush-cache report (add-file-driven-config D3/D8): the Developer
     // group's button re-reads kanbyte.env into the process cache — the ONLY
@@ -1698,6 +1848,9 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                     statuses={fieldStatus}
                                     sourceOverrides={promptOverrides}
                                     discovery={discovery}
+                                    modelError={modelError}
+                                    modelsRetrying={modelsRetrying}
+                                    onRetryModels={loadModels}
                                     onContentEdit={onPromptContentEdit}
                                     onModelEdit={onPromptModelEdit}
                                     onRestored={onPromptRestored}
@@ -1733,6 +1886,9 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                                         setting={setting}
                                                         poolNames={poolNames}
                                                         discovery={discovery}
+                                                        modelError={modelError}
+                                                        modelsRetrying={modelsRetrying}
+                                                        onRetryModels={loadModels}
                                                         // The theme row's value IS the
                                                         // live theme state (§9.2 — the
                                                         // optimistic path's select); every

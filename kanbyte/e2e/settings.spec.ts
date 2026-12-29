@@ -1344,6 +1344,154 @@ test('a long discovered-model name never overflows the Agent runtime pane (row: 
     }
 });
 
+// -- surface-model-retrieval-failures (owner directive 2026-12-29): the
+// model-retrieval failure surfacing — a failed/empty `GET /api/models`
+// surfaces a REFRESH ICON beside each affected dropdown + amber text beneath
+// ("Error: {status-code}. No models found. Refresh to try again." — the
+// warning-text token, the owner's literal template; {status-code} the
+// retrieval's ACTUAL HTTP status) on BOTH dropdown families (the settings-row
+// picker + the stage-prompt selectors). The icon retries IN PLACE (no
+// full-page refresh); success populates + clears. The graceful fallbacks
+// (manual entry / "Use default") stay throughout — never a dead end. The
+// suite's fault-injection family (page.route at the network edge) carries the
+// failure legs — the real served app renders the surfacing. ---------------
+
+const MODELS_RETRIEVED_BODY = {
+    models: [{ providerID: 'llama-local', modelID: 'qwen4-35b-a3b-strata', name: 'Qwen4 Strata' }],
+    default: null,
+    location: null,
+    warning: null,
+};
+
+test('a failed model retrieval surfaces the error + refresh on BOTH dropdown families and retries in place (row: settings)', async ({
+    page,
+}) => {
+    // First call: a hard failure (500). Later calls: the models (the retry).
+    let attempts = 0;
+    await page.route('**/api/models', async (route) => {
+        attempts += 1;
+        if (attempts === 1) {
+            await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+        } else {
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(MODELS_RETRIEVED_BODY),
+            });
+        }
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    // The settings-row picker: a hard failure hides the picker (no models to
+    // pick) — the refresh icon stands beside the manual entry + the amber
+    // error beneath reads the ACTUAL status.
+    const errorMessage = page.getByTestId('settings-model-error');
+    await expect(errorMessage).toBeVisible();
+    await expect(errorMessage).toHaveText('Error: 500. No models found. Refresh to try again.');
+    await expect(page.getByTestId('settings-model-refresh')).toBeVisible();
+    // The fallback stays (never a dead end): the manual entry is present.
+    await expect(page.getByLabel('Default model value')).toBeVisible();
+
+    // The stage-prompt selectors carry the SAME surfacing (ONE shared fetch
+    // feeds every dropdown — task 2.2: today these show NO warning).
+    await page.getByTestId('settings-nav-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    await expect(pane.getByTestId('stage-prompt-model-error-brief')).toHaveText(
+        'Error: 500. No models found. Refresh to try again.',
+    );
+    await expect(pane.getByTestId('stage-prompt-model-refresh-brief')).toBeVisible();
+    // "Use default" stays on the selector (the fall-through rung).
+    await expect(
+        pane.getByTestId('stage-prompt-model-brief').locator('option', { hasText: 'Use default' }),
+    ).toHaveCount(1);
+
+    // The retry: pressing the icon re-runs the retrieval IN PLACE — no
+    // full-page refresh (the document-request counter stands at zero); the
+    // success populates the dropdown + clears the error + icon (task 2.3).
+    let documentNavigations = 0;
+    page.on('request', (req) => {
+        if (req.resourceType() === 'document') {
+            documentNavigations += 1;
+        }
+    });
+    await pane.getByTestId('stage-prompt-model-refresh-brief').click();
+    await expect(pane.getByTestId('stage-prompt-model-error-brief')).toHaveCount(0);
+    await expect(pane.getByTestId('stage-prompt-model-refresh-brief')).toHaveCount(0);
+    // The selector populated with the retried models ("Use default" + the
+    // discovered model).
+    await expect(pane.getByTestId('stage-prompt-model-brief').locator('option')).toHaveCount(2);
+    // The settings-row side recovered too (the shared outcome): the picker
+    // stands + the error is gone (the nav click is client state — no
+    // document request).
+    await page.getByTestId('settings-nav-agent-runtime').click();
+    await expect(page.getByTestId('settings-model-error')).toHaveCount(0);
+    await expect(page.getByTestId('settings-model-refresh')).toHaveCount(0);
+    await expect(page.getByTestId('settings-model-picker')).toBeVisible();
+    expect(documentNavigations).toBe(0);
+
+    await page.unroute('**/api/models');
+});
+
+test('an empty model listing surfaces the error with its status, coexists with the passive warning, and retries (row: settings)', async ({
+    page,
+}) => {
+    // First call: the graceful ladder's common mode — 200 + empty listing +
+    // warning (the endpoint NEVER errors server-side for this case). Later
+    // calls: the models (the retry).
+    let attempts = 0;
+    await page.route('**/api/models', async (route) => {
+        attempts += 1;
+        if (attempts === 1) {
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    models: [],
+                    default: null,
+                    location: null,
+                    warning: 'the OpenCode server is unreachable',
+                }),
+            });
+        } else {
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(MODELS_RETRIEVED_BODY),
+            });
+        }
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    // The amber error reads the ACTUAL status — 200 (the faithful owner
+    // literal: the common failure mode IS a 200 empty listing; models.rs
+    // always 200s this leg).
+    await expect(page.getByTestId('settings-model-error')).toHaveText(
+        'Error: 200. No models found. Refresh to try again.',
+    );
+    await expect(page.getByTestId('settings-model-refresh')).toBeVisible();
+    // COEXIST (the recorded decision): the passive settings-model-warning
+    // text still renders alongside — its diagnostic stays (task 2.4).
+    await expect(page.getByTestId('settings-model-warning')).toContainText('the OpenCode server is unreachable');
+    // The manual entry stays (never a dead end).
+    await expect(page.getByLabel('Default model value')).toBeVisible();
+
+    // The retry: the picker populates + the error + icon clear; the passive
+    // warning rides the fresh body (its warning is null → it clears with it).
+    await page.getByTestId('settings-model-refresh').click();
+    await expect(page.getByTestId('settings-model-error')).toHaveCount(0);
+    await expect(page.getByTestId('settings-model-refresh')).toHaveCount(0);
+    await expect(page.getByTestId('settings-model-picker')).toBeVisible();
+    await expect(page.getByTestId('settings-model-warning')).toHaveCount(0);
+    // The fallback still stands after recovery.
+    await expect(page.getByLabel('Default model value')).toBeVisible();
+
+    await page.unroute('**/api/models');
+});
+
 // -- refine-settings-ux-and-prompt-variables §9 (save-behaviour
 // unification): the sticky action bar is REMOVED — these pins cover its
 // replacement contract: (a) NO sticky Save/Cancel bar remains at any scroll
