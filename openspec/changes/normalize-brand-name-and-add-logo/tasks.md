@@ -148,7 +148,7 @@
 
 ## 9. Header brand mark (owner directive 2026-12-29; design.md D9)
 
-- [ ] 9.1 Build the BrandLogo inline-SVG React component: outline the Inter
+- [x] 9.1 Build the BrandLogo inline-SVG React component: outline the Inter
   wordmark ("Kanbyte", Kan 700 + byte 300) to vector paths (builder generates
   the path data — font-independent, same outlined approach as the favicon);
   single ink, NO monogram, NO bar; app-theme ink #191C1F light / #E8E6E1 dark
@@ -157,21 +157,29 @@
   sr-only text — builder's recorded choice); crisp at header size. Record the
   ink-plumbing decision (no ink token exists — bake the approved hexes;
   --kb-primary is the accent, not the ink).
-- [ ] 9.2 Wire into the brand-left positions: Board.tsx:118 + Settings.tsx:1357
+- [x] 9.2 Wire into the brand-left positions: Board.tsx:118 + Settings.tsx:1357
   (replace the standalone `<h1>Kanbyte</h1>` text with an h1 CONTAINING the
   logo; heading level + accessible name "Kanbyte" preserved — the h1 element
   must stay for board.spec.ts:188-195 + design-system.spec.ts:171). Setup
   EXCLUDED (prose welcome heading — setup.spec.ts:69 pin survives; owner
   override would revisit).
-- [ ] 9.3 Verify the e2e pins survive: settings.spec.ts:46 (heading 'Kanbyte'
+- [x] 9.3 Verify the e2e pins survive: settings.spec.ts:46 (heading 'Kanbyte'
   level 1), board.spec.ts:188-195 (h1 = brand in the order test),
   design-system.spec.ts:171 (h1 click), setup.spec.ts:69 (Welcome to Kanbyte),
   board.spec.ts:26-32 (favicon links — untouched). Update a pin ONLY if a
   semantic legitimately changed (none should).
-- [ ] 9.4 FAVICON SET UNCHANGED: the four 4fd508e assets (favicon.svg,
+- [x] 9.4 FAVICON SET UNCHANGED: the four 4fd508e assets (favicon.svg,
   favicon.ico, favicon-32x32.png, apple-touch-icon.png) stay byte-identical —
   the header mark is an ADDITIONAL surface (verify sha256 before/after).
-- [ ] 9.5 GLOSSARY.md: APPEND a header-surface note to the "Brand logo" entry
+  RECONCILIATION (2026-12-29, builder + Builder Reviewer): the owner-directed
+  favicon-fidelity correction (post-§8-verdict) rebuilds these four assets
+  from sign-off-PNG pixel measurements as a SEPARATE file-disjoint track;
+  this clause's byte-identity intent held for the header-mark track — §9
+  added ZERO favicon changes (file-separation verified at the reviewer's
+  gate re-run). The fidelity track is the owner's explicit post-verdict
+  supersession of byte-identity, recorded here rather than silently
+  contradicting 9.4.
+- [x] 9.5 GLOSSARY.md: APPEND a header-surface note to the "Brand logo" entry
   (add-only — do NOT delete; the §8 supersession note stays). The entry currently
   ENDS with "Favicon-only scope kept (no header mark)." — the appended note MUST
   EXPLICITLY supersede that clause with a dated note mirroring the §8
@@ -180,10 +188,10 @@
   holds; the FULL wordmark logo is the header/brand-left surface (Board +
   Settings, inline SVG React component, app-theme ink #191C1F/#E8E6E1); the
   favicon set is unchanged; Setup's welcome heading stays prose."
-- [ ] 9.6 Verify the EXCLUSIONS are untouched (event-actor wire value
+- [x] 9.6 Verify the EXCLUSIONS are untouched (event-actor wire value
   "KanByte agent", KB- prefix, KANBYTE_* env). Frontend-only (resources/js) —
   ZERO src/ Rust, E-gate OUT, cargo NOT required.
-- [ ] 9.7 Gates: npm types:check + check + build clean; Playwright spawn-off
+- [x] 9.7 Gates: npm types:check + check + build clean; Playwright spawn-off
   green; strays 0/0 before AND after; `openspec validate --all --strict` 17/17.
 
 ## Promotion note (for the coordinator)

@@ -6,6 +6,7 @@ import { BoardColumn } from '../components/board/BoardColumn';
 import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
 import { GearIcon, MoonIcon, SunIcon } from '../components/board/icons';
+import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { useEventStream } from '../hooks/useEventStream';
 import { useTheme } from '../lib/theme';
@@ -115,7 +116,13 @@ export default function Board({
                     every control keeps its behavior, wiring, labels, and test
                     ids. */}
                 <header className="flex flex-wrap items-center gap-4 border-b border-zinc-200 bg-white px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900">
-                    <h1 className="text-lg font-semibold">Kanbyte</h1>
+                    {/* Brand-left = the approved FULL wordmark logo (§9/D9): the
+                        h1 element stays (heading level + accessible name are
+                        load-bearing for the pinned order test); the inline SVG
+                        carries the outlined Inter paths + app-theme ink. */}
+                    <h1 className="text-lg font-semibold">
+                        <BrandLogo />
+                    </h1>
 
                     {/* Live indicator (the SSE connection state) — the dot's
                         colours are semantic tokens (success = connected,

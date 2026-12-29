@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActionToasts } from '../components/board/ActionToasts';
 import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
 import { Badge } from '../components/ui/Badge';
+import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { FOCUS_RING } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -1354,7 +1355,9 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                         verbatim — with the "Settings" page label muted beside
                         it (the pane headings stay as they are). The "← Board"
                         button is REMOVED: the close-x (right) is the SOLE exit. */}
-                    <h1 className="text-lg font-semibold">Kanbyte</h1>
+                    <h1 className="text-lg font-semibold">
+                        <BrandLogo />
+                    </h1>
                     {/* Live indicator (refine-settings-prompts-and-stage-models
                         item 5 — F5): the board's treatment VERBATIM (title
                         strings + dot classes), matching the board's pinned
