@@ -1,0 +1,271 @@
+// Config-dependency enforcement (enforce-config-dependencies-and-first-start-
+// guidance §4): the six ADDITIVE legs — the prompts-door actionable refusal,
+// the guidance dialog (direct save + persistent dismissal + free browsing),
+// the wizard copy, the prerequisite-set lift, the ticket-creation gate, and
+// the amber header indicator. Spawn-off throughout (KANBYTE_LIVE_SPAWN=false
+// at boot; no agents, no herdr — the dialog + indicator are UI-only and the
+// fail-soft spawn is never exercised).
+//
+// State discipline (the suite shares one server; settings.spec's pattern):
+// every leg that needs the UNSET state captures the boot baseline (the first
+// request's first-start migration seeds project_dir from KANBYTE_PROJECT_DIR —
+// webserver.sh exports it) in beforeEach and restores it in afterEach — so a
+// mid-test failure never leaks the unset state into the next spec. The e2e
+// instance is a WORKING instance from the first request on (project_dir set):
+// the guidance dialog + amber indicator stay quiet on the other specs' board
+// loads, and the ticket fixtures pass the creation gate.
+//
+// The 4.4 leg WRITES a project prompt file on its success half (the prompts
+// door's file tier) — the cleanup rides the brief prompt back to its pre-leg
+// state (settings.spec's "all badges default" pin runs AFTER this spec
+// alphabetically and would otherwise see a stale `project` badge).
+import { rmSync } from 'node:fs';
+
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+import { apiGet, apiPut, apiDelete } from './helpers/api';
+import { uniqueTitle } from './helpers/fixtures';
+
+interface SettingResource {
+    key: string;
+    value: string | null;
+    source: string;
+}
+
+interface SettingsBody {
+    settings: SettingResource[];
+}
+
+interface PromptResource {
+    stage: string;
+    content: string;
+    source: string;
+    model: string | null;
+}
+
+/** The boot baseline (the file-tier entry webserver.sh pre-wrote). */
+async function getProjectDirBaseline(request: APIRequestContext): Promise<SettingResource | undefined> {
+    const body = await apiGet<SettingsBody>(request, '/api/settings');
+    return body.settings.find((item) => item.key === 'project_dir');
+}
+
+/** The baseline rides back (settings.spec's restore pattern: the file tier →
+ *  PUT the value; otherwise DELETE — the entry leaves the file). */
+async function restoreProjectDir(request: APIRequestContext, baseline: SettingResource | undefined): Promise<void> {
+    if (baseline?.source === 'file' && baseline.value !== null) {
+        await apiPut(request, '/api/settings/project_dir', { value: String(baseline.value) }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+}
+
+let baseline: SettingResource | undefined;
+
+test.beforeEach(async ({ request }) => {
+    baseline = await getProjectDirBaseline(request);
+    expect(baseline?.value, 'the e2e instance boots with project_dir set').toBeTruthy();
+});
+
+test.afterEach(async ({ request }) => {
+    await restoreProjectDir(request, baseline);
+});
+
+test('the prompts-door refusal carries the actionable message + the settings link (config-dependencies 4.1)', async ({
+    page,
+    request,
+}) => {
+    // The GENUINE refusal (no mocked backend — the suite's failure pattern):
+    // project_dir UNSET → the prompts pane still renders, but the stage-prompt
+    // save door refuses (the prompts live in the project's files).
+    await apiDelete(request, '/api/settings/project_dir');
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+
+    // The debounced content edit fires ONE PUT /api/prompts/brief → 422 + the
+    // structured prerequisite → the red per-field indicator carries the
+    // actionable message (naming the KEY — the settings.spec:1166 pin's shape)
+    // + the REAL link to the section where the prerequisite is set.
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Config-dependencies refusal leg — never lands.');
+    const status = pane.getByTestId('stage-prompt-save-status-brief');
+    await expect(status).toContainText('project_dir', { timeout: 10_000 });
+    const link = status.getByRole('link', { name: 'Set Project directory' });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', '/settings?section=agent-runtime');
+
+    // The link navigates (a REAL anchor — full navigation; the section param
+    // applies on the settings page's mount).
+    await link.click();
+    await expect(page).toHaveURL(/section=agent-runtime/);
+    await expect(page.getByTestId('settings-pane-agent-runtime')).toBeVisible();
+    // The failed PUT wrote nothing (the refusal lands BEFORE the write).
+});
+
+test('the guidance dialog saves project_dir directly (config-dependencies 4.2)', async ({ page, request }) => {
+    const baselineValue = String(baseline?.value);
+
+    // UNSET → the board load shows the quick-essential-setup dialog (the
+    // partial-config shape the /setup redirect misses).
+    await apiDelete(request, '/api/settings/project_dir');
+    await page.goto('/');
+    const dialog = page.getByTestId('essential-setup-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set your project directory' })).toBeVisible();
+
+    // The direct input: ONE PUT /api/settings/project_dir fires; the value
+    // lands; the dialog closes through the save (the guidance satisfied —
+    // never through the dismissal flag).
+    await page.getByTestId('essential-setup-project-dir').fill(baselineValue);
+    await page.getByTestId('essential-setup-save').click();
+    await expect(dialog).toHaveCount(0, { timeout: 10_000 });
+
+    const after = await getProjectDirBaseline(request);
+    expect(after?.value).toBe(baselineValue);
+});
+
+test('the guidance dialog dismisses persistently; browsing stays free (config-dependencies 4.2)', async ({
+    page,
+    request,
+}) => {
+    await apiDelete(request, '/api/settings/project_dir');
+    await page.goto('/');
+    await expect(page.getByTestId('essential-setup-dialog')).toBeVisible();
+
+    // Manual close — persists (never re-nags); NO call, NO event.
+    await page.getByTestId('essential-setup-later').click();
+    await expect(page.getByTestId('essential-setup-dialog')).toHaveCount(0);
+
+    // Browsing free — the board is fully viewable (the dialog NEVER forces a
+    // route); the amber indicator SURVIVES dismissal (the persistent
+    // sign-post — guidance, not a gate).
+    await expect(page.locator('section[aria-label="Brief column"]')).toBeVisible();
+    await expect(page.getByTestId('essential-config-indicator')).toBeVisible();
+
+    // A FRESH board mount (not a reload — the flag must ride localStorage,
+    // not in-memory state): the dialog stays dismissed, the indicator stays.
+    await page.goto('/');
+    await expect(page.getByTestId('essential-setup-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('essential-config-indicator')).toBeVisible();
+});
+
+test('the wizard carries the dependent-actions copy (config-dependencies 4.3)', async ({ page }) => {
+    // GET /setup renders the wizard unconditionally (the first-start REDIRECT
+    // is what the missing file drives) — the copy leg needs no file surgery.
+    await page.goto('/setup');
+
+    // The reconciled reading: the project directory must be set before
+    // DEPENDENT ACTIONS can be used — the board stays fully viewable either
+    // way (the min-set flow + the skip acknowledgment unchanged).
+    await expect(page.getByText('must be set before dependent actions')).toBeVisible();
+    await expect(page.getByTestId('setup-skip')).toBeVisible();
+});
+
+test('the prerequisite-set lift unblocks the prompts save (config-dependencies 4.4)', async ({ page, request }) => {
+    // The brief prompt's pre-leg state (the suite tolerates accumulated state
+    // — this leg WRITES the project file on the success half; the cleanup
+    // rides it back).
+    const original = (await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief')).prompt;
+
+    await apiDelete(request, '/api/settings/project_dir');
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    const status = pane.getByTestId('stage-prompt-save-status-brief');
+
+    // Refused while the prerequisite is unset...
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Blocked by the missing prerequisite.');
+    await expect(status).toContainText('project_dir', { timeout: 10_000 });
+
+    // ...the prerequisite SET → the SAME save door proceeds (no refusal).
+    await apiPut(request, '/api/settings/project_dir', { value: String(baseline?.value) });
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Unblocked by the set prerequisite.');
+    await expect(status).toHaveText('Saved', { timeout: 10_000 });
+
+    // Cleanup: the brief prompt file rides back to its pre-leg state (the
+    // file tier — a 'default' original means NO project file; rm restores it).
+    if (original.source === 'default') {
+        rmSync(`${baseline?.value}/kanbyte/prompts/brief.md`, { force: true });
+    } else {
+        await apiPut(request, '/api/prompts/brief', { content: original.content }).catch(() => undefined);
+    }
+});
+
+test('the ticket-creation gate blocks then proceeds with sign-posting (config-dependencies 4.5)', async ({
+    page,
+    request,
+}) => {
+    const title = uniqueTitle('config-gate');
+    const description = 'The ticket-creation gate leg (spawn-off — the fail-soft spawn is not exercised).';
+
+    // Board load WITH project_dir set (the guidance dialog stays quiet — no
+    // overlay over the New Brief affordance).
+    await page.goto('/');
+
+    // Clear the prerequisite → the creation door refuses (the gate slots
+    // BEFORE create_brief — nothing is written on refusal).
+    await apiDelete(request, '/api/settings/project_dir');
+
+    await page.getByRole('button', { name: 'New Brief', exact: true }).click();
+    await page.getByPlaceholder('Title').fill(title);
+    await page.getByPlaceholder('Description').fill(description);
+    await page.getByRole('button', { name: 'Create Brief', exact: true }).click();
+
+    // Error-on-attempt (the settled shape — a disabled button cannot carry a
+    // clickable link): the dialog stays open with the typed text; the INLINE
+    // structured refusal carries the actionable message + the real link.
+    const refusal = page.getByTestId('new-brief-config-refusal');
+    await expect(refusal).toContainText('you must set the project directory before tickets can be created', {
+        timeout: 10_000,
+    });
+    await expect(page.getByTestId('new-brief-config-refusal-link')).toHaveAttribute(
+        'href',
+        '/settings?section=agent-runtime',
+    );
+
+    // The backend refuses outright (the parity door — no UI bypass), with the
+    // structured prerequisite body; no ticket was created.
+    const refusalResponse = await request.post('/api/tickets', {
+        headers: { 'Content-Type': 'application/json' },
+        data: JSON.stringify({ title: `${title} — api leg`, description }),
+    });
+    expect(refusalResponse.status()).toBe(422);
+    const refusalBody = (await refusalResponse.json()) as Record<string, unknown>;
+    expect((refusalBody['prerequisite'] as Record<string, unknown> | undefined)?.['key']).toBe('project_dir');
+    const ticketsBefore = await apiGet<{ tickets: { title: string }[] }>(request, '/api/tickets');
+    expect(ticketsBefore.tickets.some((ticket) => ticket.title === title)).toBe(false);
+
+    // Set the prerequisite → the SAME open form proceeds (the typed text
+    // intact — the refusal never cleared it).
+    await apiPut(request, '/api/settings/project_dir', { value: String(baseline?.value) });
+    await page.getByRole('button', { name: 'Create Brief', exact: true }).click();
+    await expect(page.getByPlaceholder('Title')).toHaveCount(0, { timeout: 10_000 });
+    const ticketsAfter = await apiGet<{ tickets: { title: string }[] }>(request, '/api/tickets');
+    expect(ticketsAfter.tickets.some((ticket) => ticket.title === title)).toBe(true);
+});
+
+test('the amber indicator sign-posts the config and clears with the prerequisite (config-dependencies 4.6)', async ({
+    page,
+    request,
+}) => {
+    await apiDelete(request, '/api/settings/project_dir');
+    await page.goto('/');
+
+    // The guidance dialog shows first (the overlay) — dismiss it; the amber
+    // "!" indicator SURVIVES dismissal (the persistent sign-post).
+    await page.getByTestId('essential-setup-later').click();
+    const indicator = page.getByTestId('essential-config-indicator');
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toHaveAttribute('aria-label', /Essential config incomplete/);
+
+    // Click → the config that needs filling (the section deep link).
+    await indicator.click();
+    await expect(page).toHaveURL(/\/settings\?section=agent-runtime/);
+    await expect(page.getByTestId('settings-pane-agent-runtime')).toBeVisible();
+
+    // Set the prerequisite → a fresh board load shows no indicator (the
+    // condition follows the essential-config set — data-driven).
+    await apiPut(request, '/api/settings/project_dir', { value: String(baseline?.value) });
+    await page.goto('/');
+    await expect(page.getByTestId('essential-config-indicator')).toHaveCount(0);
+});

@@ -14,6 +14,11 @@ use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 use app::infra::sqlite::todos::TodoRepository;
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — this test creates tickets, so it seeds it.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// A ticket + an artifact + one todo on it (the repository mints the
 /// never-reused `todo-{n}` id) — the card's artifact-row fixture.
 async fn ticket_with_todo(title: &str, tags: Vec<String>) -> String {
@@ -59,6 +64,7 @@ async fn the_board_page_renders_the_six_stage_columns(app: Application) {
 
 #[laravel::test]
 async fn the_board_page_groups_tickets_and_carries_the_card_data(app: Application) {
+    essential_config::seed().await;
     // ONE ticket advancing in place through the pipeline (the API path — the
     // page reads the same services the parity endpoints use): Brief →
     // green-light → Spec → Tasks, all on KB-1.

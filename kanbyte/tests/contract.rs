@@ -48,6 +48,11 @@ mod parity;
 #[path = "session_recovery/support.rs"]
 mod support;
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — the ticket-creating pilots seed it.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 use laravel::Application;
 use laravel::testing::prelude::*;
 
@@ -73,6 +78,7 @@ const RECOVERY_TOKEN: &str = "fake-test-token-contract-recovery-00000000000000";
 /// predecessor.
 #[laravel::test]
 async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    essential_config::seed().await;
     parity::scoped_token(
         "contract-agent",
         AGENT_TOKEN,
@@ -157,6 +163,7 @@ async fn the_stage_trigger_pilot_ui_and_agent_paths_differ_only_in_actor(app: Ap
 /// both channels.
 #[laravel::test]
 async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    essential_config::seed().await;
     parity::scoped_token(
         "contract-agent",
         AGENT_TOKEN,
@@ -290,6 +297,7 @@ async fn the_todo_pause_pilot_ui_and_agent_paths_differ_only_in_actor(app: Appli
 /// rules for the new endpoint.
 #[laravel::test]
 async fn the_update_prompt_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    essential_config::seed().await;
     parity::scoped_token("contract-agent", AGENT_TOKEN, &["tickets:write", "actor:kanbyte-agent"]).await;
 
     // Equivalent state: one ticket per path.
@@ -461,6 +469,7 @@ async fn the_settings_pilot_ui_and_agent_paths_differ_only_in_actor(app: Applica
 /// for the new endpoint.
 #[laravel::test]
 async fn the_assign_agent_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    essential_config::seed().await;
     parity::scoped_token("contract-agent", AGENT_TOKEN, &["tickets:write", "actor:kanbyte-agent"]).await;
 
     // The registry fixture: one enabled agent, seeded once through the
@@ -691,6 +700,7 @@ async fn run_shapes(reference: &str) -> Vec<(Option<String>, String, RunStatus, 
 /// only the actor differing. Hermetic (the module doc's fixture).
 #[laravel::test(app = app_recovery)]
 async fn the_reconnect_session_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    essential_config::seed().await;
     parity::scoped_token(
         "contract-recovery-agent",
         RECOVERY_TOKEN,
@@ -769,6 +779,7 @@ async fn the_reconnect_session_pilot_ui_and_agent_paths_differ_only_in_actor(app
 /// only the actor differing. Hermetic (the module doc's fixture).
 #[laravel::test(app = app_recovery)]
 async fn the_restart_session_pilot_ui_and_agent_paths_differ_only_in_actor(app: Application) {
+    essential_config::seed().await;
     parity::scoped_token(
         "contract-recovery-agent",
         RECOVERY_TOKEN,

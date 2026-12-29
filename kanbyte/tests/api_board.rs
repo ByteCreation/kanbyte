@@ -11,6 +11,11 @@ use laravel::testing::prelude::*;
 use app::domain::{Stage, Ticket as TicketTrait, TicketStatus};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — these tests create tickets, so they seed it.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// A Done ticket, born terminal (ticket-lifecycle R5).
 async fn done_ticket() -> String {
     let ticket = TicketRepository
@@ -31,6 +36,7 @@ async fn done_ticket() -> String {
 
 #[laravel::test]
 async fn the_board_groups_tickets_by_stage_in_pipeline_order(app: Application) {
+    essential_config::seed().await;
     // ONE ticket advancing in place through the pipeline: Brief (via the
     // API), green-light, then create-spec + create-tasks move it Spec →
     // Tasks on the SAME reference — its card moves columns with it.
@@ -63,6 +69,7 @@ async fn the_board_groups_tickets_by_stage_in_pipeline_order(app: Application) {
 
 #[laravel::test]
 async fn inactive_tickets_never_appear_on_the_board(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "doomed", "description": "d" }))
         .await
@@ -88,6 +95,7 @@ async fn inactive_tickets_never_appear_on_the_board(app: Application) {
 
 #[laravel::test]
 async fn the_tag_filter_is_exact_and_agent_generated(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "auth work", "description": "d", "tags": ["auth", "security"] }))
         .await
@@ -113,6 +121,7 @@ async fn the_tag_filter_is_exact_and_agent_generated(app: Application) {
 
 #[laravel::test]
 async fn history_returns_the_timeline_and_the_database_reference(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "history work", "description": "d" }))
         .await

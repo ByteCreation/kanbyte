@@ -18,6 +18,7 @@ use crate::application::live_spawn::LiveSpawnService;
 use crate::application::session_recovery::SessionRecoveryService;
 use crate::application::settings::SettingsService;
 use crate::application::tickets::TicketService;
+use crate::domain::SettingKey;
 use crate::http::handlers::serializers::{run_summary_json, ticket_json};
 use crate::http::middleware::authenticated_actor;
 use crate::infra::herdr::RealHerdr;
@@ -113,12 +114,23 @@ pub async fn show(Params(reference): Params<String>) -> laravel::Result<Json<Val
 }
 
 /// `POST /api/tickets` — creates the opening Brief ticket through the
-/// pipeline engine (the one ticket's first stage; ticket-lifecycle). Brief
-/// creation also spawns the ticket's LIFETIME owning agent + the BRIEF roster
-/// (align-agent-lifecycle D1/D2) — gated by `live_spawn`, fail-soft by contract
-/// (a spawn failure is audited on the ticket, never fails this request).
+/// pipeline engine (the one ticket's first stage; ticket-lifecycle). Ticket
+/// creation is a config-DEPENDENT action (enforce-config-dependencies — the
+/// NEW owner rule, "no ticket can be made without essential config"): the
+/// guard refuses with the unified actionable 422 while essential config
+/// (`project_dir`) is unset — BEFORE `create_brief`. Brief creation also
+/// spawns the ticket's LIFETIME owning agent + the BRIEF roster
+/// (align-agent-lifecycle D1/D2) — gated by `live_spawn`, fail-soft by
+/// contract (a spawn failure is audited on the ticket, never fails this
+/// request; the fail-soft spawn is UNCHANGED by the prerequisite gate —
+/// live_spawn owns readiness).
 pub async fn store(Valid(input): Valid<NewTicket>) -> laravel::Result<Created<Value>> {
     let actor = authenticated_actor()?;
+    SettingsService::new()
+        .ensure_config_prerequisites(SettingKey::ESSENTIAL, |_| {
+            "you must set the project directory before tickets can be created".to_string()
+        })
+        .await?;
     let ticket = crate::application::pipeline::PipelineEngine::new()
         .create_brief(&input.title, &input.description, input.tags, actor)
         .await?;

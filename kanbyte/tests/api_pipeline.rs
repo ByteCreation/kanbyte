@@ -18,6 +18,11 @@ use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 use app::infra::sqlite::events::StoredEvent;
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — the pipeline helpers create tickets.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Fake, non-secret placeholder token value (reviewer N2).
 const AGENT_TOKEN: &str = "fake-test-token-pipeline-agent-0000000000000000000";
 
@@ -52,6 +57,7 @@ fn normalize_refs(detail: &str) -> String {
 
 /// Creates a Brief ticket through the API and returns its reference.
 async fn create_brief(app: &Application, title: &str) -> String {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": title, "description": "brief for the pipeline test" }))
         .await
@@ -200,6 +206,8 @@ async fn the_ui_and_agent_paths_produce_identical_pipeline_events(app: Applicati
         )
         .await
         .unwrap();
+
+    essential_config::seed().await;
 
     // Ticket A — the UI path (no token ⇒ HumanUi).
     app.post("/api/tickets")

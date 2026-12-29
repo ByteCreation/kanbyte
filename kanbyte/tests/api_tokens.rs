@@ -10,6 +10,11 @@ use laravel::testing::prelude::*;
 use app::application::event_log::EventLogService;
 use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — these tests create tickets, so they seed it.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Fake, non-secret placeholder seed credential (reviewer N2).
 const SEED_TOKEN: &str = "fake-test-seed-token-overseer-00000000000000000000";
 
@@ -82,6 +87,7 @@ async fn a_token_without_a_channel_declaration_defaults_to_the_kanbyte_agent(app
         .json();
     let token_value = issued["token"]["token"].as_str().unwrap().to_string();
 
+    essential_config::seed().await;
     app.post("/api/tickets")
         .token(token_value.as_str())
         .json(json!({ "title": "default channel", "description": "d" }))
@@ -133,6 +139,7 @@ async fn token_administration_requires_the_tokens_admin_scope(app: Application) 
 async fn the_seed_token_authenticates_with_full_scope_as_the_overseer_agent(app: Application) {
     // The seeded credential (env/gitignored config only — N2) carries the
     // wildcard scope and the Overseer-Agent channel.
+    essential_config::seed().await;
     app.post("/api/tickets")
         .token(SEED_TOKEN)
         .json(json!({ "title": "seeded work", "description": "d" }))

@@ -15,6 +15,11 @@ use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 use app::infra::sqlite::events::StoredEvent;
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — these tests create tickets, so they seed it.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Fake, non-secret placeholder token values (reviewer N2).
 const KANBYTE_AGENT_TOKEN: &str = "fake-test-token-kanbyte-agent-00000000000000000000000000";
 const READ_ONLY_TOKEN: &str = "fake-test-token-read-only-000000000000000000000000000";
@@ -67,6 +72,7 @@ fn event_shape(events: &[StoredEvent]) -> Vec<(String, String, String)> {
 
 #[laravel::test]
 async fn the_ui_path_creates_lists_and_shows_tickets(app: Application) {
+    essential_config::seed().await;
     // No bearer token ⇒ the HumanUi channel (gap G5: single user, no login).
     app.post("/api/tickets")
         .json(json!({
@@ -110,6 +116,7 @@ async fn an_agent_token_creates_tickets_with_its_channel(app: Application) {
     )
     .await;
 
+    essential_config::seed().await;
     app.post("/api/tickets")
         .token(KANBYTE_AGENT_TOKEN)
         .json(json!({ "title": "agent-created", "description": "from the Kanbyte agent" }))
@@ -130,6 +137,7 @@ async fn the_ui_and_agent_paths_differ_only_in_actor(app: Application) {
     .await;
 
     // The same action via both paths on equivalent state.
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "parity work", "description": "via the UI path", "tags": ["parity"] }))
         .await
@@ -171,6 +179,7 @@ async fn the_ui_and_agent_paths_differ_only_in_actor(app: Application) {
 
 #[laravel::test]
 async fn update_changes_content_and_respects_the_guards(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "old title", "description": "old" }))
         .await
@@ -207,6 +216,7 @@ async fn update_changes_content_and_respects_the_guards(app: Application) {
 
 #[laravel::test]
 async fn confirmed_soft_delete_is_idempotent_and_restore_returns_active(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "doomed", "description": "d" }))
         .await
@@ -253,6 +263,7 @@ async fn the_review_prompt_channel_logs_the_message(app: Application) {
     )
     .await;
 
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "review me", "description": "d" }))
         .await

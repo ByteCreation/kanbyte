@@ -19,6 +19,11 @@ use app::infra::sqlite::events::StoredEvent;
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 use app::infra::sqlite::todos::TodoRepository;
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — the outcome helpers create tickets.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Fake, non-secret placeholder token value (reviewer N2).
 const AGENT_TOKEN: &str = "fake-test-token-outcome-agent-0000000000000000000000000";
 
@@ -58,6 +63,7 @@ fn normalize_refs(detail: &str) -> String {
 /// The one ticket through Brief → Spec → Tasks (green-lit), with the Tasks
 /// execution started — all IN PLACE on KB-1 (single-ticket lifecycle).
 async fn ticket_to_started_tasks(app: &Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "outcome work", "description": "d" }))
         .await
@@ -318,6 +324,7 @@ async fn done_tickets_refuse_the_outcome_endpoints(app: Application) {
 
 #[laravel::test]
 async fn wrong_stage_tickets_refuse_the_outcome_endpoints(app: Application) {
+    essential_config::seed().await;
     // A Brief ticket: no review/test outcome, no execution phase.
     app.post("/api/tickets")
         .json(json!({ "title": "brief only", "description": "d" }))

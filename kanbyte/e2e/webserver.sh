@@ -39,11 +39,19 @@
 #   exactly like the Rust suite's shim (tests/session_recovery/support.rs).
 # - SETTINGS FILE TIER (add-file-driven-config D2/D4): KANBYTE_ENV points at
 #   a scratch kanbyte.env (storage/app/e2e-kanbyte.env by default — gitignored,
-#   deleted on every boot). MISSING at boot = first start; the first web
-#   request's ensure_first_start seeds it from the process-env settings keys
-#   above (the hermetic overrides ride the migration; KANBYTE_LIVE_SPAWN comes
-#   from playwright.config.ts — the spawn guard). The settings env tier itself
-#   retired: the file is the single source of truth from there on.
+#   deleted on every boot). MISSING at boot = first start; the first request's
+#   ensure_first_start seeds it from the process-env settings keys below (the
+#   hermetic overrides ride the migration; KANBYTE_LIVE_SPAWN comes from
+#   playwright.config.ts — the spawn guard). THE ESSENTIAL CONFIG RIDES THE
+#   SAME PATH (enforce-config-dependencies): KANBYTE_PROJECT_DIR seeds
+#   project_dir, so the suite's fixtures create tickets (the creation gate
+#   passes) and the board's guidance dialog + amber indicator stay quiet on a
+#   working instance — the config-dependencies spec (e2e/config-dependencies
+#   .spec.ts) clears + restores it to exercise the incomplete state. The
+#   file's presence IS the first-start claim, consumed by the migration at the
+#   first request — the wizard spec (e2e/setup.spec.ts) deletes the file
+#   mid-suite (the claim is spent; no re-seed) and restores the baseline.
+#   OPENCODE_PASSWORD stays ENV-ONLY (secrets never ride the file — D5).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -65,11 +73,11 @@ fi
 rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"
 
 # The settings file tier (add-file-driven-config D2/D4): a scratch kanbyte.env
-# — MISSING at boot = first start; the FIRST web request's ensure_first_start
-# seeds it from the process-env settings keys exported below (the hermetic
-# overrides ride the migration — the settings env tier itself retired). The
-# wizard spec (e2e/setup.spec.ts) deletes + rebuilds it mid-suite and restores
-# the baseline; CI always starts fresh.
+# — MISSING at boot = first start; the FIRST request's ensure_first_start seeds
+# it from the process-env settings keys exported below (the hermetic overrides
+# ride the migration — the settings env tier itself retired). The wizard spec
+# (e2e/setup.spec.ts) deletes + rebuilds it mid-suite and restores the
+# baseline; CI always starts fresh.
 KANBYTE_ENV="${E2E_KANBYTE_ENV:-storage/app/e2e-kanbyte.env}"
 rm -f "$KANBYTE_ENV"
 export KANBYTE_ENV
@@ -97,5 +105,15 @@ export OPENCODE_API_URL="http://127.0.0.1:${SHIM_PORT}"
 export OPENCODE_PASSWORD="e2e-shim-password"
 export OPENCODE_MODEL=""
 export HERDR_BIN="/nonexistent/herdr-kanbyte-e2e"
+
+# The essential config (enforce-config-dependencies): the first request's
+# first-start migration seeds project_dir from this key (the same path the
+# hermetic overrides ride) — the e2e instance becomes a WORKING instance: the
+# ticket fixtures pass the creation gate and the guidance dialog / amber
+# indicator stay quiet (e2e/config-dependencies.spec.ts clears + restores it
+# for the incomplete-config legs). The scratch project dir lives under
+# gitignored storage/app/ (D1 isolation — disjoint from the repo's code).
+export KANBYTE_PROJECT_DIR="${E2E_PROJECT_DIR:-$(pwd)/storage/app/e2e-project}"
+mkdir -p "$KANBYTE_PROJECT_DIR"
 
 exec "$BIN" serve --port "$PORT"

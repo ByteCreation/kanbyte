@@ -5,10 +5,14 @@ use crate::infra::conf;
 
 /// The first-start soft gate (add-file-driven-config D6): while kanbyte.env is
 /// MISSING, web requests redirect to the `/setup` wizard — the file is the
-/// first-start marker. SKIPPABLE (the wizard's skip writes the file = acknowledges)
-/// and the board is NEVER hard-gated: writing a brief needs no agent config;
-/// agent readiness stays owned by the `live_spawn` gate + the spawn-time
-/// warnings.
+/// first-start marker. SKIPPABLE (the wizard's skip writes the file =
+/// acknowledges) and the board is NEVER hard-gated — the RECONCILED reading
+/// (enforce-config-dependencies §Reconciliation): the interface never forces
+/// a route — browsing/viewing is ALWAYS free; only config-DEPENDENT actions
+/// + saves block, each with clear sign-posting (ticket creation + dependent
+/// config saves refuse until essential config is set — this SUPERSEDES the
+/// "writing a brief needs no agent config" reading). Agent readiness stays
+/// owned by the `live_spawn` gate + the spawn-time warnings.
 ///
 /// The one-shot first-load migration runs HERE (claim-guarded inside the
 /// service): an instance carrying db overrides or env settings keys gets its

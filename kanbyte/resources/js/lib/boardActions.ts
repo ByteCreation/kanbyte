@@ -32,6 +32,17 @@ export function subscribeToActionErrors(listener: Listener): () => void {
     };
 }
 
+/** The structured config-prerequisite refusal body (enforce-config-
+ *  dependencies): the unset prerequisite's key + label + the settings
+ *  section it lives in — the frontend link's destination
+ *  (`/settings?section={slug(section)}`) and accessible name. ADDITIVE on
+ *  the 422 wire (the top-level `message` shape is unchanged). */
+export interface PrerequisiteRef {
+    key: string;
+    label: string;
+    section: string;
+}
+
 /**
  * Pulls the user-facing message out of an API error body: the top-level
  * `message` (abort/guard errors), else the first validation error, else the
@@ -54,6 +65,32 @@ export function extractErrorMessage(body: unknown, status: number, fallback: str
         }
     }
     return fallback.replace('{status}', String(status));
+}
+
+/**
+ * Pulls the structured config-prerequisite body (enforce-config-dependencies)
+ * out of an API error body: the additive `prerequisite` {key, label, section}
+ * fields, else undefined (every other refusal — the toast-only channel is
+ * unchanged). Shape-checked field by field — a malformed body never yields a
+ * broken link.
+ */
+function extractPrerequisite(body: unknown): PrerequisiteRef | undefined {
+    if (body === null || typeof body !== 'object') {
+        return undefined;
+    }
+    const prerequisite = (body as Record<string, unknown>)['prerequisite'];
+    if (prerequisite === null || typeof prerequisite !== 'object') {
+        return undefined;
+    }
+    const record = prerequisite as Record<string, unknown>;
+    if (
+        typeof record['key'] !== 'string' ||
+        typeof record['label'] !== 'string' ||
+        typeof record['section'] !== 'string'
+    ) {
+        return undefined;
+    }
+    return { key: record['key'], label: record['label'], section: record['section'] };
 }
 
 /**
@@ -86,10 +123,13 @@ function mergeHeaders(init?: RequestInit): Record<string, string> {
  *  message (the API's reason verbatim, or the fallback) — null on success.
  *  The detailed variant (save-behaviour unification §9.3) lets a caller
  *  report a failure ON THE FIELD that triggered it (the per-row indicator)
- *  while the shared toast channel still carries it. */
+ *  while the shared toast channel still carries it. `prerequisite` rides a
+ *  config-prerequisite refusal (enforce-config-dependencies) — the unset
+ *  prerequisite's {key, label, section} for the actionable link. */
 export interface ActionResult {
     ok: boolean;
     message: string | null;
+    prerequisite?: PrerequisiteRef;
 }
 
 /**
@@ -129,7 +169,7 @@ export async function performActionDetailed(
             const body = await response.json().catch(() => null);
             const message = extractErrorMessage(body, response.status, fallback);
             reportActionError(message);
-            return { ok: false, message };
+            return { ok: false, message, prerequisite: extractPrerequisite(body) };
         }
         return { ok: true, message: null };
     } catch {

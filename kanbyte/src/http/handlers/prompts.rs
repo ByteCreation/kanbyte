@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::application::agent_registry;
 use crate::application::settings::SettingsService;
 use crate::application::stage_prompts::{self, ResolvedStagePrompt};
-use crate::domain::Stage;
+use crate::domain::{SettingKey, Stage};
 use crate::http::handlers::serializers::stage_str;
 
 /// Parses a stage from its API string form (the lowercase stage names the
@@ -54,14 +54,27 @@ pub(crate) fn prompt_json(stage: Stage, prompt: &ResolvedStagePrompt) -> Value {
     })
 }
 
-/// The project directory the write doors target — 422 when unset (the
-/// prompts live in the project's files; without a docroot there is nowhere
-/// to write).
+/// The project directory the write doors target — the shared guard
+/// (enforce-config-dependencies decision 2: the hardcoded RAW 422 is
+/// REPLACED by the unified actionable refusal, not duplicated — the message
+/// names `project_dir` (the existing e2e toast pin survives) and the
+/// structured body carries the link's key/label/section).
 async fn writable_project_dir() -> laravel::Result<String> {
-    SettingsService::new().project_dir().await?.ok_or_else(|| {
+    let settings = SettingsService::new();
+    settings
+        .ensure_config_prerequisites(&[SettingKey::ProjectDir], |prerequisite| {
+            format!(
+                "you must set {} before stage prompts can be saved",
+                prerequisite.as_str()
+            )
+        })
+        .await?;
+    // The guard resolved the key through the same process-wide conf cache —
+    // the read cannot miss; the fallback keeps the type total.
+    settings.project_dir().await?.ok_or_else(|| {
         laravel::abort_with(
-            422,
-            "the project_dir setting is unset — stage prompts live in the project's files",
+            500,
+            "project_dir unset after the guard passed — conf cache inconsistency",
         )
     })
 }

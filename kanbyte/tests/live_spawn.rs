@@ -27,6 +27,11 @@ use app::infra::sqlite::runs::{AgentRunRepository, NewAgentRun};
 use app::infra::sqlite::sub_agents::{NewSubAgent, SubAgentRepository};
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — the two HTTP-layer Go tests create tickets.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Recording [`SessionDriver`] fake (mirrors tests/agent_integration.rs).
 #[derive(Default)]
 struct RecordingDriver {
@@ -1071,6 +1076,7 @@ async fn a_failed_spawn_is_audited_not_propagated(_app: Application) {
 /// ticket instead of failing the request.
 #[laravel::test(app = app_live_spawn)]
 async fn go_returns_ok_when_the_live_spawn_fails(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(serde_json::json!({ "title": "fail-soft work", "description": "the go fail-soft test" }))
         .await
@@ -1105,6 +1111,7 @@ async fn go_returns_ok_when_the_live_spawn_fails(app: Application) {
 /// no spawn event exists.
 #[laravel::test]
 async fn go_without_the_flag_is_state_machine_only(app: Application) {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(serde_json::json!({ "title": "offline work", "description": "the go flag-off test" }))
         .await

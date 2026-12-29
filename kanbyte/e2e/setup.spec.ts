@@ -5,8 +5,9 @@
 // flush endpoint is the documented re-read path for a hand-edited (here:
 // deleted) file — the cache is read-once, no watcher — so this spec deletes
 // the scratch kanbyte.env, flushes, and walks the fresh-start path. The
-// baseline (the seeded file entries) is captured up front and restored in the
-// cleanup (the suite shares one server: every later run boots fresh).
+// baseline (the migration-seeded file entries — the first request seeds them
+// from the boot's env keys) is captured up front and restored in the cleanup
+// (the suite shares one server: every later run boots fresh).
 //
 // Against the app AS SERVED (binary front), no mocked backend: real SQLite,
 // real services, real endpoints. The discovery leg rides the hermetic shim
@@ -48,9 +49,9 @@ test('the first-start wizard collects the min set and the board stays usable (ro
     page,
     request,
 }) => {
-    // 1. The seeded baseline (the file exists by now — earlier specs rode the
-    //    board; the first web request seeded it from the boot's env keys).
-    //    Capture it: the cleanup restores the file-tier entries.
+    // 1. The baseline (the file exists by now — the first request seeded it
+    //    from the boot's env keys; earlier specs rode the board). Capture it:
+    //    the cleanup restores the file-tier entries.
     const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
     const fileTierKeys = baselineBody.settings.filter((setting) => setting.source === 'file');
 

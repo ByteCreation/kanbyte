@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
 import { BoardColumn } from '../components/board/BoardColumn';
+import { EssentialSetupDialog } from '../components/board/EssentialSetupDialog';
 import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
 import { GearIcon, MoonIcon, SunIcon } from '../components/board/icons';
@@ -60,6 +61,11 @@ interface Props {
     /** The global default model (the pin chain's last explicit tier) — a
      *  restart model choice. */
     opencodeModel: string | null;
+    /** The essential-config state (enforce-config-dependencies): true while
+     *  the essential-config subset (`SettingKey::ESSENTIAL` — project_dir
+     *  today) is unset. Drives the guidance dialog + the amber header
+     *  indicator (display state — the parity doors enforce the rest). */
+    essentialConfigIncomplete: boolean;
 }
 
 /** Bursts of event frames collapse into one board reload. */
@@ -76,6 +82,7 @@ export default function Board({
     runs,
     opencodeApiUrl,
     opencodeModel,
+    essentialConfigIncomplete,
 }: Props) {
     const reloadTimer = useRef<number | null>(null);
     const { theme, toggle } = useTheme();
@@ -165,6 +172,35 @@ export default function Board({
                             aria-pressed={isDark}
                         />
 
+                        {/* The essential-config indicator (enforce-config-dependencies —
+                            the owner's "a warning in the top menu next to settings, a
+                            amber !"): the persistent sign-post while essential config is
+                            incomplete — it SURVIVES dismissing the guidance dialog and
+                            disappears once project_dir is set. Additive between the theme
+                            toggle and the gear (the pinned header order is NOT
+                            reordered — the gear stays furthest right). The design-system
+                            WARNING token family (the amber the Live indicator uses);
+                            click → the config that needs filling (project_dir's
+                            section deep link). A real button + accessible name
+                            (a11y) + FOCUS_RING (the Button primitive). */}
+                        {essentialConfigIncomplete && (
+                            <Button
+                                variant="ghost"
+                                icon={
+                                    <span
+                                        aria-hidden="true"
+                                        className="flex h-4 w-4 items-center justify-center rounded-full border border-warning bg-warning-soft text-[10px] font-bold leading-none text-warning-text"
+                                    >
+                                        !
+                                    </span>
+                                }
+                                onClick={() => router.visit('/settings?section=agent-runtime')}
+                                aria-label="Essential config incomplete — open the Agent runtime settings"
+                                title="Essential config incomplete — set the project directory"
+                                data-testid="essential-config-indicator"
+                            />
+                        )}
+
                         {/* Settings affordance (board-ui add-settings-page): the
                             gear navigates to /settings; keyboard-operable (a real
                             button) and labelled for assistive technology. */}
@@ -198,6 +234,11 @@ export default function Board({
 
             {/* The one error surface every board control reports to (F-2). */}
             <ActionToasts />
+
+            {/* The quick-essential-setup guidance (enforce-config-dependencies):
+                dismissible, never a gate — renders while essential config is
+                incomplete (the component owns the persistent dismissal). */}
+            <EssentialSetupDialog incomplete={essentialConfigIncomplete} />
         </>
     );
 }

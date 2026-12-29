@@ -19,12 +19,18 @@ use app::domain::{Stage, Ticket as TicketTrait, TicketStatus};
 use app::infra::sqlite::agent_tokens::AgentTokenRepository;
 use app::infra::sqlite::tickets::{NewTicket, TicketRepository};
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — these tests create tickets, so they seed it.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Fake, non-secret placeholder token values (reviewer N2).
 const AGENT_TOKEN: &str = "fake-test-token-update-prompt-agent-00000000000000000";
 const READ_ONLY_TOKEN: &str = "fake-test-token-update-prompt-reader-000000000000000";
 
 /// A ticket through the API; returns its reference.
 async fn ticket(app: &Application) -> String {
+    essential_config::seed().await;
     app.post("/api/tickets")
         .json(json!({ "title": "update prompt work", "description": "d" }))
         .await

@@ -30,7 +30,7 @@ use crate::application::dependencies::DependencyResolver;
 use crate::application::settings::SettingsService;
 use crate::application::tickets::TicketService;
 use crate::application::todos::TodoService;
-use crate::domain::{AgentRun, DependencyTarget, TodoId};
+use crate::domain::{AgentRun, DependencyTarget, SettingKey, TodoId};
 use crate::http::handlers::board::BoardFilters;
 use crate::http::handlers::serializers::{agent_json, board_columns, run_summary_json, todo_json};
 use crate::infra::sqlite::runs::AgentRunRepository;
@@ -63,6 +63,11 @@ use crate::infra::sqlite::runs::AgentRunRepository;
 /// - `opencodeApiUrl` / `opencodeModel` — the launch menu's read-only endpoint
 ///   display (D7: the single global endpoint — no per-session choice) and the
 ///   global default model (the pin chain's last explicit tier).
+/// - `essentialConfigIncomplete` — enforce-config-dependencies: true while
+///   the essential-config subset (`SettingKey::ESSENTIAL` — project_dir
+///   today) is unset; the board's guidance dialog + the amber header
+///   indicator + the New Brief sign-post key off it (display state — the
+///   parity doors enforce the rest).
 pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> {
     let service = TicketService::new();
 
@@ -177,6 +182,18 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
     let opencode_api_url = settings.opencode_api_url().await?;
     let opencode_model = settings.opencode_model().await?;
 
+    // enforce-config-dependencies: the essential-config state — the board's
+    // guidance dialog + the amber header indicator + the New Brief
+    // sign-post key off it (data-driven: `SettingKey::ESSENTIAL` grows →
+    // the condition follows; the same set the ticket door's guard reads).
+    let mut essential_config_incomplete = false;
+    for key in SettingKey::ESSENTIAL {
+        if settings.resolve(*key).await?.value.is_none() {
+            essential_config_incomplete = true;
+            break;
+        }
+    }
+
     Ok(inertia::render(
         "Board",
         props! {
@@ -190,6 +207,7 @@ pub async fn show(Query(filters): Query<BoardFilters>) -> laravel::Result<Page> 
             runs => runs,
             opencodeApiUrl => opencode_api_url,
             opencodeModel => opencode_model,
+            essentialConfigIncomplete => essential_config_incomplete,
         },
     ))
 }

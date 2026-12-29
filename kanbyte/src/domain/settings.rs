@@ -183,6 +183,18 @@ impl SettingKey {
         SettingKey::ProjectDir,
     ];
 
+    /// The essential-config subset (enforce-config-dependencies decision 9):
+    /// the prerequisite set gating the config-DEPENDENT ACTIONS — ticket
+    /// creation today; the board's guidance dialog + the amber header
+    /// indicator key off it (data-driven: the set grows → every dependent
+    /// door + the guidance follow). DISTINCT from the wizard's D6 min-set
+    /// (`project_dir` + `opencode_api_url` + `opencode_model` — the
+    /// COLLECTION set; endpoint/model gate agent READINESS, which the
+    /// `live_spawn` gate + the spawn-time warnings own). No blanket gate:
+    /// each dependent action declares ITS OWN prerequisite(s) — a future
+    /// action that needs more declares more.
+    pub const ESSENTIAL: &'static [SettingKey] = &[SettingKey::ProjectDir];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Theme => "theme",
@@ -352,6 +364,32 @@ impl SettingKey {
             Self::OpencodePassword => "live (read per call, env-only)",
             Self::AgentDefaultAssigned => "live (read at spawn)",
             Self::ProjectDir => "live (read at spawn, connection header + discovery)",
+        }
+    }
+
+    /// The key's declared config prerequisites (enforce-config-dependencies
+    /// 1.1 — the declarative registry field): the keys that must be SET
+    /// before this item can be saved. A new item declares its prerequisites
+    /// here and inherits enforcement through the shared guard — automatic for
+    /// current AND future items (the universality hook). TODAY every key
+    /// returns an empty slice: the only hard dependency is endpoint→setting
+    /// (`project_dir` → the prompts write doors + ticket creation, declared
+    /// at the doors — design.md §map); the exhaustive match keeps a future
+    /// key's declaration a compile-time decision.
+    pub fn prerequisites(self) -> &'static [SettingKey] {
+        match self {
+            Self::Theme
+            | Self::LiveSpawn
+            | Self::OpencodeModel
+            | Self::OpencodeApiUrl
+            | Self::HerdrBin
+            | Self::HeartbeatTimeoutSeconds
+            | Self::StallTimeoutSeconds
+            | Self::HighThinking
+            | Self::KanbyteApiBase
+            | Self::OpencodePassword
+            | Self::AgentDefaultAssigned
+            | Self::ProjectDir => &[],
         }
     }
 
@@ -827,5 +865,23 @@ mod tests {
             None,
             "unset ⇒ the pin chain falls through (add-agent-registry D3)"
         );
+    }
+
+    #[test]
+    fn every_current_key_declares_no_prerequisites() {
+        // enforce-config-dependencies 1.1: the declarative hook's honest
+        // today-state — every key returns an empty slice (the only hard
+        // dependency is endpoint→setting, declared at the doors). A future
+        // key's declaration is a compile-time decision (the exhaustive
+        // match); the essential-config subset is the ticket door's + the
+        // guidance's (decision 9 — project_dir only today).
+        for key in SettingKey::ALL {
+            assert!(
+                key.prerequisites().is_empty(),
+                "{} declares no prerequisites today",
+                key.as_str()
+            );
+        }
+        assert_eq!(SettingKey::ESSENTIAL, &[SettingKey::ProjectDir]);
     }
 }

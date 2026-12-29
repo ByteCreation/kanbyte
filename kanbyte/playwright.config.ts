@@ -42,7 +42,9 @@ process.env['KANBYTE_LIVE_SPAWN'] ??= 'false';
 // kanbyte.env both the webserver (KANBYTE_ENV) and the wizard spec
 // (e2e/setup.spec.ts — it deletes + rebuilds the file mid-suite) need.
 // storage/app/ is gitignored; webserver.sh deletes it on every boot (CI always
-// starts fresh — the first web request seeds it from the boot's env keys).
+// starts fresh — the first request seeds it from the boot's env keys, the
+// hermetic overrides + the essential config project_dir — enforce-config-
+// dependencies).
 process.env['E2E_KANBYTE_ENV'] ??= 'storage/app/e2e-kanbyte.env';
 
 export default defineConfig({

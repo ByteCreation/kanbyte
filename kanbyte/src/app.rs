@@ -1,6 +1,9 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::{Json, Response};
 use laravel::{Application, inertia, model};
+use serde_json::json;
 
+use crate::application::settings::ConfigPrerequisiteError;
 use crate::http::middleware::{HandleInertiaRequests, example_middleware, first_start_redirect, share_theme};
 use crate::models::User;
 use crate::routes;
@@ -38,6 +41,29 @@ pub fn configure() -> ApplicationBuilder {
                     .append(inertia::middleware(HandleInertiaRequests))
                     .append(share_theme)
                     .append(example_middleware);
+            });
+        })
+        .with_errors(|errors, _| {
+            // enforce-config-dependencies: the unified actionable refusal
+            // renders its structured body — the top-level `message` (the wire
+            // shape extractErrorMessage + the shared toast read) PLUS the
+            // `prerequisite` {key, label, section} fields the frontend link
+            // reads (ADDITIVE — the api-parity surface gains fields, never
+            // removes). The error is thrown ONLY from the JSON API doors
+            // (settings save / the prompts write doors / ticket creation —
+            // no web/Inertia route raises it), so the structured body renders
+            // unconditionally: a client that omits `Accept` still gets the
+            // actionable link (the whole point of the refusal).
+            errors.render(|error: &ConfigPrerequisiteError, _request, status| {
+                let body = json!({
+                    "message": error.message,
+                    "prerequisite": {
+                        "key": error.prerequisite.as_str(),
+                        "label": error.prerequisite.label(),
+                        "section": error.prerequisite.group(),
+                    },
+                });
+                Some(Response::new(Json(body)).with_status(status))
             });
         })
 }

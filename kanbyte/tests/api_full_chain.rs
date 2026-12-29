@@ -42,6 +42,11 @@ use app::infra::sqlite::artifacts::ArtifactRepository;
 use app::infra::sqlite::tickets::TicketRepository;
 use app::infra::sqlite::todos::TodoRepository;
 
+// The ticket-creation gate (enforce-config-dependencies) refuses while
+// essential config is unset — the lifecycle driver creates tickets.
+#[path = "essential_config/support.rs"]
+mod essential_config;
+
 /// Fake, non-secret placeholder token value (reviewer N2).
 const AGENT_TOKEN: &str = "fake-test-token-full-chain-agent-000000000000";
 
@@ -64,6 +69,7 @@ macro_rules! api {
 /// first lifecycle is KB-1, a second one KB-2. Every stage trigger moves the
 /// SAME ticket in place — no successor is ever minted.
 async fn drive_full_lifecycle(app: &Application, token: Option<&str>, base: u32) -> String {
+    essential_config::seed().await;
     let reference = format!("KB-{base}");
 
     // 1. The opening Brief (ticket-lifecycle) + 2. the human gate

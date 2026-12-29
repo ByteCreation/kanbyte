@@ -179,8 +179,9 @@ export default function Setup({
                     <h1 className="text-lg font-semibold">Welcome to Kanbyte</h1>
                     <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                         First start — <code>kanbyte.env</code> is missing. This wizard collects the min config set;
-                        every value lands in the file (the settings storage) and the board stays usable either way — you
-                        can skip and configure later in Settings.
+                        every value lands in the file (the settings storage). The project directory must be set before
+                        dependent actions — ticket creation, dependent settings — can be used; the board stays fully
+                        viewable either way, so you can skip and configure later in Settings.
                     </p>
                 </header>
 
@@ -215,8 +216,9 @@ export default function Setup({
                                         Project directory
                                     </label>
                                     <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                                        The directory all agent work defaults output to — the project docroot. Without
-                                        it, spawn steering is undefined.
+                                        The directory all agent work defaults output to — the project docroot. Ticket
+                                        creation and dependent settings need it before they can be used; without it,
+                                        spawn steering is undefined.
                                     </p>
                                     <TextInput
                                         id="setup-project-dir"

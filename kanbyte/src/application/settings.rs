@@ -27,6 +27,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use laravel::errors::Status;
 use serde_json::{Value, json};
 
 use crate::application::event_log::{EventLogService, NO_TICKET_REFERENCE};
@@ -35,6 +36,25 @@ use crate::domain::{
     SettingsRepository,
 };
 use crate::infra::{conf, sqlite::agent_registry::SqliteAgentRepository, sqlite::settings::SqliteSettingsRepository};
+
+/// The unified config-prerequisite refusal (enforce-config-dependencies —
+/// decision 1): the 422 every config-dependent door returns while a required
+/// prerequisite is unset. The wire carries the actionable `message` (the
+/// top-level shape `extractErrorMessage` reads) PLUS the structured
+/// `prerequisite` body ({key, label, section} — the link's destination +
+/// accessible name); the renderer (app.rs `with_errors`) serializes both.
+#[derive(Debug, thiserror::Error, Status)]
+#[status(422)]
+#[error("{message}")]
+pub struct ConfigPrerequisiteError {
+    /// The unset prerequisite — its key/label/section ride the wire (the
+    /// group name is the frontend link's slug source).
+    pub prerequisite: SettingKey,
+    /// The actionable message — names the prerequisite + the dependent
+    /// action (the door's wording; the template names the prerequisite by
+    /// its KEY — the prompts door's e2e toast pin requires 'project_dir').
+    pub message: String,
+}
 
 /// The settings service: resolution + validation + audit over the kanbyte.env
 /// file tier. Concrete repository dependencies (the TokenService/EventLogService
@@ -149,6 +169,18 @@ impl SettingsService {
         key.validate(value).map_err(|reason| {
             laravel::abort_with(422, format!("invalid value for setting {}: {reason}", key.as_str()))
         })?;
+        // enforce-config-dependencies (the universal guard — decision 1): the
+        // item's declared prerequisites must be SET before it saves (today:
+        // none — the declarative hook; a future key declares and inherits
+        // enforcement automatically, no per-item wiring).
+        self.ensure_config_prerequisites(key.prerequisites(), |prerequisite| {
+            format!(
+                "you must set {} before {} can be saved",
+                prerequisite.as_str(),
+                key.label()
+            )
+        })
+        .await?;
         // add-agent-registry D3: the default-assigned choice is validated
         // against the ENABLED pool on save (the domain's validate covers the
         // name shape; membership needs the registry — 422 with the pool as the
@@ -195,6 +227,35 @@ impl SettingsService {
         let new = self.resolve(key).await?;
         self.record_config_change(key, &old, &new, actor).await?;
         Ok(new)
+    }
+
+    /// The shared config-prerequisite guard (enforce-config-dependencies —
+    /// decision 1): resolves each required key; on the first UNSET
+    /// prerequisite returns the unified actionable refusal — the 422 carrying
+    /// the message + the structured `prerequisite` body. `message` builds the
+    /// door's actionable message from the unset prerequisite: the template
+    /// most doors use names it by its KEY ("you must set {prerequisite}
+    /// before {dependent} can be saved" — the prompts door's e2e toast pin
+    /// requires 'project_dir' in the message); doors with their own pinned
+    /// wording (the ticket door — "you must set the project directory before
+    /// tickets can be created") pass it verbatim. The guard is the ONE
+    /// mechanism: `set()` calls it with the key's declared prerequisites;
+    /// the prompts + ticket doors declare theirs at the endpoint.
+    pub async fn ensure_config_prerequisites(
+        &self,
+        prerequisites: &[SettingKey],
+        message: impl FnOnce(SettingKey) -> String + Send,
+    ) -> laravel::Result<()> {
+        for &key in prerequisites {
+            if self.resolve(key).await?.value.is_none() {
+                return Err(ConfigPrerequisiteError {
+                    prerequisite: key,
+                    message: message(key),
+                }
+                .into());
+            }
+        }
+        Ok(())
     }
 
     // --- Typed consumer accessors (task 3.3) ------------------------------
@@ -408,10 +469,13 @@ fn registry_timeout(key: SettingKey) -> Duration {
 /// are SKIPPED (an `OPENCODE_MODEL=""` boot reads as UNSET, not a blank pin);
 /// booleans normalize the shell-friendly forms (on/1/yes → true; off/0/no →
 /// false) so the e2e harness's `KANBYTE_LIVE_SPAWN="on"` survives the seeding.
-/// The reader is injected for the unit tests (the production path passes
-/// `std::env::var`).
+/// The essential config rides the same path (`KANBYTE_PROJECT_DIR` —
+/// enforce-config-dependencies: the e2e instance's first-start migration seeds
+/// project_dir, so the suite's ticket fixtures pass the creation gate and the
+/// board's guidance dialog stays quiet). The reader is injected for the unit
+/// tests (the production path passes `std::env::var`).
 fn seed_entries_from_env(read: &dyn Fn(&str) -> Option<String>) -> BTreeMap<String, String> {
-    const ENV_KEYS: [(&str, SettingKey); 8] = [
+    const ENV_KEYS: [(&str, SettingKey); 9] = [
         ("KANBYTE_LIVE_SPAWN", SettingKey::LiveSpawn),
         ("OPENCODE_API_URL", SettingKey::OpencodeApiUrl),
         ("OPENCODE_MODEL", SettingKey::OpencodeModel),
@@ -420,6 +484,7 @@ fn seed_entries_from_env(read: &dyn Fn(&str) -> Option<String>) -> BTreeMap<Stri
         ("STALL_TIMEOUT_SECONDS", SettingKey::StallTimeoutSeconds),
         ("KANBYTE_HIGH_THINKING", SettingKey::HighThinking),
         ("KANBYTE_API_BASE", SettingKey::KanbyteApiBase),
+        ("KANBYTE_PROJECT_DIR", SettingKey::ProjectDir),
     ];
     let mut entries = BTreeMap::new();
     for (name, key) in ENV_KEYS {
@@ -483,6 +548,9 @@ mod tests {
             ("HERDR_BIN", "herdr"),
             ("KANBYTE_HIGH_THINKING", "false"),
             ("KANBYTE_API_BASE", "http://127.0.0.1:8000/api"),
+            // The essential config (enforce-config-dependencies): the e2e
+            // harness's hermetic project dir rides the same seeding path.
+            ("KANBYTE_PROJECT_DIR", "/srv/e2e-project"),
             // The secrets — EXCLUDED (D5): they stay env-only.
             ("OPENCODE_PASSWORD", "hunter2"),
             ("KANBYTE_SEED_TOKEN", "fake-seed-token"),
@@ -507,6 +575,11 @@ mod tests {
         assert_eq!(
             entries.get("kanbyte_api_base").map(String::as_str),
             Some("http://127.0.0.1:8000/api")
+        );
+        assert_eq!(
+            entries.get("project_dir").map(String::as_str),
+            Some("/srv/e2e-project"),
+            "the essential config seeds through the same path"
         );
         assert!(!entries.contains_key("opencode_password"), "secrets never seed");
         assert!(

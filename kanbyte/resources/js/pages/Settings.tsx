@@ -14,6 +14,7 @@ import { Switch } from '../components/ui/Switch';
 import { TextArea } from '../components/ui/TextArea';
 import { TextInput } from '../components/ui/TextInput';
 import { performAction, performActionDetailed, reportActionError } from '../lib/boardActions';
+import type { PrerequisiteRef } from '../lib/boardActions';
 import { useTheme } from '../lib/theme';
 import { useEventStream } from '../hooks/useEventStream';
 import type { AgentRegistryEntry } from '../types/board';
@@ -136,6 +137,11 @@ interface FieldStatus {
     message?: string;
     /** §10: GREEN only — the fade stage before the ~3s unmount. */
     fading?: boolean;
+    /** The structured config-prerequisite refusal (enforce-config-dependencies)
+     *  — the unset prerequisite's {key, label, section}; SaveStatus renders
+     *  the actionable link from it (the message + the link to the section
+     *  where the prerequisite is set). Absent on every other outcome. */
+    prerequisite?: PrerequisiteRef;
 }
 
 /** The debounce idle window for text inputs + the prompts' content editors
@@ -173,6 +179,23 @@ function SaveStatus({ status, testId }: { status: FieldStatus | undefined; testI
             } ${!failed && status.fading === true ? 'opacity-0' : 'opacity-100'}`}
         >
             {failed ? (status.message ?? 'Save failed') : 'Saved'}
+            {failed && status.prerequisite !== undefined && (
+                <>
+                    {' '}
+                    {/* The actionable link (enforce-config-dependencies): the
+                        prerequisite's config location — the section deep link
+                        `/settings?section={slug}`. A REAL anchor (full
+                        navigation — the section param applies on mount; an
+                        in-page Inertia visit would not re-run the section
+                        init). */}
+                    <a
+                        href={`/settings?section=${slug(status.prerequisite.section)}`}
+                        className="underline underline-offset-2 hover:opacity-80"
+                    >
+                        Set {status.prerequisite.label}
+                    </a>
+                </>
+            )}
         </span>
     );
 }
@@ -879,7 +902,7 @@ function StagePromptRow({
     onModelEdit: (stage: string, value: string) => void;
     /** The Restore default's outcome (the page resets the content draft and
      *  reports through the per-field channel). */
-    onRestored: (stage: string, ok: boolean, message: string | null) => void;
+    onRestored: (stage: string, ok: boolean, message: string | null, prerequisite?: PrerequisiteRef) => void;
 }) {
     // NULL-FOLLOWING: the editor shows the resolved content until the user
     // edits. A successful restore resets the draft to null, so the post-reload
@@ -957,7 +980,7 @@ function StagePromptRow({
             `Could not restore the ${prompt.stage} prompt ({status}).`,
         );
         setRestoring(false);
-        onRestored(prompt.stage, result.ok, result.message);
+        onRestored(prompt.stage, result.ok, result.message, result.prerequisite);
         if (result.ok) {
             router.reload();
         }
@@ -1130,7 +1153,7 @@ function StagePromptsPane({
     /** The model selector's edit (IMMEDIATE — §9). */
     onModelEdit: (stage: string, value: string) => void;
     /** The Restore default's outcome (the page resets the content draft). */
-    onRestored: (stage: string, ok: boolean, message: string | null) => void;
+    onRestored: (stage: string, ok: boolean, message: string | null, prerequisite?: PrerequisiteRef) => void;
 }) {
     return (
         <section data-testid="settings-pane-stage-prompts" className="min-w-0 flex-1">
@@ -1643,7 +1666,11 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
             setSourceOverrides((current) => ({ ...current, [key]: 'file' }));
             writeStatus(key, { state: 'saved' });
         } else {
-            writeStatus(key, { state: 'failed', message: result.message ?? undefined });
+            writeStatus(key, {
+                state: 'failed',
+                message: result.message ?? undefined,
+                prerequisite: result.prerequisite,
+            });
         }
     };
 
@@ -1742,7 +1769,11 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
             setPromptOverrides((current) => ({ ...current, [stage]: 'project' }));
             writeStatus(statusKey, { state: 'saved' });
         } else {
-            writeStatus(statusKey, { state: 'failed', message: result.message ?? undefined });
+            writeStatus(statusKey, {
+                state: 'failed',
+                message: result.message ?? undefined,
+                prerequisite: result.prerequisite,
+            });
         }
     };
 
@@ -1797,14 +1828,23 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // greens; the model selection SURVIVES (F3-i — its draft stays). On
     // failure the indicator reds with the API's message (the dialog stays open
     // for correction).
-    const onPromptRestored = (stage: string, ok: boolean, message: string | null): void => {
+    const onPromptRestored = (
+        stage: string,
+        ok: boolean,
+        message: string | null,
+        prerequisite?: PrerequisiteRef,
+    ): void => {
         if (ok) {
             delete savedPromptContent.current[stage];
             delete savedPromptModel.current[stage];
             setPromptDraft(stage, null);
             writeStatus(`prompt:${stage}`, { state: 'saved' });
         } else {
-            writeStatus(`prompt:${stage}`, { state: 'failed', message: message ?? undefined });
+            writeStatus(`prompt:${stage}`, {
+                state: 'failed',
+                message: message ?? undefined,
+                prerequisite,
+            });
         }
     };
 

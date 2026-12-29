@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Link } from '@inertiajs/react';
 
-import { performAction } from '../../lib/boardActions';
+import { performActionDetailed } from '../../lib/boardActions';
+import type { PrerequisiteRef } from '../../lib/boardActions';
 import { Button } from '../ui/Button';
 import { CARD_FLOATING_CLASSES } from '../ui/Card';
 import { TextArea } from '../ui/TextArea';
@@ -27,10 +29,24 @@ import { PlusIcon } from './icons';
 // Phase F-2: errors surface through the shared toast channel
 // (lib/boardActions) — the same surface every other control uses (one
 // consistent pattern); the dialog stays open with the typed text on failure.
+//
+// Enforce-config-dependencies (the ticket-creation gate): a config-prerequisite
+// refusal (422 + the structured `prerequisite` body) ALSO sign-posts INLINE in
+// the dialog — the actionable message + a real link to the prerequisite's
+// settings section (the OBSERVABLE: the block + the sign-post; browsing stays
+// free). Error-on-attempt is the settled shape: the trigger stays enabled (a
+// disabled button cannot carry a clickable link) and the backend enforces
+// regardless — the dialog never pre-judges the server's state.
 
 interface Props {
     /** Called after a successful creation (the page reloads the board). */
     onCreated: () => void;
+}
+
+/** The group name's deep-link slug ('Agent runtime' → 'agent-runtime') —
+ *  the settings page's own slug form. */
+function sectionSlug(group: string): string {
+    return group.toLowerCase().replace(/\s+/g, '-');
 }
 
 export function NewBriefDialog({ onCreated }: Props) {
@@ -38,6 +54,7 @@ export function NewBriefDialog({ onCreated }: Props) {
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const [refusal, setRefusal] = useState<{ message: string; prerequisite?: PrerequisiteRef } | null>(null);
 
     const submit = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -45,7 +62,8 @@ export function NewBriefDialog({ onCreated }: Props) {
             return;
         }
         setSubmitting(true);
-        const ok = await performAction(
+        setRefusal(null);
+        const result = await performActionDetailed(
             '/api/tickets',
             {
                 method: 'POST',
@@ -54,14 +72,23 @@ export function NewBriefDialog({ onCreated }: Props) {
             'Ticket creation failed ({status}).',
         );
         setSubmitting(false);
-        if (ok) {
+        if (result.ok) {
             setOpen(false);
             setTitle('');
             setDescription('');
             onCreated();
+            return;
         }
         // Failure: the toast channel already reported the API's message —
-        // the dialog stays open with the typed text intact.
+        // the dialog stays open with the typed text intact. A config-
+        // prerequisite refusal ALSO sign-posts inline (message + the link to
+        // the section where the prerequisite is set).
+        if (result.prerequisite !== undefined) {
+            setRefusal({
+                message: result.message ?? 'Essential config is incomplete.',
+                prerequisite: result.prerequisite,
+            });
+        }
     };
 
     return (
@@ -98,6 +125,23 @@ export function NewBriefDialog({ onCreated }: Props) {
                         rows={3}
                         className="w-full"
                     />
+                    {refusal !== null && (
+                        <div
+                            data-testid="new-brief-config-refusal"
+                            className="rounded border border-danger-border bg-danger-soft p-2 text-xs text-danger-text"
+                        >
+                            <p>{refusal.message}</p>
+                            {refusal.prerequisite !== undefined && (
+                                <Link
+                                    href={`/settings?section=${sectionSlug(refusal.prerequisite.section)}`}
+                                    className="mt-1 inline-block font-medium underline underline-offset-2"
+                                    data-testid="new-brief-config-refusal-link"
+                                >
+                                    Set {refusal.prerequisite.label}
+                                </Link>
+                            )}
+                        </div>
+                    )}
                     <div className="flex justify-end gap-2">
                         <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
                             Cancel
