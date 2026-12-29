@@ -24,13 +24,20 @@ committed indicator pin; decisions 12-17 confirmed); coordinator gate re-run +
 spec amendment committed `605dc52`; builder briefed with the reviewer's notes
 (explicit title color is load-bearing — the dialog renders OUTSIDE the board
 container; GLOSSARY 6.6 in-place update adjudicated correct; accessible-name
-update + e2e 6.5 reopen legs).** Read this first in any
+update + e2e 6.5 reopen legs); implementation LANDED `f820aef` (reviewer
+GREEN LIGHT, no fold-ins, 4 judgment calls admitted; coordinator gate re-run:
+cargo fmt/clippy clean + 451/0 E-gate, npm types/check/build clean, Playwright
+86/86 spawn-off, strays 0/0 ×2 — the suite-window +1 session adjudicated as
+unrelated owner activity; the suite's spawn attempts failed closed at the shim);
+dev :8000 was ABSENT post-brief (reviewer-found, not chased) — RESTARTED onto
+the Batch E tree post-commit; project_dir still UNSET for the owner's interface
+review).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `e6d3bfa` (the spec lane commits concurrently — ALWAYS
+- **Head**: `f820aef` (the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging; push pending re-verify). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
