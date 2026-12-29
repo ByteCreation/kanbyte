@@ -53,6 +53,13 @@ dev-board walk below is unaffected.
 4. An API token with `tickets:write` + `settings:write` + `agents:write` scopes is
    provisioned (bootstrap per `AGENT_API.md` auth).
 5. The owner is present and has chosen the scope (A recommended first).
+6. **`project_dir` is set — HARD gate (the run REFUSES if unset).** The
+   config-dependency enforcement (enforce-config-dependencies) refuses
+   `POST /api/tickets` with the structured 422 while the essential config is
+   unset, so the smoke cannot mint its brief. Verify via `GET /api/settings`
+   (the `project_dir` entry resolves non-null) or the `kanbyte.env` file tier;
+   if unset, STOP — the owner sets it first (Settings → Agent runtime, or the
+   board's essential-setup dialog).
 
 ## Scope A — minimal smoke (recommended)
 
