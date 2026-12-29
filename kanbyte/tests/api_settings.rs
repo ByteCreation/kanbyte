@@ -50,7 +50,7 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
     assert_eq!(theme["type"], "choice");
     assert_eq!(theme["source"], "default");
     assert!(theme["value"].is_null(), "unset theme = follow the OS (D3)");
-    assert_eq!(theme["takes_effect"], "live (immediate re-render)");
+    assert_eq!(theme["takes_effect"], "live (applies immediately)");
     assert_eq!(theme["secret"], json!(false));
 
     // The pane helper metadata (redesign-settings-page D2): every item

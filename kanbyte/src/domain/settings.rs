@@ -241,7 +241,7 @@ impl SettingKey {
     pub fn group_description(group: &str) -> Option<&'static str> {
         match group {
             "Appearance" => Some(
-                "How kanbyte looks to you — the theme applies on the next render; unset follows your OS preference.",
+                "How kanbyte looks to you — the theme applies as soon as it's set; unset follows your OS preference.",
             ),
             "Agent runtime" => Some(
                 "How kanbyte reaches the agent runtime — model pins, endpoints, and the stall sweep's timing. Every value takes effect live.",
@@ -280,7 +280,7 @@ impl SettingKey {
     pub fn description(self) -> &'static str {
         match self {
             Self::Theme => {
-                "The app's color scheme — light or dark. Unset follows your OS preference; the choice applies on the next render."
+                "The app's color scheme — light or dark. Unset follows your OS preference; the choice applies as soon as it's set."
             }
             Self::LiveSpawn => "Gates whether Go may spawn real agents — the live-run cost control. Off by default.",
             Self::OpencodeModel => {
@@ -353,7 +353,7 @@ impl SettingKey {
     /// restart. The parenthetical names the reading consumer.
     pub fn takes_effect(self) -> &'static str {
         match self {
-            Self::Theme => "live (immediate re-render)",
+            Self::Theme => "live (applies immediately)",
             Self::LiveSpawn => "live (read on Go)",
             Self::OpencodeModel => "live (read at spawn)",
             Self::OpencodeApiUrl => "live (read per call)",
