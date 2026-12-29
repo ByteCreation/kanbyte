@@ -31,7 +31,7 @@ cargo fmt/clippy clean + 451/0 E-gate, npm types/check/build clean, Playwright
 unrelated owner activity; the suite's spawn attempts failed closed at the shim);
 dev :8000 was ABSENT post-brief (reviewer-found, not chased) — RESTARTED onto
 the Batch E tree post-commit; project_dir still UNSET for the owner's interface
-review).** Read this first in any
+review — SUPERSEDED: project_dir SET 2026-12-29 per owner directive (see Overnight delegation below).** BATCH F (owner testing-feedback, overnight — owner AFK "you are in charge"): spec amendment green-lit in-lane + committed `08bee09` — Project registry group (project_dir moves Agent runtime → Project; the TOP nav slot rides the LANDED data-driven essential pinning, no new pinning code; refusal-slug agent-runtime→project ripple + e2e legs; Agent runtime pane description needs NO rewording — adjudicated) + cross-platform SERVER-SIDE directory-picker affordance (browser-first REJECTED with reasoning recorded — universal security limitation; Linux zenity/kdialog/yad → macOS osascript choose-folder → Windows PowerShell FolderBrowserDialog; blocking + pending + server-side timeout + graceful cancel; populate NOT auto-save; BOTH inputs; failure ladder = convenience never the only door) + Project-pane info section (docroot / kanbyte.env file tier / <project_dir>/kanbyte/prompts/<stage>.md — three pinned facts, builder wording within them); 26 scenarios, validate 20/20, ADDED-only, full-stack gates. Builder briefed (direct reviewer loop, coordinator-blind). Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
