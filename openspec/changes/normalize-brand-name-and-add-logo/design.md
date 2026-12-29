@@ -250,6 +250,13 @@ Branding is grounded in the same heuristics as the design system:
 
 ## D8 — Logo redesign correction round (owner sign-off 2026-12-29)
 
+> **SUPERSEDED IN PART (2026-12-29) by D9** — the owner now explicitly requests
+> a header brand mark (the site logo at the app-header LEFT), reversing D8's
+> favicon-only / "no unprompted header mark" scope. D8's text is PRESERVED for
+> history; the logo system + design it records remain IN FORCE — only the
+> favicon-only scope clause is superseded by D9's surface assignment (FULL
+> wordmark → header).
+
 **VEHICLE — DECISION: fold as a CORRECTION ROUND into THIS change** (NOT a new
 eighth change). SPEC-REVIEWER adjudicates confirmation. Justification:
 - **SINGLE SOURCE OF TRUTH**: this change's unpromoted `branding` delta is the
@@ -383,6 +390,131 @@ surface); the "Website icon uses the logo" requirement gets a mini-mark precisio
 update (the favicon uses the MINI mark; the surface/links are unchanged); the
 "Brand name and short form" requirement is UNCHANGED. All remain ADDED requirements
 of the unpromoted `branding` capability (no MODIFIED-against-main).
+
+## D9 — Header brand mark (owner directive 2026-12-29)
+
+**OWNER DIRECTIVE**: the site logo at the LEFT of the menu (app header / top
+bar) must be the approved logo, delivered as SVG. This PROMPTS a header brand
+mark — it REVERSES the D8 favicon-only / "no unprompted header mark" pin,
+because the owner now explicitly requests it. The D8 "Brand logo" requirement's
+"NO header brand mark SHALL be added unprompted (favicon-only scope)" clause is
+superseded IN PLACE (the owner has prompted it).
+
+**VEHICLE — DECISION: fold into THIS change** (NOT a new change). SPEC-REVIEWER
+adjudicates confirmation. Justification:
+- **SINGLE SOURCE OF TRUTH**: this change owns the `branding` capability and the
+  logo-system spec. The header mark is a NEW SURFACE of the SAME system — its
+  natural home. The surface assignment (MINI → favicon, FULL wordmark → header)
+  lives in the "Brand logo" requirement; splitting it across changes would
+  duplicate/contradict the unpromoted delta — the exact NEW-requirement risk the
+  reviewer rejected twice (settings D5; the D8 vehicle adjudication).
+- **THE PIN BEING REVERSED IS IN THIS CHANGE'S OWN UNPROMOTED REQUIREMENT**: the
+  "no header mark" clause lives in this change's ADDED "Brand logo" requirement
+  — lifting it is an in-place edit (stays ADDED-only; no MODIFIED-against-main;
+  no new change dir; `openspec validate --all --strict` stays 17/17).
+- **PRECEDENT**: this change has already absorbed two post-landing rounds (D3
+  fold `4f71143`; D8 logo redesign `8fbeea6`/`4fd508e`). A third surface
+  extension follows the established pattern — the change is unpromoted, so its
+  spec is LIVE.
+- **PROMOTION ORDER UNCHANGED**: branding stays SIXTH; the header mark rides
+  along. A new change would add a promotion slot + a stacking dependency.
+- **EXCLUSIONS CARRY OVER**: unchanged (event-actor wire value, KB- prefix,
+  KANBYTE_* env); the "Brand name and short form" requirement is untouched.
+
+Counter-consideration (recorded honestly): a new change would keep this
+change's scope smaller. Rejected: the coordinator's constraint "validate stays
+17/17" rules out a new change dir, and the contradiction/duplication risk
+outranks scope tidiness. (The brief's "archive empty" phrasing is stale — the
+archive holds the 21-change promotion pass `7649642`; the OPERATIVE facts are
+no MODIFIED-against-main + no new dir, both held.)
+
+**FORM — DECISION: the FULL wordmark** ("Kanbyte", Kan 700 + byte 300, single
+ink, NO monogram, NO accent bar). Alternatives considered and rejected:
+- **Monogram + wordmark lockup** — REJECTED: a NEW composition not in the
+  approved system (would need its own sign-off); the D8 full-logo pin says
+  "NO monogram, NO accent bar" — a lockup imports the mini's bar into the
+  header, contradicting the approved full form; wider (less compact).
+- **Monogram-only** — REJECTED: the MINI is defined as "the favicon mark"
+  (D8 surface assignment); using it as the site mark would lose the brand-name
+  text the header carries today and recentre the monogram direction the owner
+  rejected ("childish").
+The approved design's own surface language settles it: FULL logo = wordmark =
+the header/primary surface; MINI = favicon. Confidence HIGH — not genuinely
+ambiguous; the coordinator may still escalate to the owner (a lockup request
+would be a new spec pin + sign-off, not a guess).
+
+**MECHANISM — DECISION: inline React SVG component** (NOT `<img src>`):
+- Inline SVG in the DOM follows the app's `.dark` class → the header logo
+  respects the APP theme toggle (the one thing the favicon CANNOT do — N3). An
+  `<img>`-embedded SVG cannot inherit `currentColor` and only sees its own
+  embedded `prefers-color-scheme` (OS pref) — wrong mechanism for an in-app
+  surface.
+- The outlined Inter wordmark paths bake into the component (font-independent —
+  the builder generates the path data, same outlined approach as
+  `public/favicon.svg`); vector = crisp at any header size, no raster variants.
+- `currentColor`/theme-class ink: #191C1F light / #E8E6E1 dark via the app
+  theme. NOTE: no ink token exists in `app.css` (`--kb-primary: #2563eb` is the
+  accent; header text is Tailwind zinc-900/100 — NOT the approved logo inks);
+  the builder bakes the approved hexes (component class or arbitrary-value
+  text color + currentColor) — recorded decision, like D5's ico call.
+- One component, used at every brand-left position → consistency by
+  construction.
+
+**SURFACE — DECISION: Board + Settings** (the standalone-brand `<h1>`
+positions). Grounding: Board.tsx:118 + Settings.tsx:1357 carry the IDENTICAL
+`<h1 className="text-lg font-semibold">Kanbyte</h1>` brand-top-left treatment
+(Settings' comment: "the board header's treatment verbatim"). **Setup EXCLUDED**:
+its header (Setup.tsx:179) is a wizard WELCOME heading ("Welcome to Kanbyte" +
+subtitle paragraph) — the brand appears as prose inside a sentence, not a
+brand-mark position; inserting an SVG mid-sentence would be contrived, and the
+wizard is first-start chrome, not the app top bar. The e2e pin
+setup.spec.ts:69 (`heading 'Welcome to Kanbyte'`) survives untouched. Error.tsx
+carries no header/brand. FLAGGED for owner override: if the owner wants Setup
+included, that is a layout change (logo above the welcome text) + a pin update
+— the coordinator can route it; not guessed here.
+
+**E2E PINS that must survive** (the component preserves them):
+settings.spec.ts:46 (`heading 'Kanbyte' level 1` — the h1 keeps its accessible
+name via the SVG's `role="img" aria-label="Kanbyte"` or sr-only text);
+board.spec.ts:188-195 (the app header's `<h1>` classified as 'brand' in the
+order test — the h1 element stays, now containing the logo);
+design-system.spec.ts:171 (`locator('h1').click()` — the h1 stays);
+board.spec.ts:26-32 (favicon link pins — UNTOUCHED, constraint #4).
+
+**FAVICON SET UNCHANGED** (constraint #4): the four `4fd508e` assets
+(`favicon.svg`, `favicon.ico`, `favicon-32x32.png`, `apple-touch-icon.png`) keep
+the MINI mark exactly — the header mark is an ADDITIONAL surface; no regression,
+no rebuild of those files.
+
+**ACCESSIBILITY**: the brand position stays a level-1 heading with accessible
+name "Kanbyte" (the SVG carries `role="img"` + `aria-label`, or the h1 keeps
+sr-only text alongside the SVG — builder's recorded choice). The heading
+semantics are load-bearing for the e2e pins above.
+
+**EXCLUSIONS (carry over — must NOT change)**: the event-actor wire value
+"KanByte agent" (event_log.rs:28); the "KB-" ticket-reference prefix; the
+`KANBYTE_*` env identifiers. Brand name "Kanbyte"; short form "Kb".
+
+**GLOSSARY (builder task — add-only)**: APPEND a header-surface sentence to the
+"Brand logo" entry (:9): the FULL wordmark ships at the app-header brand-left
+position (Board + Settings) as an inline SVG React component (outlined Inter
+paths, app-theme ink #191C1F/#E8E6E1); the favicon set is unchanged. Append —
+do not delete; the §8 supersession note stays.
+
+**HCI grounding (D7 carries over)**: **H4 consistency** (one component, every
+brand-left position identical); **H8 aesthetic & minimalist design** (the
+restrained wordmark — no bar, no monogram — IS the bytecreation reference
+language); **H6 recognition** (the brand name at full strength in the header).
+
+**Spec deltas (authored by the spec-writer)**: the "Brand logo" requirement's
+favicon-only clause is REPLACED with the surface assignment (MINI → favicon,
+FULL → header) + its "No unprompted header mark" scenario becomes "Surfaces are
+assigned"; a NEW ADDED requirement "Header brand mark" carries the header
+surface (wordmark form, inline SVG mechanism, app-theme ink, h1 semantics +
+accessible name, Setup exclusion, crispness, favicon-unchanged). "Website icon
+uses the logo" + "Brand name and short form" UNCHANGED. All ADDED requirements
+of the unpromoted `branding` capability (no MODIFIED-against-main; validate
+stays 17/17).
 
 ## Resolved decisions (reviewer verdict 2026-12-27: GREEN LIGHT subject to R1)
 

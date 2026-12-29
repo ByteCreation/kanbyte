@@ -29,6 +29,13 @@ Owner rulings (via coordinator, 2026-12-27):
 > exclusions are UNCHANGED. The spec deltas' logo requirements are rewritten in
 > place (still ADDED — the capability is unpromoted).
 
+> **SCOPE EXTENSION (2026-12-29, owner directive)**: the owner now explicitly
+> requests the approved logo at the app header LEFT (top bar) — this PROMPTS a
+> header brand mark, REVERSING the earlier favicon-only pin. The FULL wordmark
+> ("Kanbyte", Kan 700 / byte 300) ships as an inline SVG React component at the
+> Board + Settings brand-left positions (app-theme ink); the favicon set is
+> UNCHANGED; Setup's welcome heading stays prose (design.md D9; tasks.md §9).
+
 - **Brand-name normalization (full consistency).** "KanByte" → "Kanbyte" across
   the FULL rename surface: UI display strings (page titles, headings, dialog
   copy), code comments, product docs (GLOSSARY, AGENT_API, deployment docs),
@@ -40,7 +47,8 @@ Owner rulings (via coordinator, 2026-12-27):
 - **Brand short form "Kb".** K-cap + b-lower wherever the brand is abbreviated
   (the logo monogram; the convention is established for any future abbreviation).
 - **Brand logo — vector "Kb" monogram** *(superseded by the 2026-12-29
-  correction round — D8)*. A clean geometric SVG monogram in the
+  correction round — D8; the favicon-only scope further superseded by D9 —
+  header mark now requested)*. A clean geometric SVG monogram in the
   brand palette (primary blue + zinc, theme-aware), crisp at 16px (favicon
   legibility is the hard constraint). Authored by the builder; lives in `public/`
   (`favicon.svg`). **NO header brand mark** (not requested — the owner asked for
