@@ -82,6 +82,16 @@ function mergeHeaders(init?: RequestInit): Record<string, string> {
     return merged;
 }
 
+/** The outcome of one control action: `ok`, plus the failure's user-facing
+ *  message (the API's reason verbatim, or the fallback) — null on success.
+ *  The detailed variant (save-behaviour unification §9.3) lets a caller
+ *  report a failure ON THE FIELD that triggered it (the per-row indicator)
+ *  while the shared toast channel still carries it. */
+export interface ActionResult {
+    ok: boolean;
+    message: string | null;
+}
+
 /**
  * Performs one control action against a parity endpoint (plain fetch — the
  * API group is CSRF-exempt and no bearer token ⇒ the HumanUi channel, the
@@ -95,6 +105,21 @@ export async function performAction(
     init?: RequestInit,
     fallback = 'Action failed ({status}).',
 ): Promise<boolean> {
+    return (await performActionDetailed(url, init, fallback)).ok;
+}
+
+/**
+ * The detailed twin of `performAction`: the SAME fetch + the SAME shared
+ * toast channel on failure, but it ALSO returns the failure's message so a
+ * caller can surface it per-field (the settings rows' green/red indicator —
+ * save-behaviour unification §9.3: "red = failed, carrying the API's
+ * message"). The success path returns `{ok: true, message: null}`.
+ */
+export async function performActionDetailed(
+    url: string,
+    init?: RequestInit,
+    fallback = 'Action failed ({status}).',
+): Promise<ActionResult> {
     try {
         const response = await fetch(url, {
             ...init,
@@ -102,12 +127,14 @@ export async function performAction(
         });
         if (!response.ok) {
             const body = await response.json().catch(() => null);
-            reportActionError(extractErrorMessage(body, response.status, fallback));
-            return false;
+            const message = extractErrorMessage(body, response.status, fallback);
+            reportActionError(message);
+            return { ok: false, message };
         }
-        return true;
+        return { ok: true, message: null };
     } catch {
-        reportActionError('Network error — the board could not reach the API.');
-        return false;
+        const message = 'Network error — the board could not reach the API.';
+        reportActionError(message);
+        return { ok: false, message };
     }
 }

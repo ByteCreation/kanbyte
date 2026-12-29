@@ -1,15 +1,19 @@
 // Settings-page click-throughs (add-settings-page task 7.1; board-ui;
-// redesign-settings-page; refine-settings-ux-and-prompt-variables): the board's
-// gear affordance navigates to /settings — the master-detail shell (vertical
-// section nav from the registry groups + one pane per section), draft-then-
-// save editing (fields are editable drafts from the start; the sticky action
-// bar's Cancel discards the active section's drafts, its Save fires ONE PUT
-// /api/settings/{key} per changed registry field — the SAME parity doors
-// agents use, design decision 9 — and ONE PUT /api/prompts/{stage} per changed
-// stage (content + model) in the Prompts pane), the settings-local filter, and the theme
-// override taking effect on the server-rendered head script (D3 — no client
-// storage). Against the app AS SERVED (binary front), no mocked backend: real
-// SQLite, real services.
+// redesign-settings-page; refine-settings-ux-and-prompt-variables — including
+// its §9 save-behaviour unification): the board's gear affordance navigates to
+// /settings — the master-detail shell (vertical section nav from the registry
+// groups + one pane per section). Editing is AUTO-SAVE (§9 — the sticky
+// Save/Cancel bar is REMOVED): selects/toggles/the theme select fire ONE PUT
+// /api/settings/{key} ON CHANGE (one config_changed per changed key — the SAME
+// parity doors agents use, design decision 9); text inputs DEBOUNCE (~1s idle)
+// into one PUT per field; the Prompts pane saves the same way (the content
+// editor debounced, the model selector immediate — ONE PUT /api/prompts/{stage}
+// per changed stage, content + model); every field reports its outcome through
+// its per-field green/red indicator, and the row reflects its saved value in
+// place (no full-page reload per change). Plus the settings-local filter, and
+// the theme override taking effect on the server-rendered head script (D3 — no
+// client storage). Against the app AS SERVED (binary front), no mocked backend:
+// real SQLite, real services.
 //
 // The dual-path event-shape parity (config_changed frames, actor-only
 // difference) is pinned by the cargo contract pilot
@@ -123,7 +127,7 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(secretRow.locator('input, select, button')).toHaveCount(0);
 });
 
-test('the theme draft saves a kanbyte.env entry that the server renders, and clears back (row: settings)', async ({
+test('the theme select saves immediately through the optimistic path and clears back (row: settings)', async ({
     page,
     request,
 }) => {
@@ -131,26 +135,34 @@ test('the theme draft saves a kanbyte.env entry that the server renders, and cle
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
 
     await page.goto('/settings');
-    // Appearance is the default section; the theme draft starts at its
-    // resolved value (unset — the select shows the disabled placeholder).
+    // Appearance is the default section; the override is unset (the badge
+    // reads `default` — the value follows the OS). The select shows the
+    // APPLIED theme (§9.2 — the select rides the optimistic lib/theme path;
+    // the boot renders light, so it reads 'light').
     const themeBadge = page.getByTestId('settings-row-theme').locator('span[title*="tier"]');
     await expect(themeBadge).toHaveText('default');
     const themeSelect = page.getByLabel('Theme value');
-    await expect(themeSelect).toHaveValue('');
+    await expect(themeSelect).toHaveValue('light');
 
-    // Draft-then-save: pick dark, press the pane's Save — ONE PUT through the
-    // parity endpoint is the door (no human-only path).
+    // IMMEDIATE save (§9.1/§9.2 — no Save click): picking a theme fires ONE
+    // PUT /api/settings/theme on change through the SHARED optimistic path —
+    // the theme applies WITHOUT a manual refresh (the owner's core ask).
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/theme'),
     );
     await themeSelect.selectOption('dark');
-    await page.getByTestId('settings-save').click();
-    expect((await putResponse).ok()).toBeTruthy();
+    const put = await putResponse;
+    expect(put.ok()).toBeTruthy();
+    expect(put.request().postDataJSON()).toEqual({ value: 'dark' });
 
-    // The reload re-resolves from the server: the row's source badge flips to
-    // the file tier (auto-waiting — the reload lands asynchronously).
+    // The optimistic flip: the app theme flips on the spot (no refresh).
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    // The row reflects its saved value IN PLACE (§9 — no reload per change):
+    // the source badge flips to the file tier client-side, the select holds
+    // the pick, and the per-field indicator greens (§9.3).
     await expect(themeBadge).toHaveText('file');
     await expect(themeSelect).toHaveValue('dark');
+    await expect(page.getByTestId('settings-save-status-theme')).toHaveText('Saved');
     const body = await apiGet<SettingsBody>(request, '/api/settings');
     const theme = body.settings.find((item) => item.key === 'theme');
     expect(theme?.value).toBe('dark');
@@ -164,12 +176,17 @@ test('the theme draft saves a kanbyte.env entry that the server renders, and cle
     // Clear the entry: the value falls to the built-in default (the
     // follow-OS theme), and the head script stops pinning dark. The clear is
     // gated behind the destructive-act confirmation (item 2) — confirming
-    // fires the DELETE.
+    // fires the DELETE (the row re-resolves through its reload).
     await page.goto('/settings');
     await page.getByTestId('settings-clear-theme').click();
     await page.getByTestId('settings-clear-confirm-theme').getByRole('button', { name: 'Remove the entry' }).click();
     await expect(themeBadge).toHaveText('default');
-    await expect(page.getByLabel('Theme value')).toHaveValue('');
+    // The Inertia reload PRESERVES client state (documented Inertia
+    // behaviour), so the select keeps the client's theme state across the
+    // reload; a FRESH load re-hydrates it to the applied theme — the
+    // override is gone, the boot renders light (the follow-OS default).
+    await page.goto('/settings');
+    await expect(page.getByLabel('Theme value')).toHaveValue('light');
     await page.goto('/');
     await expect(page.locator('html')).not.toHaveClass(/dark/);
 });
@@ -214,19 +231,22 @@ test('the live_spawn draft writes and clears a kanbyte.env entry (row: settings)
     // The row shows the default tier until a file entry exists.
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('default');
 
-    // Boolean items edit through the Switch (D4); set the entry value,
-    // save through the pane footer. The switch renders the resolved state —
-    // flip it when the override differs from it.
+    // Boolean items edit through the Switch (D4); the change fires the PUT
+    // IMMEDIATELY (§9 — no Save click; the wire unchanged: the 'true'/'false'
+    // STRING, D8). The switch renders the resolved state — flip it when the
+    // override differs from it.
     const liveSpawnSwitch = page.getByRole('switch', { name: 'Live spawn' });
-    if ((await liveSpawnSwitch.getAttribute('aria-checked')) !== (override === 'true' ? 'true' : 'false')) {
-        await liveSpawnSwitch.click();
-    }
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/live_spawn'),
     );
-    await page.getByTestId('settings-save').click();
+    if ((await liveSpawnSwitch.getAttribute('aria-checked')) !== (override === 'true' ? 'true' : 'false')) {
+        await liveSpawnSwitch.click();
+    }
     expect((await putResponse).ok()).toBeTruthy();
+    // The row reflects its saved value IN PLACE (§9): the badge flips to the
+    // file tier client-side + the per-field indicator greens (§9.3).
     await expect(page.getByTestId('settings-row-live_spawn').locator('span[title*="tier"]')).toHaveText('file');
+    await expect(page.getByTestId('settings-save-status-live_spawn')).toHaveText('Saved');
     body = await apiGet<SettingsBody>(request, '/api/settings');
     let liveSpawn = body.settings.find((item) => item.key === 'live_spawn');
     expect(liveSpawn?.value).toBe(override === 'true');
@@ -330,7 +350,7 @@ test('an unknown section slug falls back to the default section without error (r
     await expect(page.getByTestId('action-toasts')).toHaveCount(0);
 });
 
-test('a partial section save stands the successful field and keeps the failed draft (row: settings)', async ({
+test('a partial save stands the successful field and reds the failed one (row: settings)', async ({
     page,
     request,
 }) => {
@@ -348,29 +368,33 @@ test('a partial section save stands the successful field and keeps the failed dr
     await page.goto('/settings');
     await page.getByTestId('settings-nav-agent-runtime').click();
 
-    // Two changed drafts in one pane: a valid new API URL and an INVALID
-    // heartbeat value — non-empty (so it passes the framework's `required`
-    // gate) but refused by the registry's positive-integer rule, so the 422
-    // reason names the key.
-    await page.getByLabel('OpenCode API URL value').fill('http://127.0.0.1:9999');
-    await page.getByLabel('Heartbeat timeout (seconds) value').fill('abc');
-
+    // Two edited text fields in one pane — each debounced save fires on its
+    // own (~1s idle, §9): a valid new API URL and an INVALID heartbeat value —
+    // non-empty (so it passes the framework's `required` gate) but refused by
+    // the registry's positive-integer rule, so the 422 reason names the key.
     const refusal = page.waitForResponse(
         (response) =>
             response.request().method() === 'PUT' && response.url().includes('/api/settings/heartbeat_timeout_seconds'),
     );
-    await page.getByTestId('settings-save').click();
+    await page.getByLabel('OpenCode API URL value').fill('http://127.0.0.1:9999');
+    await page.getByLabel('Heartbeat timeout (seconds) value').fill('abc');
 
-    // The failed field's refusal toasts with the API's message (naming the
-    // key), and its draft stays for correction (Inertia preserves client
-    // state across the post-save reload).
+    // The failed field reds its OWN indicator with the API's message (naming
+    // the key — §9.3: the scoped feedback, not merely the toast), keeps the
+    // value for correction, and the toast still carries it through the shared
+    // channel.
     expect((await refusal).status()).toBe(422);
     await expect(page.getByTestId('action-toasts')).toContainText('heartbeat_timeout_seconds');
     await expect(page.getByLabel('Heartbeat timeout (seconds) value')).toHaveValue('abc');
+    const failedIndicator = page.getByTestId('settings-save-status-heartbeat_timeout_seconds');
+    await expect(failedIndicator).toBeVisible();
+    await expect(failedIndicator).toContainText('heartbeat_timeout_seconds');
 
-    // The successful save stands: the reload shows the new effective value +
-    // source; the refused field stored nothing.
+    // The successful save stands IN PLACE (§9 — no reload per change): the row
+    // shows the new source (the client-side flip) + greens its indicator; the
+    // refused field stored nothing.
     await expect(page.getByTestId('settings-row-opencode_api_url').locator('span[title*="tier"]')).toHaveText('file');
+    await expect(page.getByTestId('settings-save-status-opencode_api_url')).toHaveText('Saved');
     const body = await apiGet<SettingsBody>(request, '/api/settings');
     expect(body.settings.find((item) => item.key === 'opencode_api_url')?.value).toBe('http://127.0.0.1:9999');
     expect(body.settings.find((item) => item.key === 'opencode_api_url')?.source).toBe('file');
@@ -394,25 +418,36 @@ test('the settings controls are keyboard-operable (row: settings)', async ({ pag
     ).toBeVisible();
     await expect(page.getByTestId('settings-nav-agent-runtime')).toHaveAttribute('aria-current', 'true');
 
-    // Drafts are keyboard-operable native inputs: focus, type, the value
-    // moves; the pane footer's Cancel (Enter) discards it WITHOUT a write.
+    // Inputs are keyboard-operable native controls: focus, type, the value
+    // moves. Under auto-save (§9) the typed value PUTs on its own — the
+    // ~1s-idle debounce fires ONE PUT per field (no Save click); the row
+    // reports the outcome (the green indicator) and the store carries the
+    // value. The baseline rides back at the end (the seeded file tier).
     const before = await apiGet<SettingsBody>(request, '/api/settings');
     const herdrBefore = before.settings.find((item) => item.key === 'herdr_bin');
     const herdrInput = page.getByLabel('herdr binary value');
+    const putResponse = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/herdr_bin'),
+    );
     await herdrInput.focus();
     await herdrInput.press('Control+a');
     await page.keyboard.type('kbd-bin');
     await expect(herdrInput).toHaveValue('kbd-bin');
-    await page.getByTestId('settings-cancel').focus();
-    await page.keyboard.press('Enter');
-    await expect(herdrInput).toHaveValue(String(herdrBefore?.value ?? ''));
-
-    // No write happened: the store is untouched (the source stands at the
-    // pre-Edit tier — file-tier semantics: the seeded baseline rides 'file').
+    expect((await putResponse).ok()).toBeTruthy();
+    await expect(page.getByTestId('settings-row-herdr_bin').locator('span[title*="tier"]')).toHaveText('file');
+    await expect(page.getByTestId('settings-save-status-herdr_bin')).toHaveText('Saved');
     const after = await apiGet<SettingsBody>(request, '/api/settings');
     const herdrAfter = after.settings.find((item) => item.key === 'herdr_bin');
-    expect(herdrAfter?.source).toBe(herdrBefore?.source);
-    expect(herdrAfter?.value).toEqual(herdrBefore?.value);
+    expect(herdrAfter?.source).toBe('file');
+    expect(herdrAfter?.value).toBe('kbd-bin');
+
+    // The baseline restored (file-tier semantics: the seeded baseline PUTs
+    // back; anything else DELETEs).
+    if (herdrBefore?.source === 'file') {
+        await apiPut(request, '/api/settings/herdr_bin', { value: String(herdrBefore.value) }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/herdr_bin').catch(() => undefined);
+    }
 });
 
 test('every enterable key saves through its pane and resolves (row: settings)', async ({ page, request }) => {
@@ -464,9 +499,10 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await apiDelete(request, `/api/agents/${PROBE_AGENT}`).catch(() => undefined);
     await apiPost(request, '/api/agents', { name: PROBE_AGENT, role: 'executor', model: 'llama-local/ui-probe' });
 
-    // The PUT counter: ONE per changed field (the sticky bar's contract).
-    // Registered once; reset before each pane's Save (only Save fires PUTs —
-    // the post-save reload is a GET, so the count stays scoped to the Save).
+    // The PUT counter: ONE per changed field (§9 — the EDITS fire the PUTs:
+    // selects/toggles on change, text inputs after their ~1s-idle debounce).
+    // Registered once; reset before each pane's edits (the resets scope the
+    // count to the pane under test).
     let putCount = 0;
     page.on('request', (req) => {
         if (req.method() === 'PUT' && req.url().includes('/api/settings/')) {
@@ -478,12 +514,12 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
 
     const badge = (key: string) => page.getByTestId(`settings-row-${key}`).locator('span[title*="tier"]');
 
-    // -- Appearance pane: theme (a choice select). ---------------------------
+    // -- Appearance pane: theme (a choice select — the optimistic §9.2 path
+    // fires the PUT on change). ---------------------------
     await page.getByTestId('settings-nav-appearance').click();
     await expect(page.getByTestId('settings-row-theme')).toBeVisible();
     putCount = 0;
     await page.getByLabel('Theme value').selectOption('dark');
-    await page.getByTestId('settings-save').click();
     await expect(badge('theme')).toHaveText('file');
     expect(putCount).toBe(1);
 
@@ -491,8 +527,10 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await page.getByTestId('settings-nav-agent-runtime').click();
 
     // The boolean edits through the Switch (D4 — the resolved baseline is the
-    // built-in default, so one click moves off it); the rest are text
-    // inputs. Each draft moves off its resolved baseline (a genuine change).
+    // built-in default, so one click moves off it — IMMEDIATELY saving, §9);
+    // the rest are text inputs (debounced, §9). Each edit moves off its
+    // resolved baseline (a genuine change).
+    putCount = 0;
     await page.getByRole('switch', { name: 'High thinking' }).click();
     await page.getByLabel('Default model value').fill(TARGETS.opencode_model);
     await page.getByLabel('OpenCode API URL value').fill(TARGETS.opencode_api_url);
@@ -502,9 +540,8 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await page.getByLabel('Kanbyte API base value').fill(TARGETS.kanbyte_api_base);
     await page.getByLabel('Project directory value').fill(TARGETS.project_dir);
 
-    putCount = 0;
-    await page.getByTestId('settings-save').click();
-    // All eight badges flip to file (auto-waiting across the post-save reload).
+    // All eight badges flip to file IN PLACE (the client-side flip lands with
+    // each PUT — the debounced ones auto-wait through their ~1s idle window).
     for (const key of [
         'opencode_model',
         'opencode_api_url',
@@ -526,25 +563,25 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await expect(secretRow.getByText('Set via environment')).toBeVisible();
     await expect(secretRow.locator('input, select, button')).toHaveCount(0);
 
-    // -- Agents pane: default_assigned (the choice lists the enabled pool). --
+    // -- Agents pane: default_assigned (the choice lists the enabled pool —
+    // the pick fires its PUT on change, §9). --
     await page.getByTestId('settings-nav-agents').click();
     await expect(page.getByTestId('settings-row-agent.default_assigned')).toBeVisible();
     putCount = 0;
     await page.getByLabel('Default assigned agent value').selectOption(PROBE_AGENT);
-    await page.getByTestId('settings-save').click();
     await expect(badge('agent.default_assigned')).toHaveText('file');
     expect(putCount).toBe(1);
 
     // -- Developer pane: live_spawn (add-developer-section-deep-links — the
     // Developer group renders LAST; the leg drives the row through ITS pane:
-    // nav click → row visible → the Switch (D4) → Save → badge file). ---
+    // nav click → row visible → the Switch (D4) — the change fires the PUT
+    // (§9) → badge file). ---
     await page.getByTestId('settings-nav-developer').click();
     await expect(page.getByTestId('settings-row-live_spawn')).toBeVisible();
     putCount = 0;
     // The clean slate above resolved live_spawn to its built-in default
     // (false) — one click moves the switch to the target ('true').
     await page.getByRole('switch', { name: 'Live spawn' }).click();
-    await page.getByTestId('settings-save').click();
     await expect(badge('live_spawn')).toHaveText('file');
     expect(putCount).toBe(1);
 
@@ -799,21 +836,22 @@ test('the Prompts section renders before Developer and saves/restores through th
         await expect(pane.getByTestId(`stage-prompt-source-${stage}`)).toHaveText('default');
     }
 
-    // Save through the STICKY BAR (refine-settings-ux-and-prompt-variables
-    // item 5 — the per-row Save is gone): edit the brief draft → the bar's
-    // Save fires ONE PUT /api/prompts/brief → the project file is written and
-    // the badge flips to `project` (auto-waiting across the post-save reload).
+    // The content edit saves AUTOMATICALLY (§9 — no Save click, no bar): the
+    // editor's edit fires ONE debounced PUT /api/prompts/brief (~1s idle) →
+    // the project file is written and the badge flips to `project` IN PLACE
+    // (auto-waiting through the debounce window).
     const editor = pane.getByTestId('stage-prompt-editor-brief');
     const custom = 'E2E-customized brief prompt — the project file wins.';
-    await editor.fill(custom);
-    // No per-row Save remains (item 5 — the edits fold into the bar).
+    // No per-row Save remains (the edits auto-save).
     await expect(pane.getByTestId('stage-prompt-save-brief')).toHaveCount(0);
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
     );
-    await page.getByTestId('settings-save').click();
+    await editor.fill(custom);
     expect((await putResponse).ok()).toBeTruthy();
     await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
+    // The per-field indicator greens the row (§9.3).
+    await expect(pane.getByTestId('stage-prompt-save-status-brief')).toHaveText('Saved');
     const savedBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
     expect(savedBody.prompt.content).toBe(custom);
     expect(savedBody.prompt.source).toBe('project');
@@ -855,12 +893,14 @@ test('the Prompts section renders before Developer and saves/restores through th
 // -- refine-settings-prompts-and-stage-models (task 5.5): the per-stage MODEL
 // selector — every stage row carries one ("Use default" + the discovered
 // models from the SHARED page-level GET /api/models fetch — no second fetch);
-// the pick saves TOGETHER with the content (ONE PUT {content, model}); the
-// selector reflects the persisted model; Restore default (F3-i) PRESERVES the
-// model; "Use default" saves model null; Cancel discards the model draft. The
-// e2e environment's discovery is degraded (no /api/models route), so the leg
-// injects the listing at the network edge (the suite's fault-injection family
-// — the long-name test's pattern). ---------------------------------------------
+// under §9's auto-save the pick fires its PUT IMMEDIATELY and the content edit
+// its DEBOUNCED PUT (each {content, model} — the whole-file write; the model
+// dimension rides along); the selector reflects the persisted model; Restore
+// default (F3-i) PRESERVES the model; "Use default" saves model null; the
+// Cancel affordance is REMOVED with the bar (no drafts accumulate to discard).
+// The e2e environment's discovery is degraded (no /api/models route), so the
+// leg injects the listing at the network edge (the suite's fault-injection
+// family — the long-name test's pattern). -------------------------------------
 
 test('the Prompts pane saves the per-stage model and Restore preserves it (row: settings)', async ({
     page,
@@ -912,18 +952,28 @@ test('the Prompts pane saves the per-stage model and Restore preserves it (row: 
         await expect(selector).toHaveValue('');
     }
 
-    // The pick + the content edit save TOGETHER: ONE PUT per changed stage
-    // carrying {content, model} (the model rides the file's frontmatter).
+    // The two dimensions save on their own triggers (§9): the model pick
+    // fires its PUT IMMEDIATELY (a select — {content: the resolved stock,
+    // model: the pick}; the model rides the file's frontmatter), then the
+    // content edit fires its DEBOUNCED PUT (~1s idle — {content: the edit,
+    // model: the persisted pick}; the whole-file write).
     const briefSelector = pane.getByTestId('stage-prompt-model-brief');
-    await briefSelector.selectOption(MODEL);
-    await pane.getByTestId('stage-prompt-editor-brief').fill('Model-picked brief content.');
-    const putResponse = page.waitForResponse(
+    const modelPut = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
     );
-    await page.getByTestId('settings-save').click();
-    const put = await putResponse;
-    expect(put.ok()).toBeTruthy();
-    expect(put.request().postDataJSON()).toEqual({ content: 'Model-picked brief content.', model: MODEL });
+    await briefSelector.selectOption(MODEL);
+    expect((await modelPut).ok()).toBeTruthy();
+    expect((await modelPut).request().postDataJSON()).toEqual({ content: String(stockBrief?.content), model: MODEL });
+
+    const contentPut = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
+    );
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Model-picked brief content.');
+    expect((await contentPut).ok()).toBeTruthy();
+    expect((await contentPut).request().postDataJSON()).toEqual({
+        content: 'Model-picked brief content.',
+        model: MODEL,
+    });
 
     // The persisted model + content ride the wire (content = the BODY — the
     // frontmatter stripped; model served separately) + the selector reflects
@@ -952,31 +1002,30 @@ test('the Prompts pane saves the per-stage model and Restore preserves it (row: 
     await expect(briefSelector).toHaveValue(MODEL);
     await expect(pane.getByTestId('stage-prompt-editor-brief')).toHaveValue(String(stockBrief?.content));
 
-    // Unset: "Use default" saves model null (the fall-through returns) — and
-    // the unchanged content dimension rides its resolved value.
-    await briefSelector.selectOption('');
+    // Unset: "Use default" fires its PUT IMMEDIATELY (§9) with model null —
+    // and the unchanged content dimension rides its resolved value (the
+    // post-restore prop: the stock).
     const unsetPut = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
     );
-    await page.getByTestId('settings-save').click();
+    await briefSelector.selectOption('');
     expect((await unsetPut).request().postDataJSON()).toEqual({ content: String(stockBrief?.content), model: null });
     const unsetBody = await apiGet<{ prompt: PromptResource }>(request, '/api/prompts/brief');
     expect(unsetBody.prompt.model).toBeNull();
     await expect(briefSelector).toHaveValue('');
 
-    // Cancel discards the MODEL draft too (task 5.3): pick, cancel — the
-    // selector reverts to the resolved model, no request fires.
-    let putCount = 0;
-    page.on('request', (req) => {
-        if (req.method() === 'PUT' && req.url().includes('/api/prompts/')) {
-            putCount += 1;
-        }
-    });
+    // The Cancel affordance is REMOVED with the bar (§9 — no accumulated
+    // drafts to discard under auto-save): no settings-cancel/settings-save
+    // control exists anywhere, and a re-pick fires exactly ONE PUT (the
+    // immediate contract) with the selector holding the pick.
+    await expect(page.getByTestId('settings-cancel')).toHaveCount(0);
+    await expect(page.getByTestId('settings-save')).toHaveCount(0);
+    const repickPut = page.waitForResponse(
+        (response) => response.request().method() === 'PUT' && response.url().includes('/api/prompts/brief'),
+    );
     await briefSelector.selectOption(MODEL);
+    expect((await repickPut).ok()).toBeTruthy();
     await expect(briefSelector).toHaveValue(MODEL);
-    await page.getByTestId('settings-cancel').click();
-    await expect(briefSelector).toHaveValue('');
-    expect(putCount).toBe(0);
 
     // Cleanup: the project_dir baseline rides back + the scratch dir goes.
     if (projectDirBaseline?.source === 'file') {
@@ -1226,11 +1275,19 @@ test('the Clear override failure toasts and keeps the dialog open (row: settings
 // fix: min-w-0 + a max-w bound + truncation (the open dropdown + the title
 // keep the full option text). ---------------------------------------------------
 
-test('a long discovered-model name never overflows the Agent runtime pane (row: settings)', async ({ page }) => {
+test('a long discovered-model name never overflows the Agent runtime pane (row: settings)', async ({
+    page,
+    request,
+}) => {
     // The screenshot's failure case: a NARROW viewport (below the md
     // breakpoint — the stacked layout; the pane is the card the select must
     // not exceed).
     await page.setViewportSize({ width: 700, height: 900 });
+
+    // The baseline (§9 — the pick now fires its PUT on change, so the entry
+    // it writes rides back at the end: the suite's restore discipline).
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const modelBaseline = baselineBody.settings.find((item) => item.key === 'opencode_model');
 
     // The failure case: a discovery listing carrying a LONG model name — the
     // picker's options would size the closed select past the card edge. The
@@ -1275,53 +1332,61 @@ test('a long discovered-model name never overflows the Agent runtime pane (row: 
     expect(overflow).toBeLessThanOrEqual(0);
 
     await page.unroute('**/api/models');
+
+    // The baseline restored (file-tier semantics: the seeded baseline PUTs
+    // back; anything else DELETEs).
+    if (modelBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/opencode_model', { value: String(modelBaseline.value) }).catch(
+            () => undefined,
+        );
+    } else {
+        await apiDelete(request, '/api/settings/opencode_model').catch(() => undefined);
+    }
 });
 
-// -- refine-settings-ux-and-prompt-variables (task 6.3): the sticky action
-// bar — ALWAYS visible (sticky TOP — content area, under the page header;
-// refine-settings-discoverability item 1) on EVERY section, section-aware save.
-// The registry side rides the existing legs (the preserved settings-save /
-// settings-cancel testids: one PUT per changed field — "every enterable key"
-// — + the partial-failure stand-and-toast leg); these pins cover the bar's
-// always-visible contract + the prompts pane's side of the bar (one PUT per
-// changed stage, no config_changed — the cargo side pins the no-event leg:
-// prompt writes emit no events, tests/api_prompts.rs). ------------------------
+// -- refine-settings-ux-and-prompt-variables §9 (save-behaviour
+// unification): the sticky action bar is REMOVED — these pins cover its
+// replacement contract: (a) NO sticky Save/Cancel bar remains at any scroll
+// position (the MODIFIED requirement's scenario), and (b) the Prompts pane's
+// debounced auto-save (one PUT per changed stage — the registry side rides the
+// "every enterable key" + partial-failure legs above). No config_changed for
+// prompt writes — the cargo side pins the no-event leg (tests/api_prompts.rs).
+// ---------------------------------------------------------------------------
 
-test('the sticky action bar stays in view at the top and bottom of a long pane (row: settings)', async ({ page }) => {
+test('no sticky save bar remains at any scroll position (row: settings)', async ({ page }) => {
     await page.goto('/settings');
     await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
-    const bar = page.getByTestId('settings-action-bar');
 
     // The pane is LONG (six eight-row editors) — the page scrolls.
     await expect(pane.getByTestId('stage-prompt-row-done')).toBeVisible();
 
-    // TOP of the scroll: the bar is pinned in the viewport (always visible —
-    // item 5; no scrolling needed to reach Save).
-    await expect(bar).toBeInViewport();
+    // TOP of the scroll: no action bar anywhere (§9 — the bar is REMOVED;
+    // every save is automatic and per-field).
+    await expect(page.getByTestId('settings-action-bar')).toHaveCount(0);
+    await expect(page.getByTestId('settings-save')).toHaveCount(0);
+    await expect(page.getByTestId('settings-cancel')).toHaveCount(0);
 
-    // BOTTOM of the scroll: the bar is STILL pinned in the viewport (at the
-    // top — the always-visible contract is placement-agnostic).
+    // BOTTOM of the scroll: still none (the absence is placement-agnostic).
     const scrolled = await page.evaluate(() => {
         window.scrollTo(0, document.documentElement.scrollHeight);
         return window.scrollY > 0;
     });
     expect(scrolled).toBeTruthy();
-    await expect(bar).toBeInViewport();
+    await expect(page.getByTestId('settings-action-bar')).toHaveCount(0);
+    await expect(page.getByTestId('settings-save')).toHaveCount(0);
+    await expect(page.getByTestId('settings-cancel')).toHaveCount(0);
 });
 
-test('the Prompts pane saves through the sticky bar — one PUT per changed stage, Cancel discards (row: settings)', async ({
-    page,
-    request,
-}) => {
+test('the Prompts pane saves debounced — one PUT per changed stage (row: settings)', async ({ page, request }) => {
     // The section's write doors need project_dir (422 when unset); a scratch
     // dir OUTSIDE the repo (D1 isolation); the baseline rides back at the end.
     const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
     const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
-    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-sticky-bar-'));
+    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-debounced-'));
     await apiPut(request, '/api/settings/project_dir', { value: projectDir });
 
-    // The PUT counter (the bar's contract): ONE per changed stage.
+    // The PUT counter (§9 — the edits fire the PUTs): ONE per changed stage.
     let putCount = 0;
     page.on('request', (req) => {
         if (req.method() === 'PUT' && req.url().includes('/api/prompts/')) {
@@ -1333,27 +1398,22 @@ test('the Prompts pane saves through the sticky bar — one PUT per changed stag
     await page.getByTestId('settings-nav-prompts').click();
     const pane = page.getByTestId('settings-pane-stage-prompts');
 
-    // Two changed stages in one save — no per-row Save remains (item 5).
+    // Two edited stages — no per-row Save remains, and no bar: each editor's
+    // edit fires its OWN debounced PUT (~1s idle, §9). Both badges flip to
+    // `project` IN PLACE (auto-waiting through the debounce windows).
     await expect(pane.getByTestId('stage-prompt-save-brief')).toHaveCount(0);
-    await pane.getByTestId('stage-prompt-editor-brief').fill('Sticky-bar brief — one PUT.');
-    await pane.getByTestId('stage-prompt-editor-spec').fill('Sticky-bar spec — one PUT.');
-
-    // Save commits the ACTIVE section: TWO PUTs (one per changed stage), both
-    // badges flip to `project` (auto-waiting across the post-save reload).
-    putCount = 0;
-    await page.getByTestId('settings-save').click();
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Debounced brief — one PUT.');
+    await pane.getByTestId('stage-prompt-editor-spec').fill('Debounced spec — one PUT.');
     await expect(pane.getByTestId('stage-prompt-source-brief')).toHaveText('project');
     await expect(pane.getByTestId('stage-prompt-source-spec')).toHaveText('project');
     expect(putCount).toBe(2);
 
-    // Cancel discards the ACTIVE section's drafts — no requests: edit the
-    // review stage, cancel, the editor reverts to the resolved content and the
-    // counter stands (the saved stages are untouched).
-    const reviewEditor = pane.getByTestId('stage-prompt-editor-review');
-    await reviewEditor.fill('Draft that Cancel must discard.');
-    await page.getByTestId('settings-cancel').click();
-    await expect(reviewEditor).not.toHaveValue('Draft that Cancel must discard.');
-    expect(putCount).toBe(2);
+    // Every edit saves on its own trigger (§9 — no bulk Save): the review
+    // stage's edit fires its PUT too (the counter stands at three; the saved
+    // stages are untouched).
+    await pane.getByTestId('stage-prompt-editor-review').fill('Debounced review — its own PUT.');
+    await expect(pane.getByTestId('stage-prompt-source-review')).toHaveText('project');
+    expect(putCount).toBe(3);
 
     // Cleanup: the project_dir baseline rides back + the scratch dir goes.
     if (projectDirBaseline?.source === 'file') {

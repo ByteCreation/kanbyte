@@ -11,8 +11,9 @@
 // Against the real binary + real SQLite (platform-and-testing R4); the
 // fixtures go through the parity endpoints; the suite runs with
 // KANBYTE_LIVE_SPAWN=false as a hard guardrail (the spawn-off config guard) —
-// the live_spawn switch here only RENDERS and DRAFTS state; nothing flips the
-// gate server-side and nothing spawns.
+// the live_spawn switch here RENDERS state and, under §9's auto-save, its
+// change saves IMMEDIATELY (the wire contract unchanged); the cleanup restores
+// the baseline and nothing spawns.
 import { expect, test } from '@playwright/test';
 
 import { apiDelete, apiPost, apiPut, type TicketResource } from './helpers/api';
@@ -42,32 +43,26 @@ test('a boolean setting renders as an operable switch with the wire contract unc
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await expect(row.locator('select')).toHaveCount(0);
 
-    // The PUT counter: the interaction itself must fire NOTHING (the gate
-    // caution — the switch RENDERS state; drafts ride the sticky bar's Save).
-    let putCount = 0;
-    page.on('request', (req) => {
-        if (req.method() === 'PUT' && req.url().includes('/api/settings/')) {
-            putCount += 1;
-        }
-    });
-
-    // Keyboard-operable: focus + Space flips aria-checked (the draft updates;
-    // no auto-toggle — no PUT from the interaction).
-    await toggle.focus();
-    await page.keyboard.press('Space');
-    await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    expect(putCount).toBe(0);
-
-    // The save contract is UNCHANGED (D8): the same PUT /api/settings/{key}
-    // carrying the 'true' STRING (the draft never became a boolean).
+    // Keyboard-operable: focus + Space flips aria-checked. Under §9's
+    // auto-save the change fires the PUT IMMEDIATELY — the interaction IS the
+    // save trigger now (no Save click; the spawn-off env guard + the suite's
+    // no-spawn discipline stand, and the cleanup restores the baseline).
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/live_spawn'),
     );
-    await page.getByTestId('settings-save').click();
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    // The save contract is UNCHANGED (D8): the same PUT /api/settings/{key}
+    // carrying the 'true' STRING (the value never became a boolean) — fired
+    // by the keyboard interaction itself.
     const put = await putResponse;
     expect(put.ok()).toBeTruthy();
     expect(put.request().postDataJSON()).toEqual({ value: 'true' });
     await expect(row.locator('span[title*="tier"]')).toHaveText('file');
+    // The per-field indicator greens the row (§9.3).
+    await expect(row.getByTestId('settings-save-status-live_spawn')).toHaveText('Saved');
 
     await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
 });
@@ -220,30 +215,45 @@ test('the destructive triggers share the one red scale (row: board)', async ({ p
     await apiDelete(request, `/api/agents/${name}`).catch(() => undefined);
 });
 
-test('the disabled sticky Save reads as visibly present in BOTH themes (row: settings)', async ({ page, request }) => {
-    // D9 (the owner's dark-mode report — "I cannot see a save button in
-    // setting at all"): the disabled primary Save must NEVER read as absent
-    // on the bar — the muted disabled fill renders at FULL opacity (no
-    // transparency blend) and stays legible against the bar in each theme.
-    // A fresh /settings load carries no drafts → Save is disabled (the
-    // pre-existing disabled-until-hasChanges behaviour). The muted tokens:
-    // light = blue-300 #93c5fd; dark = slate-500 #64748b — each clearly
-    // distinct from the enabled primary (blue-600 / blue-500).
-    const disabledFill = { dark: 'rgb(100, 116, 139)', light: 'rgb(147, 197, 253)' };
+test('the per-field save feedback reads as visibly present in BOTH themes (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // §9 (the save-behaviour unification): the sticky Save bar is REMOVED —
+    // the per-field indicator IS the save-outcome surface now, so ITS
+    // visibility is the contract this leg pins (the successor of the old
+    // disabled-Save pin — the owner's dark-mode report family: the feedback
+    // must NEVER read as absent in either theme). The GREEN saved indicator
+    // renders the semantic success token at its per-theme value (light
+    // green-700 #15803d / dark green-400 #4ade80) — visibly present, not
+    // blended away.
+    const successText = { dark: 'rgb(74, 222, 128)', light: 'rgb(21, 128, 61)' };
     for (const theme of ['dark', 'light'] as const) {
         await apiPut(request, '/api/settings/theme', { value: theme });
+        // The clean slate: the row resolves through the built-in default
+        // (false) — the switch renders that state; the flip below is a
+        // genuine change.
+        await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
         await page.goto('/settings');
-        const save = page.getByTestId('settings-save');
-        await expect(save).toBeDisabled();
-        const [saveFill, barFill] = await Promise.all([
-            save.evaluate((element) => getComputedStyle(element).backgroundColor),
-            page.getByTestId('settings-action-bar').evaluate((element) => getComputedStyle(element).backgroundColor),
-        ]);
-        // The mandatory check: the disabled fill DIFFERS from the bar (and is
-        // the muted token's value — visibly present, not blended away).
-        expect(saveFill).not.toBe(barFill);
-        expect(saveFill).toBe(disabledFill[theme]);
+        await page.getByTestId('settings-nav-developer').click();
+        const row = page.getByTestId('settings-row-live_spawn');
+        // The immediate save (§9): the switch's change fires the PUT; the row
+        // greens its per-field indicator.
+        const putResponse = page.waitForResponse(
+            (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/live_spawn'),
+        );
+        await row.getByRole('switch', { name: 'Live spawn' }).click();
+        expect((await putResponse).ok()).toBeTruthy();
+        const indicator = row.getByTestId('settings-save-status-live_spawn');
+        await expect(indicator).toBeVisible();
+        await expect(indicator).toHaveText('Saved');
+        // The mandatory check: the indicator's colour IS the success token's
+        // per-theme value (visibly present — the semantic green, not a
+        // blended zinc).
+        const colour = await indicator.evaluate((element) => getComputedStyle(element).color);
+        expect(colour).toBe(successText[theme]);
     }
 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+    await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
 });

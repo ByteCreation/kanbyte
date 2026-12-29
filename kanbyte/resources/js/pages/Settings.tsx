@@ -1,5 +1,5 @@
 import { Head, router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
 import { MoonIcon, SunIcon, XIcon } from '../components/board/icons';
@@ -13,7 +13,7 @@ import { SelectInput } from '../components/ui/SelectInput';
 import { Switch } from '../components/ui/Switch';
 import { TextArea } from '../components/ui/TextArea';
 import { TextInput } from '../components/ui/TextInput';
-import { performAction, reportActionError } from '../lib/boardActions';
+import { performAction, performActionDetailed, reportActionError } from '../lib/boardActions';
 import { useTheme } from '../lib/theme';
 import { useEventStream } from '../hooks/useEventStream';
 import type { AgentRegistryEntry } from '../types/board';
@@ -26,21 +26,25 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 // (heading = the group label, helper line = the group's description when the
 // registry carries one).
 //
-// Editing is draft-then-save (redesign-settings-page D3): every field renders
-// as an editable draft from the start (input/select per the item's type — no
-// read-then-Edit toggle); ONE sticky action bar (refine-settings-ux-and-
-// prompt-variables item 5 — always visible, on EVERY section) carries Cancel
-// (discards the ACTIVE section's drafts — client state only, no requests) +
-// Save (section-aware: registry items fire ONE `PUT /api/settings/{key}` per
-// changed item — one `config_changed` event per changed key, the audit stays
-// per-key; the Prompts pane fires ONE `PUT /api/prompts/{stage}` per changed
-// stage (content + model) — no event; on partial failure the successful saves stand and
-// the failed field's error toasts through the shared channel while its draft
-// stays for correction). The per-row Clear override stays a
-// DELETE (a distinct operation from editing; shown only while source=file —
-// it removes the kanbyte.env entry), gated behind the destructive-act
-// confirmation (refine-settings-ux-and-prompt-variables item 2 — the settings
-// ADDED requirement; the same gate covers the Prompts pane's Restore default).
+// Editing is IMMEDIATE/DEBOUNCED auto-save (refine-settings-ux-and-prompt-
+// variables §9 — the save-behaviour unification, owner directive 2026-12-29;
+// the sticky Save/Cancel bar of item 5 is REMOVED): selects, toggles, and the
+// Appearance theme select fire ONE `PUT /api/settings/{key}` ON CHANGE (one
+// `config_changed` event per changed key — the audit stays per-key); text
+// inputs DEBOUNCE (~1s idle) into one PUT per field (the unsaved text IS a
+// draft until its debounce fires); the Prompts pane saves the same way (the
+// content editor debounced, the model selector immediate — ONE
+// `PUT /api/prompts/{stage}` per changed stage carrying {content, model}, no
+// event). Every field reports its outcome through a PER-FIELD green/red
+// indicator (§9.3 — green = saved, red = failed carrying the API's message;
+// a failed save keeps the field's value for correction); the row reflects its
+// saved value IN PLACE (no full-page reload per change — the source badge
+// flips client-side on success; the server stays truth via the config store).
+// Clear override stays a DELETE (a distinct operation from editing; shown only
+// while source=file — it removes the kanbyte.env entry), gated behind the
+// destructive-act confirmation (item 2) and reported through the same
+// per-field channel; Restore default likewise (both keep their reload — the
+// resolution re-resolves).
 //
 // The settings-local filter (D4) narrows the nav + the pane contents to the
 // matching items (label / key / effective value, case-insensitive); sections
@@ -54,8 +58,9 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 // REPLACE (other query params preserved; no history entry, no server
 // round-trip); the page NEVER rewrites the URL on mount — a clean /settings
 // visit stays clean. The server ignores the param: the selection (and its
-// URL reflection) stays client state; saves preserve it (router.reload keeps
-// the URL + the client-state preservation keeps the pane open).
+// URL reflection) stays client state; saves never touch it (field saves do
+// NOT reload the page at all under auto-save — §9; Clear/Restore keep their
+// reload, which preserves the URL).
 //
 // Kept from the single-list page (add-settings-page): effective value +
 // source badge (file/env/default — add-file-driven-config D4: the db tier
@@ -68,9 +73,12 @@ import type { DiscoveredModel, ModelDiscovery, SettingResource, StagePromptResou
 // discovery proxy + the flush-cache endpoint).
 //
 // Thin client (decision 9): the list is the server-resolved prop (identical
-// shape to GET /api/settings); a successful save reloads the page so the
-// server stays the source of truth (the board's reload pattern). Failures
-// surface through the shared action-toast channel (lib/boardActions).
+// shape to GET /api/settings); the server stays the source of truth via the
+// config store — a successful FIELD save reflects in place (the row's value +
+// source badge update client-side; no reload per change, §9), while Clear
+// override + Restore default keep the reload (their resolution re-resolves).
+// Failures surface through the shared action-toast channel (lib/boardActions)
+// AND the per-field indicator.
 //
 // The Agents group (add-agent-registry) renders its registry table + inline
 // add/edit/disable inside the shell — the shell is GROUP-AGNOSTIC; the
@@ -108,6 +116,45 @@ const SOURCE_TONES: Record<SettingResource['source'], 'success' | 'neutral' | 'm
  *  attribute is the e2e pin; the filter requirement pins EXISTENCE ("with
  *  the match highlighted"), not the treatment. */
 const MATCH_HIGHLIGHT = 'border border-amber-400 bg-amber-100 dark:border-amber-500 dark:bg-amber-950/60';
+
+/** The per-field save outcome (save-behaviour unification §9.3): GREEN =
+ *  saved, RED = failed carrying the API's message. Recorded decisions (the
+ *  reviewer's open items (e)): the indicator PERSISTS until the field's next
+ *  edit (deterministic + symmetric — the "settles after success" reading; no
+ *  clearance timer); a failed save keeps the field's value for correction.
+ *  Keyed by setting key / `prompt:{stage}` in the page's status map. */
+interface FieldStatus {
+    state: 'saved' | 'failed';
+    message?: string;
+}
+
+/** The debounce idle window for text inputs + the prompts' content editors
+ *  (§9.1: "~1s idle" — the owner's figure; one PUT per field after typing
+ *  stops, NOT per keystroke). */
+const SAVE_DEBOUNCE_MS = 1000;
+
+/** The per-field save indicator (every config row + every stage-prompt row —
+ *  §9.3): a scoped outcome on the row that TRIGGERED the save, NOT merely a
+ *  global toast (the shared channel still carries failures — the indicator is
+ *  the scoped half). GREEN "Saved" on success; RED the API's message on
+ *  failure (the field keeps its value for correction). `role="status"` — the
+ *  outcome is announced as it lands. */
+function SaveStatus({ status, testId }: { status: FieldStatus | undefined; testId: string }) {
+    if (status === undefined) {
+        return null;
+    }
+    const failed = status.state === 'failed';
+    return (
+        <span
+            data-testid={testId}
+            role="status"
+            title={failed ? status.message : 'The field saved successfully'}
+            className={`text-xs font-medium ${failed ? 'text-danger-text' : 'text-success-text'}`}
+        >
+            {failed ? (status.message ?? 'Save failed') : 'Saved'}
+        </span>
+    );
+}
 
 /** The group name's testid slug ('Agent runtime' → 'agent-runtime'). */
 function slug(group: string): string {
@@ -150,15 +197,23 @@ function selectOptionsFor(setting: SettingResource, poolNames: string[]): string
  *  carries the env note), the visible description line beneath (D6), and the
  *  metadata line (validation · built-in default · take-effect). `poolNames`
  *  is the enabled agent registry names — the choice options of the
- *  `agent.default_assigned` key (add-agent-registry). The draft starts at
- *  (and reverts to) the resolved effective value; `filtering` marks the row
- *  as a filter match (highlighted). */
+ *  `agent.default_assigned` key (add-agent-registry). Editing is auto-save
+ *  (§9 — the save-behaviour unification): selects/toggles fire
+ *  `onImmediateSave` ON CHANGE; text inputs fire `onDebouncedSave` (~1s
+ *  idle); the per-field outcome lands in `status` (the green/red indicator);
+ *  `sourceOverride` is the client-side badge flip on a successful save (the
+ *  row reflects its saved value IN PLACE — no reload per change).
+ *  `filtering` marks the row as a filter match (highlighted). */
 function SettingDraft({
     setting,
     poolNames,
     discovery,
     draft,
-    onDraftChange,
+    status,
+    sourceOverride,
+    onImmediateSave,
+    onDebouncedSave,
+    onCleared,
     filtering,
 }: {
     setting: SettingResource;
@@ -169,10 +224,26 @@ function SettingDraft({
      *  dead end). */
     discovery: ModelDiscovery | null;
     draft: string;
-    onDraftChange: (key: string, value: string) => void;
+    /** The per-field save outcome (§9.3) — undefined until the field's first
+     *  save result. */
+    status: FieldStatus | undefined;
+    /** The client-side source flip on a successful save (§9 — in-place row):
+     *  the badge reads `file` once the PUT landed, without a reload. */
+    sourceOverride: SettingResource['source'] | undefined;
+    /** Immediate controls (select/switch/picker): ONE PUT on change. */
+    onImmediateSave: (key: string, value: string) => void;
+    /** Text inputs: the ~1s-idle debounce (§9.1). */
+    onDebouncedSave: (key: string, value: string) => void;
+    /** The Clear override's outcome (the page drops the draft + the source
+     *  flip and reports through the per-field channel). */
+    onCleared: (key: string, ok: boolean, message: string | null) => void;
     filtering: boolean;
 }) {
     const resolved = resolvedText(setting);
+    // The badge's tier: the client-side flip once a save landed (§9 — the row
+    // reflects its saved value in place; the server re-resolves on the next
+    // full load).
+    const effectiveSource = sourceOverride ?? setting.source;
     const options = selectOptionsFor(setting, poolNames);
     // The select's options: the type's vocabulary. An UNSET value adds a
     // disabled "unset" placeholder (unset is a state, not a writable value —
@@ -190,20 +261,23 @@ function SettingDraft({
     // Clear override (DELETE /api/settings/{key}) — a destructive act gated
     // behind the confirmation dialog (the settings ADDED requirement): the
     // dialog names the key + the kanbyte.env entry's removal + the fallback +
-    // the manual re-entry (no in-app undo). Dismissal fires NOTHING.
+    // the manual re-entry (no in-app undo). Dismissal fires NOTHING. The
+    // outcome reports through the PER-FIELD channel (§9.3 — the page drops the
+    // draft + the source flip on success and reloads; the row re-resolves).
     const [clearing, setClearing] = useState(false);
     const clear = async (): Promise<boolean> => {
         setClearing(true);
-        const cleared = await performAction(
+        const result = await performActionDetailed(
             `/api/settings/${setting.key}`,
             { method: 'DELETE' },
             `Could not reset ${setting.key} ({status}).`,
         );
         setClearing(false);
-        if (cleared) {
+        onCleared(setting.key, result.ok, result.message);
+        if (result.ok) {
             router.reload();
         }
-        return cleared;
+        return result.ok;
     };
 
     // The discovered-models picker's options (add-file-driven-config D8):
@@ -253,14 +327,17 @@ function SettingDraft({
                 <span className="font-medium">{setting.label}</span>
                 <code className="text-xs text-zinc-500 dark:text-zinc-400">{setting.key}</code>
                 <Badge
-                    tone={SOURCE_TONES[setting.source]}
-                    title={`This value comes from the ${setting.source} tier (kanbyte.env → built-in default)`}
+                    tone={SOURCE_TONES[effectiveSource]}
+                    title={`This value comes from the ${effectiveSource} tier (kanbyte.env → built-in default)`}
                 >
-                    {setting.source}
+                    {effectiveSource}
                 </Badge>
                 {setting.secret && <Badge tone="warning">secret</Badge>}
                 {!setting.secret && (
                     <span className="ml-auto flex flex-wrap items-center gap-2">
+                        {/* The per-field save outcome (§9.3) — scoped to THIS
+                            row, not merely the global toast. */}
+                        <SaveStatus status={status} testId={`settings-save-status-${setting.key}`} />
                         {setting.type === 'boolean' ? (
                             // D4 (establish-design-system-and-ui-consistency):
                             // boolean settings render the Switch — never a
@@ -268,11 +345,12 @@ function SettingDraft({
                             // 'false' string, so the save contract (PUT
                             // /api/settings/{key} with the string value) is
                             // unchanged (D8); the gate caution holds — the
-                            // switch RENDERS state and drafts it, nothing
-                            // auto-toggles or spawns.
+                            // switch RENDERS state and nothing spawns. Under
+                            // auto-save (§9) the change fires the PUT
+                            // IMMEDIATELY (the wire is unchanged).
                             <Switch
                                 checked={draft === 'true'}
-                                onCheckedChange={(next) => onDraftChange(setting.key, next ? 'true' : 'false')}
+                                onCheckedChange={(next) => onImmediateSave(setting.key, next ? 'true' : 'false')}
                                 label={setting.label}
                                 testId={`settings-boolean-${setting.key}`}
                             />
@@ -281,9 +359,13 @@ function SettingDraft({
                             // min-w-0 (the flex row's automatic minimum) + a
                             // max-w bound + truncation of the visible text; the
                             // open dropdown + the title keep the full option.
+                            // The change fires the PUT IMMEDIATELY (§9 — no
+                            // Save click; the theme select rides the shared
+                            // optimistic lib/theme path via the page's
+                            // dispatcher).
                             <SelectInput
                                 value={draft}
-                                onChange={(event) => onDraftChange(setting.key, event.target.value)}
+                                onChange={(event) => onImmediateSave(setting.key, event.target.value)}
                                 className="min-w-0 max-w-64 truncate"
                                 aria-label={`${setting.label} value`}
                                 title={draft === '' ? 'unset' : draft}
@@ -298,15 +380,16 @@ function SettingDraft({
                             <TextInput
                                 type="text"
                                 value={draft}
-                                onChange={(event) => onDraftChange(setting.key, event.target.value)}
+                                onChange={(event) => onDebouncedSave(setting.key, event.target.value)}
                                 className="w-64"
                                 aria-label={`${setting.label} value`}
                             />
                         )}
                         {/* The discovered-models picker (add-file-driven-config
                             D8): alongside manual entry — the pick writes the
-                            draft as `providerID/modelID` (the pin format the
-                            registry validates); Save PUTs it like any draft. */}
+                            value as `providerID/modelID` (the pin format the
+                            registry validates) and saves IMMEDIATELY like any
+                            select (§9). */}
                         {modelPickerOptions !== null && (
                             // Item 4: same constraint as the option-value
                             // select — a long discovered-model name must never
@@ -317,7 +400,7 @@ function SettingDraft({
                                 value={selectedModel !== undefined ? draft : ''}
                                 onChange={(event) => {
                                     if (event.target.value !== '') {
-                                        onDraftChange(setting.key, event.target.value);
+                                        onImmediateSave(setting.key, event.target.value);
                                     }
                                 }}
                                 data-testid="settings-model-picker"
@@ -340,7 +423,7 @@ function SettingDraft({
                                 ))}
                             </SelectInput>
                         )}
-                        {setting.source === 'file' && (
+                        {effectiveSource === 'file' && (
                             <ConfirmPopup
                                 triggerTestId={`settings-clear-${setting.key}`}
                                 triggerLabel="Clear override"
@@ -654,46 +737,64 @@ const STAGE_PROMPTS_SECTION = 'Prompts';
  *  stage-models 5.2): the source badge, a markdown editor, the per-stage MODEL
  *  selector, and Restore default (`POST /api/prompts/{stage}/restore-default`,
  *  gated behind the destructive-act confirmation — refine-settings-ux-and-
- *  prompt-variables item 2). The row's EDITS ride the PAGE-LEVEL draft maps
- *  and save through the sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}`
- *  per changed stage; the per-row Save is gone). The prompts parity endpoints
- *  (no human-only path), the same thin-client pattern as the registry rows:
- *  reload after every write, failures toast through the shared channel and the
- *  draft stays for correction. */
+ *  prompt-variables item 2). Editing is auto-save (§9 — the save-behaviour
+ *  unification): the content editor DEBOUNCES (~1s idle) and the model
+ *  selector saves IMMEDIATELY — each fires ONE `PUT /api/prompts/{stage}`
+ *  carrying {content, model} (no `config_changed`; the project's git history
+ *  is the version log). The per-field outcome lands in `status` (the green/
+ *  red indicator); `sourceOverride` flips the badge to `project` in place on a
+ *  successful save (no reload per change). The prompts parity endpoints (no
+ *  human-only path); failures toast through the shared channel AND the row's
+ *  indicator, and the field's value stays for correction. */
 function StagePromptRow({
     prompt,
     filtering,
     draft,
     modelDraft,
+    status,
+    sourceOverride,
     discovery,
-    onDraftChange,
-    onModelDraftChange,
+    onContentEdit,
+    onModelEdit,
+    onRestored,
 }: {
     prompt: StagePromptResource;
     filtering: boolean;
-    /** The page-level draft (item 5): null until the user edits (null-following
-     *  — the editor shows the resolved content). */
+    /** The page-level draft: null until the user edits (null-following — the
+     *  editor shows the resolved content). */
     draft: string | null;
-    /** The page-level MODEL draft (task 5.2): an absent key follows the
-     *  resolved model (null = unset); a string is the explicit pick; `''` is
-     *  the explicit "Use default" (unset) choice. */
+    /** The page-level MODEL draft: an absent key follows the resolved model
+     *  (null = unset); a string is the explicit pick; `''` is the explicit
+     *  "Use default" (unset) choice. */
     modelDraft: string | null | undefined;
+    /** The per-field save outcome (§9.3) — undefined until the row's first
+     *  save result. */
+    status: FieldStatus | undefined;
+    /** The client-side badge flip to `project` on a successful save (§9 —
+     *  in-place row; the server re-resolves on the next full load). */
+    sourceOverride: 'project' | undefined;
     /** The SHARED page-level `GET /api/models` discovery (task 5.2 — no
      *  second fetch): the selector's options; null while in flight or degraded
      *  (the "Use default" option stays — never a dead end). */
     discovery: ModelDiscovery | null;
-    /** Writes the page-level draft (null CLEARS it — a successful restore
-     *  resets the row to the restored stock). */
-    onDraftChange: (stage: string, value: string | null) => void;
-    /** Writes the page-level model draft (`''` = explicit unset). */
-    onModelDraftChange: (stage: string, value: string | null) => void;
+    /** The content editor's edit (DEBOUNCED save — §9.1): writes the draft +
+     *  schedules the ~1s-idle PUT. */
+    onContentEdit: (stage: string, value: string) => void;
+    /** The model selector's edit (IMMEDIATE save — §9): fires the PUT on
+     *  change. */
+    onModelEdit: (stage: string, value: string) => void;
+    /** The Restore default's outcome (the page resets the content draft and
+     *  reports through the per-field channel). */
+    onRestored: (stage: string, ok: boolean, message: string | null) => void;
 }) {
     // NULL-FOLLOWING: the editor shows the resolved content until the user
     // edits. A successful restore resets the draft to null, so the post-reload
     // prop content (the restored stock) is what renders; a FAILED save keeps
-    // the draft for correction (the sticky bar toasts the refusal and leaves
-    // the draft in the page-level map — the registry pane's pattern).
+    // the draft for correction (the row's indicator reds with the API's
+    // message — the registry pane's pattern).
     const value = draft ?? prompt.content;
+    // The badge's tier: the client-side flip once a save landed (§9).
+    const effectiveSource = sourceOverride ?? prompt.source;
 
     // The stage model's current value (task 5.2): the draft when present (the
     // explicit pick — a string — or the explicit "Use default" — `''`), else
@@ -748,27 +849,25 @@ function StagePromptRow({
     // requirement). CONTENT-ONLY (F3-i, task 5.4): the dialog says the CONTENT
     // is overwritten with stock, the model selection is PRESERVED, and the
     // content has no in-app undo (the honest git note). Dismissal fires
-    // NOTHING. Restore stays PER-ROW (it is not a draft action — item 5).
+    // NOTHING. Restore stays PER-ROW (it is not an edit — §9 keeps it out of
+    // the auto-save path). The outcome reports through the PER-FIELD channel
+    // (§9.3): the page resets the content draft + greens the row; the reload
+    // re-resolves (the restored stock lands IN the project file — the badge
+    // reads `project`).
     const [restoring, setRestoring] = useState(false);
     const restore = async (): Promise<boolean> => {
         setRestoring(true);
-        const ok = await performAction(
+        const result = await performActionDetailed(
             `/api/prompts/${prompt.stage}/restore-default`,
             { method: 'POST' },
             `Could not restore the ${prompt.stage} prompt ({status}).`,
         );
         setRestoring(false);
-        if (ok) {
-            // The stock content lands IN the project file (the file remains —
-            // visible and diffable in git, the badge reads `project`) and the
-            // model selection SURVIVES (F3-i); the content draft resets so the
-            // editor shows the restored stock. The model draft stays an
-            // independent dimension (Cancel discards it; the reload re-resolves
-            // the preserved model).
-            onDraftChange(prompt.stage, null);
+        onRestored(prompt.stage, result.ok, result.message);
+        if (result.ok) {
             router.reload();
         }
-        return ok;
+        return result.ok;
     };
 
     return (
@@ -782,14 +881,16 @@ function StagePromptRow({
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium capitalize">{prompt.stage}</span>
                 <Badge
-                    tone={prompt.source === 'project' ? 'success' : 'muted'}
+                    tone={effectiveSource === 'project' ? 'success' : 'muted'}
                     testId={`stage-prompt-source-${prompt.stage}`}
                     title={`This prompt resolves from the ${
-                        prompt.source === 'project' ? "project's committed file" : 'embedded stock default'
+                        effectiveSource === 'project' ? "project's committed file" : 'embedded stock default'
                     }`}
                 >
-                    {prompt.source}
+                    {effectiveSource}
                 </Badge>
+                {/* The per-field save outcome (§9.3) — scoped to THIS row. */}
+                <SaveStatus status={status} testId={`stage-prompt-save-status-${prompt.stage}`} />
                 {/* The per-stage model selector (task 5.2): a STRUCTURED field
                     (the textarea edits content; the select edits the model —
                     the pick writes `providerID/modelID`, `''` = unset). The
@@ -799,12 +900,13 @@ function StagePromptRow({
                     fold-in — no-delta, bc123a1/869fd2c precedent) sits
                     immediately before the select: it names what the dropdown
                     picks, so "Use default" reads as "use the default agent".
-                    The OPTIONS are unchanged. */}
-                <span className="ml-auto flex items-center gap-1.5">
+                    The OPTIONS are unchanged. The pick saves IMMEDIATELY
+                    (§9 — the change fires the PUT; no Save click). */}
+                <span className="ml-auto flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Agent</span>
                     <SelectInput
                         value={modelValue}
-                        onChange={(event) => onModelDraftChange(prompt.stage, event.target.value)}
+                        onChange={(event) => onModelEdit(prompt.stage, event.target.value)}
                         data-testid={`stage-prompt-model-${prompt.stage}`}
                         aria-label={`${prompt.stage} model`}
                         title={
@@ -823,16 +925,17 @@ function StagePromptRow({
             </div>
             <TextArea
                 value={value}
-                onChange={(event) => onDraftChange(prompt.stage, event.target.value)}
+                onChange={(event) => onContentEdit(prompt.stage, event.target.value)}
                 data-testid={`stage-prompt-editor-${prompt.stage}`}
                 aria-label={`${prompt.stage} prompt`}
                 rows={8}
                 spellCheck={false}
                 className="w-full font-mono"
             />
-            {/* The row's only action: Restore default (per-row — item 5 keeps
-                it OUT of the sticky bar; it is not a draft action). The EDITS
-                save through the bar. */}
+            {/* The row's only action: Restore default (per-row — §9 keeps it
+                OUT of the auto-save path; it is not an edit). The EDITS save
+                automatically (the editor debounced, the model select
+                immediate). */}
             <div className="flex items-center justify-end gap-2">
                 <ConfirmPopup
                     triggerTestId={`stage-prompt-restore-${prompt.stage}`}
@@ -857,34 +960,45 @@ function StagePromptRow({
  *  the helper text naming the file location and the version-control story +
  *  the variables reference (static client content, refine-settings-ux-and-
  *  prompt-variables task 2.1). No registry key and no pane footer: the rows
- *  carry the editors + selectors + Restore default; the EDITS save through the
- *  page's sticky action bar (item 5 — ONE `PUT /api/prompts/{stage}` per
- *  changed stage, content + model together, no `config_changed`). */
+ *  carry the editors + selectors + Restore default; the EDITS save
+ *  AUTOMATICALLY (§9 — the content editor debounced, the model selector
+ *  immediate; ONE `PUT /api/prompts/{stage}` per changed stage, content +
+ *  model together, no `config_changed`). */
 function StagePromptsPane({
     prompts,
     filtering,
     filter,
     drafts,
     modelDrafts,
+    statuses,
+    sourceOverrides,
     discovery,
-    onDraftChange,
-    onModelDraftChange,
+    onContentEdit,
+    onModelEdit,
+    onRestored,
 }: {
     prompts: StagePromptResource[];
     filtering: boolean;
     filter: string;
-    /** The page-level prompt drafts (item 5) — the sticky bar saves them. */
+    /** The page-level prompt drafts — the editors' values (§9: the debounced
+     *  save carries them). */
     drafts: Record<string, string>;
-    /** The page-level MODEL drafts (task 5.2) — the sticky bar saves them
-     *  alongside the content (ONE PUT per changed stage carries both). */
+    /** The page-level MODEL drafts (task 5.2) — the immediate save carries
+     *  them alongside the content (ONE PUT per changed stage). */
     modelDrafts: Record<string, string | null>;
+    /** The per-field save outcomes (§9.3), keyed `prompt:{stage}`. */
+    statuses: Record<string, FieldStatus | undefined>;
+    /** The client-side badge flips to `project` (§9 — in-place rows). */
+    sourceOverrides: Record<string, 'project' | undefined>;
     /** The SHARED page-level `GET /api/models` discovery (task 5.2 — no
      *  second fetch): the rows' model selectors' options. */
     discovery: ModelDiscovery | null;
-    /** Writes the page-level content draft (null clears it). */
-    onDraftChange: (stage: string, value: string | null) => void;
-    /** Writes the page-level model draft (`''` = explicit unset). */
-    onModelDraftChange: (stage: string, value: string | null) => void;
+    /** The content editor's edit (DEBOUNCED — §9.1). */
+    onContentEdit: (stage: string, value: string) => void;
+    /** The model selector's edit (IMMEDIATE — §9). */
+    onModelEdit: (stage: string, value: string) => void;
+    /** The Restore default's outcome (the page resets the content draft). */
+    onRestored: (stage: string, ok: boolean, message: string | null) => void;
 }) {
     return (
         <section data-testid="settings-pane-stage-prompts" className="min-w-0 flex-1">
@@ -969,9 +1083,12 @@ function StagePromptsPane({
                             filtering={filtering}
                             draft={drafts[prompt.stage] ?? null}
                             modelDraft={modelDrafts[prompt.stage]}
+                            status={statuses[`prompt:${prompt.stage}`]}
+                            sourceOverride={sourceOverrides[prompt.stage]}
                             discovery={discovery}
-                            onDraftChange={onDraftChange}
-                            onModelDraftChange={onModelDraftChange}
+                            onContentEdit={onContentEdit}
+                            onModelEdit={onModelEdit}
+                            onRestored={onRestored}
                         />
                     ))}
                 </Card>
@@ -1049,26 +1166,59 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         return match?.name ?? navSections[0]?.name ?? '';
     });
     const [filter, setFilter] = useState('');
-    // The drafts: CHANGED values only, keyed by setting key. A field absent
-    // from the map reads its resolved effective value — Cancel drops the
-    // pane's entries, Save PUTs the entries that differ from the resolved
-    // value. Inertia preserves client state across router.reload(), so a
-    // failed field's draft survives the post-save reload for correction.
+    // The field values: CHANGED values only, keyed by setting key (the
+    // controls' value state). Under auto-save (§9) a draft is NO LONGER a
+    // pending bulk save — it is the field's current value; a text field's
+    // unsaved text IS its draft until the debounce fires. Inertia preserves
+    // client state across router.reload(), so a failed field's value survives
+    // for correction (the Clear/Restore reloads).
     const [drafts, setDrafts] = useState<Record<string, string>>({});
-    const [saving, setSaving] = useState(false);
+    // The per-field save outcomes (§9.3 — the green/red indicator): keyed by
+    // setting key / `prompt:{stage}`. The indicator PERSISTS until the field's
+    // next edit (the recorded clearance decision — deterministic, symmetric).
+    const [fieldStatus, setFieldStatus] = useState<Record<string, FieldStatus | undefined>>({});
+    // The client-side source flips (§9 — the row reflects its saved value IN
+    // PLACE, no reload per change): a successful registry PUT flips the row's
+    // badge to `file`; a successful prompts PUT flips the stage badge to
+    // `project`. The server re-resolves on the next full load (thin client).
+    const [sourceOverrides, setSourceOverrides] = useState<Record<string, SettingResource['source'] | undefined>>({});
+    const [promptOverrides, setPromptOverrides] = useState<Record<string, 'project' | undefined>>({});
+    // The debounce timers (§9.1 — ~1s idle, one PUT per field): page-level so
+    // a pending save survives a section switch; cancelled on unmount (leaving
+    // the page discards an unsaved pending edit — the pre-bar model's page-
+    // state semantics).
+    const settingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    const promptTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    useEffect(
+        () => () => {
+            for (const timer of Object.values(settingTimers.current)) {
+                clearTimeout(timer);
+            }
+            for (const timer of Object.values(promptTimers.current)) {
+                clearTimeout(timer);
+            }
+        },
+        [],
+    );
     // The prompt drafts (refine-settings-ux-and-prompt-variables item 5): the
-    // Prompts pane's content edits, keyed by stage — the sticky bar saves them
-    // (ONE `PUT /api/prompts/{stage}` per changed stage). NULL-FOLLOWING per
-    // row: an absent key reads the resolved content; a key holds the edited
-    // text (null CLEARS it — a successful restore resets the row).
+    // Prompts pane's content edits, keyed by stage. NULL-FOLLOWING per row: an
+    // absent key reads the resolved content; a key holds the edited text (the
+    // page clears it on a successful restore — the row re-resolves).
     const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
     // The MODEL drafts (refine-settings-prompts-and-stage-models task 5.2):
-    // the second draft dimension of the Prompts pane, keyed by stage. An
-    // ABSENT key follows the resolved model (null = unset); a string is the
-    // explicit pick; `''` is the explicit "Use default" (unset) choice. A
-    // stage is "changed" if its content OR model draft differs from the
-    // resolved value — the sticky bar's Save carries BOTH per changed stage.
+    // the second dimension of the Prompts pane, keyed by stage. An ABSENT key
+    // follows the resolved model (null = unset); a string is the explicit
+    // pick; `''` is the explicit "Use default" (unset) choice. The model
+    // selector saves IMMEDIATELY (§9); the content debounce carries the
+    // CURRENT model dimension with the written content (the whole-file write).
     const [modelDrafts, setModelDrafts] = useState<Record<string, string | null>>({});
+    // The model-draft mirror for the content debounce's FIRE-TIME read (the
+    // timer closure would otherwise capture a stale map — a model pick between
+    // the edit and the fire must ride the PUT).
+    const modelDraftsRef = useRef(modelDrafts);
+    useEffect(() => {
+        modelDraftsRef.current = modelDrafts;
+    }, [modelDrafts]);
 
     // The discovered-models listing (add-file-driven-config D8): fetched once
     // on mount (a live query — the listing is NOT cached); the graceful ladder
@@ -1127,7 +1277,10 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // The header's theme quick access (add-settings-header-controls D4): the
     // board's contract reused EXACTLY — optimistic flip → PUT
     // /api/settings/theme → revert + surfaced error on failure (lib/theme).
-    const { theme, toggle } = useTheme();
+    // The `set` path (§9.2) is the SAME mechanism — the Appearance pane's
+    // theme select rides it, so the theme applies without a Save click or a
+    // manual refresh.
+    const { theme, toggle, set: setThemeOptimistic } = useTheme();
 
     // The SSE connection state (refine-settings-prompts-and-stage-models
     // item 5 — F5): the page subscribes its OWN event stream via the existing
@@ -1218,129 +1371,218 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
         });
     };
 
-    // Cancel: discard ALL drafts in the pane — client state only, no requests
-    // (the resolved values are untouched).
-    const cancelPane = (items: SettingResource[]): void => {
-        setDrafts((current) => {
-            const next = { ...current };
-            for (const item of items) {
-                delete next[item.key];
+    // --- auto-save (save-behaviour unification §9) -------------------------
+
+    // The per-field status writers (§9.3): the indicator persists until the
+    // field's next edit (the recorded clearance decision); an edit clears it
+    // (a failed field's red clears on the correction attempt).
+    const writeStatus = (key: string, status: FieldStatus): void => {
+        setFieldStatus((current) => ({ ...current, [key]: status }));
+    };
+    const clearStatus = (key: string): void => {
+        setFieldStatus((current) => {
+            if (current[key] === undefined) {
+                return current;
             }
+            const next = { ...current };
+            delete next[key];
             return next;
         });
     };
 
-    // Save: ONE `PUT /api/settings/{key}` per changed draft (the parity
-    // endpoints — one `config_changed` event per changed key, the audit stays
-    // per-key). Partial failure: the successful saves stand (the reload
-    // re-resolves them); the failed field's error toasts through the shared
-    // channel and its draft stays for correction.
-    const savePane = async (items: SettingResource[]): Promise<void> => {
-        const changed = items.filter((item) => !item.secret && draftFor(item) !== resolvedText(item));
-        if (changed.length === 0) {
+    // The server-current value mirrors (the guard's truth): a successful save
+    // updates them — the page prop stays STALE after an in-place save (no
+    // reload per change, §9), so "did this edit change anything?" compares
+    // against the last SAVED value, falling back to the resolved prop. Without
+    // the mirror, an edit back to the prop's (stale) value would skip its PUT
+    // and desync the row from the server.
+    const savedSettings = useRef<Record<string, string>>({});
+    const savedPromptContent = useRef<Record<string, string>>({});
+    const savedPromptModel = useRef<Record<string, string | null>>({});
+
+    // ONE `PUT /api/settings/{key}` per changed field (§9.1 — the parity
+    // endpoint; one `config_changed` per changed key, the audit stays
+    // per-key). The outcome reports through the per-field channel (§9.3):
+    // GREEN + the client-side source flip on success (the row reflects its
+    // saved value IN PLACE — no reload per change); RED + the API's message on
+    // failure (the field's value stays for correction). A value EQUAL to the
+    // server-current one is no change: no request, no event.
+    const saveSetting = async (key: string, value: string): Promise<void> => {
+        const setting = settings.find((item) => item.key === key);
+        if (setting === undefined || setting.secret) {
             return;
         }
-        setSaving(true);
-        let saved = false;
-        for (const item of changed) {
-            const ok = await performAction(
-                `/api/settings/${item.key}`,
-                { method: 'PUT', body: JSON.stringify({ value: drafts[item.key] ?? '' }) },
-                `Could not save ${item.key} ({status}).`,
-            );
-            if (ok) {
-                saved = true;
-            }
-        }
-        setSaving(false);
-        if (saved) {
-            // The server stays the source of truth: the reload re-resolves
-            // every item (the page prop carries the new effective values +
-            // sources).
-            router.reload();
-        }
-    };
-
-    // Save (Prompts pane — item 5 + task 5.3): ONE `PUT /api/prompts/{stage}`
-    // per changed stage, body `{content, model}` (the model rides the file's
-    // F1-A frontmatter; `null` = unset — the API's empty-clears convention
-    // never applies here: the wire value is a string or null). An UNCHANGED
-    // dimension rides its RESOLVED value (a content-only edit preserves the
-    // stage's model; a model-only edit preserves the content — the PUT is a
-    // whole-file write). The prompts parity endpoints — NO `config_changed`:
-    // the project's git history is the version log (the cargo side pins that
-    // prompt writes emit no events — tests/api_prompts.rs). Partial failure:
-    // the successful saves stand; the failed stage's error toasts through the
-    // shared channel and its drafts stay for correction.
-    const savePrompts = async (rows: StagePromptResource[]): Promise<void> => {
-        if (rows.length === 0) {
+        if (value === (savedSettings.current[key] ?? resolvedText(setting))) {
             return;
         }
-        setSaving(true);
-        let saved = false;
-        for (const prompt of rows) {
-            const content = promptDrafts[prompt.stage] ?? prompt.content;
-            const model =
-                modelDrafts[prompt.stage] !== undefined
-                    ? modelDrafts[prompt.stage] === ''
-                        ? null
-                        : modelDrafts[prompt.stage]
-                    : prompt.model;
-            const ok = await performAction(
-                `/api/prompts/${prompt.stage}`,
-                { method: 'PUT', body: JSON.stringify({ content, model }) },
-                `Could not save the ${prompt.stage} prompt ({status}).`,
-            );
-            if (ok) {
-                saved = true;
-                // The saved stage's drafts reset: the post-reload prop carries
-                // the written content + model.
-                setPromptDraft(prompt.stage, null);
-                setModelDraft(prompt.stage, null);
-            }
-        }
-        setSaving(false);
-        if (saved) {
-            router.reload();
-        }
-    };
-
-    // --- the sticky action bar (item 5): section-aware mechanics. Save
-    // commits the ACTIVE section's changed drafts (registry: one PUT per
-    // changed item; prompts: one PUT per changed stage — content + model);
-    // Cancel discards the active section's drafts (no requests). The bar's
-    // Save is disabled when the active section has no changed drafts. ---
-    // A stage is "changed" (task 5.2) if its CONTENT or its MODEL draft
-    // differs from the resolved value.
-    const changedPromptRows = promptsRows.filter((prompt) => {
-        const contentDraft = promptDrafts[prompt.stage];
-        const contentChanged = contentDraft !== undefined && contentDraft !== prompt.content;
-        const modelDraft = modelDrafts[prompt.stage];
-        const modelChanged = modelDraft !== undefined && modelDraft !== (prompt.model ?? '');
-        return contentChanged || modelChanged;
-    });
-    const changedRegistryItems =
-        activeGroup === undefined
-            ? []
-            : paneItems.filter((item) => !item.secret && draftFor(item) !== resolvedText(item));
-    const hasChanges = activeIsPrompts ? changedPromptRows.length > 0 : changedRegistryItems.length > 0;
-
-    const cancelSection = (): void => {
-        if (activeIsPrompts) {
-            // Cancel discards BOTH draft dimensions (task 5.3): the content
-            // drafts AND the model drafts.
-            setPromptDrafts({});
-            setModelDrafts({});
-        } else if (activeGroup !== undefined) {
-            cancelPane(activeGroup.items);
-        }
-    };
-
-    const saveSection = async (): Promise<void> => {
-        if (activeIsPrompts) {
-            await savePrompts(changedPromptRows);
+        const result = await performActionDetailed(
+            `/api/settings/${key}`,
+            { method: 'PUT', body: JSON.stringify({ value }) },
+            `Could not save ${key} ({status}).`,
+        );
+        if (result.ok) {
+            savedSettings.current[key] = value;
+            setSourceOverrides((current) => ({ ...current, [key]: 'file' }));
+            writeStatus(key, { state: 'saved' });
         } else {
-            await savePane(paneItems);
+            writeStatus(key, { state: 'failed', message: result.message ?? undefined });
+        }
+    };
+
+    // The Appearance pane's theme select (§9.2): the SHARED optimistic
+    // lib/theme path (the same mechanism as the board/header toggle — DOM flip
+    // + PUT, revert + surfaced error on failure), so the theme applies WITHOUT
+    // a Save click or a manual refresh. The outcome reports through the row's
+    // per-field indicator (§9.3); the select's value follows the theme state
+    // (a failed write reverts it — the shared path's revert).
+    const saveThemeField = async (value: string): Promise<void> => {
+        const result = await setThemeOptimistic(value === 'dark' ? 'dark' : 'light');
+        if (result.ok) {
+            savedSettings.current['theme'] = value === 'dark' ? 'dark' : 'light';
+            setSourceOverrides((current) => ({ ...current, theme: 'file' }));
+            writeStatus('theme', { state: 'saved' });
+        } else {
+            writeStatus('theme', { state: 'failed', message: result.message ?? undefined });
+        }
+    };
+
+    // The immediate-save dispatcher (§9.1 — selects, toggles, the model
+    // picker): the edit writes the field's value (the row reflects the new
+    // value IN PLACE — the spec's contract) + clears the field's indicator,
+    // then the theme key rides the optimistic theme path and every other key
+    // fires its PUT on change.
+    const onImmediateSave = (key: string, value: string): void => {
+        setDraft(key, value);
+        clearStatus(key);
+        if (key === 'theme') {
+            void saveThemeField(value);
+            return;
+        }
+        void saveSetting(key, value);
+    };
+
+    // The text-input debounce (§9.1 — "~1s idle", NOT per keystroke): the edit
+    // writes the draft (the field's value state) + clears the indicator; ~1s
+    // after the LAST keystroke the value PUTs (one per field).
+    const onDebouncedSave = (key: string, value: string): void => {
+        setDraft(key, value);
+        clearStatus(key);
+        clearTimeout(settingTimers.current[key]);
+        settingTimers.current[key] = setTimeout(() => {
+            void saveSetting(key, value);
+        }, SAVE_DEBOUNCE_MS);
+    };
+
+    // The Clear override's outcome (§9.3 — the same per-field channel): on
+    // success the draft + the source flip + the saved-value mirror drop (the
+    // reload re-resolves the row — the value falls back to the built-in
+    // default) and the row greens; on failure the indicator reds with the
+    // API's message (the dialog stays open for correction).
+    const onCleared = (key: string, ok: boolean, message: string | null): void => {
+        if (ok) {
+            delete savedSettings.current[key];
+            setDrafts((current) => {
+                const next = { ...current };
+                delete next[key];
+                return next;
+            });
+            setSourceOverrides((current) => {
+                const next = { ...current };
+                delete next[key];
+                return next;
+            });
+            writeStatus(key, { state: 'saved' });
+        } else {
+            writeStatus(key, { state: 'failed', message: message ?? undefined });
+        }
+    };
+
+    // --- the Prompts pane's auto-save (§9) ---------------------------------
+
+    // ONE `PUT /api/prompts/{stage}` per changed stage, body `{content,
+    // model}` (the model rides the file's F1-A frontmatter; `null` = unset —
+    // the wire value is a string or null). An UNCHANGED dimension rides its
+    // RESOLVED value (a content-only edit preserves the stage's model; a
+    // model-only edit preserves the content — the PUT is a whole-file write).
+    // NO `config_changed` (the project's git history is the version log — the
+    // cargo side pins the no-event leg, tests/api_prompts.rs). The outcome
+    // reports through the row's per-field indicator (§9.3): GREEN + the badge
+    // flip to `project` in place on success; RED + the API's message on
+    // failure (the field's value stays for correction).
+    const savePromptStage = async (stage: string, content: string, model: string | null): Promise<void> => {
+        const result = await performActionDetailed(
+            `/api/prompts/${stage}`,
+            { method: 'PUT', body: JSON.stringify({ content, model }) },
+            `Could not save the ${stage} prompt ({status}).`,
+        );
+        const statusKey = `prompt:${stage}`;
+        if (result.ok) {
+            savedPromptContent.current[stage] = content;
+            savedPromptModel.current[stage] = model;
+            setPromptOverrides((current) => ({ ...current, [stage]: 'project' }));
+            writeStatus(statusKey, { state: 'saved' });
+        } else {
+            writeStatus(statusKey, { state: 'failed', message: result.message ?? undefined });
+        }
+    };
+
+    // The content editor's edit (DEBOUNCED — §9.1): the edit writes the
+    // null-following draft + clears the row's indicator; ~1s after the last
+    // keystroke the content PUTs — carrying the CURRENT model dimension (the
+    // fire-time read through the ref mirror: a model pick between the edit and
+    // the fire must ride the PUT). A content value equal to the server-current
+    // one with the model dimension untouched is no change: no write, no git
+    // noise.
+    const onPromptContentEdit = (stage: string, value: string): void => {
+        setPromptDraft(stage, value);
+        clearStatus(`prompt:${stage}`);
+        clearTimeout(promptTimers.current[stage]);
+        promptTimers.current[stage] = setTimeout(() => {
+            const prompt = stage_prompts.find((entry) => entry.stage === stage);
+            if (prompt === undefined) {
+                return;
+            }
+            const draftModel = modelDraftsRef.current[stage];
+            const model = draftModel === undefined ? undefined : draftModel === '' ? null : draftModel;
+            const serverModel = savedPromptModel.current[stage] ?? prompt.model ?? null;
+            const modelEqualsServer = draftModel === undefined || model === serverModel;
+            const serverContent = savedPromptContent.current[stage] ?? prompt.content;
+            if (value === serverContent && modelEqualsServer) {
+                return;
+            }
+            void savePromptStage(stage, value, model ?? serverModel);
+        }, SAVE_DEBOUNCE_MS);
+    };
+
+    // The model selector's edit (IMMEDIATE — §9): the pick writes the model
+    // draft + fires the PUT on change — the content dimension rides its
+    // current value (the whole-file write; an unsaved content edit rides
+    // along, exactly as the editor shows it).
+    const onPromptModelEdit = (stage: string, value: string): void => {
+        setModelDraft(stage, value);
+        clearStatus(`prompt:${stage}`);
+        const prompt = stage_prompts.find((entry) => entry.stage === stage);
+        if (prompt === undefined) {
+            return;
+        }
+        const content = promptDrafts[stage] ?? prompt.content;
+        void savePromptStage(stage, content, value === '' ? null : value);
+    };
+
+    // The Restore default's outcome (§9.3): on success the content draft drops
+    // (the row re-resolves to the restored stock — the reload) + the saved-
+    // value mirrors reset (the fresh prop is the truth again) and the row
+    // greens; the model selection SURVIVES (F3-i — its draft stays). On
+    // failure the indicator reds with the API's message (the dialog stays open
+    // for correction).
+    const onPromptRestored = (stage: string, ok: boolean, message: string | null): void => {
+        if (ok) {
+            delete savedPromptContent.current[stage];
+            delete savedPromptModel.current[stage];
+            setPromptDraft(stage, null);
+            writeStatus(`prompt:${stage}`, { state: 'saved' });
+        } else {
+            writeStatus(`prompt:${stage}`, { state: 'failed', message: message ?? undefined });
         }
     };
 
@@ -1440,55 +1682,12 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                             </nav>
                         </div>
 
-                        {/* The content column (refine-settings-discoverability item 1):
-                            the sticky action bar rides ABOVE the active pane —
-                            content-area placement (right of the section nav,
-                            under the page header). */}
+                        {/* The content column: NO sticky action bar (§9 — the
+                            save-behaviour unification removed the bar + its
+                            settings-save/settings-cancel testids; every save
+                            is automatic and per-field, the rows carry their
+                            own green/red outcome indicators). */}
                         <div className="flex min-w-0 flex-1 flex-col gap-4">
-                            {/* The sticky action bar (refine-settings-ux-and-
-                                prompt-variables item 5; refine-settings-
-                                discoverability item 1): ONE Save + Cancel,
-                                ALWAYS visible (sticky TOP — in the viewport
-                                regardless of scroll) on EVERY section; it
-                                REPLACES the per-pane footer. Content-area
-                                placement (right of the section nav, under
-                                the page header — the owner's "too easy to
-                                miss where it is"). Section-aware: the
-                                registry panes commit their changed drafts
-                                (one PUT /api/settings/{key} per changed
-                                item — one config_changed per key); the
-                                Prompts pane commits its changed stages (one
-                                PUT /api/prompts/{stage} per changed stage —
-                                content + model, no config_changed). Cancel
-                                discards the active section's drafts (no
-                                requests). The testids are the footer's
-                                (settings-save / settings-cancel —
-                                preserved). */}
-
-                            <div
-                                data-testid="settings-action-bar"
-                                className="sticky top-0 z-10 flex items-center justify-end gap-2 border-b border-zinc-200 bg-white/95 px-6 py-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
-                            >
-                                <Button
-                                    variant="ghost"
-                                    onClick={cancelSection}
-                                    disabled={saving}
-                                    data-testid="settings-cancel"
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    variant="primary"
-                                    onClick={() => void saveSection()}
-                                    disabled={!hasChanges}
-                                    pending={saving}
-                                    pendingLabel="Saving…"
-                                    data-testid="settings-save"
-                                >
-                                    Save
-                                </Button>
-                            </div>
-
                             {activeIsPrompts ? (
                                 <StagePromptsPane
                                     prompts={promptsRows}
@@ -1496,9 +1695,12 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                     filter={filter.trim()}
                                     drafts={promptDrafts}
                                     modelDrafts={modelDrafts}
+                                    statuses={fieldStatus}
+                                    sourceOverrides={promptOverrides}
                                     discovery={discovery}
-                                    onDraftChange={setPromptDraft}
-                                    onModelDraftChange={setModelDraft}
+                                    onContentEdit={onPromptContentEdit}
+                                    onModelEdit={onPromptModelEdit}
+                                    onRestored={onPromptRestored}
                                 />
                             ) : (
                                 activeGroup && (
@@ -1531,8 +1733,17 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                                         setting={setting}
                                                         poolNames={poolNames}
                                                         discovery={discovery}
-                                                        draft={draftFor(setting)}
-                                                        onDraftChange={setDraft}
+                                                        // The theme row's value IS the
+                                                        // live theme state (§9.2 — the
+                                                        // optimistic path's select); every
+                                                        // other row reads its draft (the
+                                                        // resolved value until edited).
+                                                        draft={setting.key === 'theme' ? theme : draftFor(setting)}
+                                                        status={fieldStatus[setting.key]}
+                                                        sourceOverride={sourceOverrides[setting.key]}
+                                                        onImmediateSave={onImmediateSave}
+                                                        onDebouncedSave={onDebouncedSave}
+                                                        onCleared={onCleared}
                                                         filtering={filtering}
                                                     />
                                                 ))}

@@ -204,23 +204,21 @@ test('the settings Agents group adds, edits, disables, and removes registry agen
     expect((await toggleResponse).ok()).toBeTruthy();
     await expect(row).toContainText('disabled');
 
-    // The default-assigned draft lists the ENABLED pool only — the disabled
+    // The default-assigned choice lists the ENABLED pool only — the disabled
     // entry is not an option.
     const defaultRow = page.getByTestId('settings-row-agent.default_assigned');
     await expect(defaultRow.locator('select').locator('option', { hasText: name })).toHaveCount(0);
 
     // Re-enable so the choice can take it (the pool membership is validated
     // on save — cargo `api_settings`/`settings` carry the refusal legs). The
-    // draft model needs no editor close before the toggle's reload — the
-    // drafts are client state Inertia preserves across the reload, and the
-    // sticky bar's Save fires the one PUT below.
+    // pick fires its PUT IMMEDIATELY (§9 — the select's change is the save
+    // trigger; no sticky bar / Save click remains).
     await row.getByTestId(`agents-toggle-${name}`).click();
     await expect(row).not.toContainText('disabled');
-    await defaultRow.locator('select').selectOption(name);
     const putResponse = page.waitForResponse(
         (response) => response.request().method() === 'PUT' && response.url().includes('/api/settings/'),
     );
-    await page.getByTestId('settings-save').click();
+    await defaultRow.locator('select').selectOption(name);
     expect((await putResponse).ok()).toBeTruthy();
     await expect(defaultRow).toContainText(name);
 

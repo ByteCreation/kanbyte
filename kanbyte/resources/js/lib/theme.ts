@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { performAction } from './boardActions';
+import { performActionDetailed, type ActionResult } from './boardActions';
 
 // Theme (add-theme-toggle D3; migrated to the settings store by
 // add-settings-page D3): class-based light/dark — the `.dark` class on
@@ -32,6 +32,15 @@ export function applyTheme(theme: Theme): void {
 export interface ThemeState {
     theme: Theme;
     toggle: () => void;
+    /** Set the theme to an explicit value (the Appearance pane's SELECT —
+     *  save-behaviour unification §9.2): the SAME optimistic mechanism as the
+     *  toggle (DOM flip + state, then the PUT; revert + surfaced error on
+     *  failure), so the select and the board/header toggle share ONE path and
+     *  the theme applies WITHOUT a Save click or a manual refresh. Returns the
+     *  write's outcome (the detailed action result) so a caller can report it
+     *  per-field — the settings row's green/red indicator (§9.3). A no-op when
+     *  `next` already IS the current theme (no request fires). */
+    set: (next: Theme) => Promise<ActionResult>;
 }
 
 /** The theme state, hydrated from the already-applied class (the head script
@@ -43,26 +52,43 @@ export function useTheme(): ThemeState {
         document.documentElement.classList.contains('dark') ? 'dark' : 'light',
     );
 
-    const toggle = useCallback(() => {
-        const previous = theme;
-        const next: Theme = previous === 'dark' ? 'light' : 'dark';
+    /** The shared optimistic write (D2 — the select and the toggle are ONE
+     *  mechanism): flip the DOM + state, PUT the setting, revert on failure.
+     *  Returns the outcome so the caller can report it per-field. */
+    const persist = useCallback((previous: Theme, next: Theme): Promise<ActionResult> => {
         applyTheme(next);
         setTheme(next);
-
-        void performAction(
+        return performActionDetailed(
             '/api/settings/theme',
             { method: 'PUT', body: JSON.stringify({ value: next }) },
             'The theme could not be saved ({status}).',
-        ).then((saved) => {
-            if (!saved) {
-                // The failed-write revert (board-ui add-settings-page): the
-                // toggle goes back to the last known theme; performAction
-                // already reported the API's message.
+        ).then((result) => {
+            if (!result.ok) {
+                // The failed-write revert (board-ui add-settings-page):
+                // back to the last known theme; performActionDetailed
+                // already reported the API's message to the shared channel.
                 applyTheme(previous);
                 setTheme(previous);
             }
+            return result;
         });
-    }, [theme]);
+    }, []);
 
-    return { theme, toggle };
+    const toggle = useCallback(() => {
+        const previous = theme;
+        const next: Theme = previous === 'dark' ? 'light' : 'dark';
+        void persist(previous, next);
+    }, [theme, persist]);
+
+    const set = useCallback(
+        (next: Theme): Promise<ActionResult> => {
+            if (next === theme) {
+                return Promise.resolve({ ok: true, message: null });
+            }
+            return persist(theme, next);
+        },
+        [theme, persist],
+    );
+
+    return { theme, toggle, set };
 }

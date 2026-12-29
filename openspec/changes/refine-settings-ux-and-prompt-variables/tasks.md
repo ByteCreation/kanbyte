@@ -144,25 +144,25 @@ The owner's dark-mode directive reverses §6's sticky save (see design.md "Save-
 behaviour unification"). FRONTEND-ONLY (resources/js) — the PUT/DELETE/prompts
 endpoints already exist; ZERO src/ Rust, E-gate OUT, cargo NOT required.
 
-- [ ] 9.1 Rework the Settings.tsx save flow: REMOVE the sticky Save/Cancel bar
+- [x] 9.1 Rework the Settings.tsx save flow: REMOVE the sticky Save/Cancel bar
   (§6's bar + its `settings-save`/`settings-cancel` testids); selects/toggles fire
   ONE `PUT /api/settings/{key}` on change (one `config_changed` per changed key);
   text inputs debounce (~1s idle) → one PUT per field; the row reflects its saved
   value in place (no full-page reload per change).
-- [ ] 9.2 Route the Appearance pane's theme SELECT through the optimistic
+- [x] 9.2 Route the Appearance pane's theme SELECT through the optimistic
   `lib/theme.ts` path (shared with the board/header toggle) so the theme applies
   WITHOUT a Save click or manual refresh (revert + surfaced error on failure).
-- [ ] 9.3 Per-field status indicator (GREEN = saved / RED = failed + the API's
+- [x] 9.3 Per-field status indicator (GREEN = saved / RED = failed + the API's
   message) on every config row AND every stage-prompt row; a failed save keeps the
   field's value for correction; the indicator settles/clears after success. Clear
   override (already immediate) reports through the same channel.
-- [ ] 9.4 Rework the e2e pins: `settings.spec.ts` (~10 `settings-save` clicks +
+- [x] 9.4 Rework the e2e pins: `settings.spec.ts` (~10 `settings-save` clicks +
   2 `settings-cancel`) → immediate/debounced-save assertions (PUT-on-change,
   debounce-after-idle, per-field feedback); `design-system.spec.ts:223`
   ("disabled sticky Save visible in BOTH themes") → replace with the per-field
   feedback visibility pin (the bar is gone). PRESERVE `settings.spec.ts:46`
   (heading 'Kanbyte', D9 §9) + the design-system h1 pin.
-- [ ] 9.5 GLOSSARY.md: APPEND dated SUPERSESSION NOTEs (add-only, NO deletes) to
+- [x] 9.5 GLOSSARY.md: APPEND dated SUPERSESSION NOTEs (add-only, NO deletes) to
   the FOUR load-bearing entries — "Draft-then-save", "Settings row layout" (the
   Cancel/Save-footer clause), "Prompts section" ("Edits save through the sticky
   bar"), "Design system" (the sticky-save-bar primary-action instance — the
@@ -170,7 +170,7 @@ endpoints already exist; ZERO src/ Rust, E-gate OUT, cargo NOT required.
   spec-reviewer recommends annotating in the SAME pass (non-gating): "Section
   pane" (:197 footer-action-row), "Switch" (:262 "rides Save"), "section deep
   link" (:230 router.reload-on-save).
-- [ ] 9.6 Gates: `npm run types:check` + `npm run check` + `npm run build` clean;
+- [x] 9.6 Gates: `npm run types:check` + `npm run check` + `npm run build` clean;
   Playwright spawn-off green (the reworked settings + design-system specs, no
   regression); strays 0/0 before AND after; no live agents spawned (dev :8000 +
   live_spawn gate untouched; scheduler sweep OFF); `openspec validate --all
