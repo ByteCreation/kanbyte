@@ -7,13 +7,13 @@ package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and
 package `9207451` + implementation `a0a1005` landed; design-system package
 `3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed; branding
 package `b7b1a37` + implementation `28df5e3` landed; settings-polish package `27c181f` +
-implementation `7c19823` landed; AMENDED 2026-12-29 (logo-redesign correction round: spec `8fbeea6` + implementation `4fd508e` landed — the owner-signed-off Inter-outlined Kb mini mark replaces the rejected geometric monogram; dev :8000 restarted post-reboot, PID 203962, all four favicon assets served current); SECOND logo round AMENDED 2026-12-29 — §9 header brand mark + favicon fidelity conformance landed: `ba753a2` (favicon fidelity: thin pill underline + opsz-32 Inter cut conforming the Kb mini to the sign-off) + `2e8bcaf` (§9 header FULL-wordmark inline-SVG `BrandLogo` on Board + Settings — the top bar now carries the approved logo, h1 text pins survive via sr-only); immediate-save settings spec round in flight with the spec-writer).** Read this first in any
+implementation `7c19823` landed; AMENDED 2026-12-29 (logo-redesign correction round: spec `8fbeea6` + implementation `4fd508e` landed — the owner-signed-off Inter-outlined Kb mini mark replaces the rejected geometric monogram; dev :8000 restarted post-reboot, PID 203962, all four favicon assets served current); SECOND logo round AMENDED 2026-12-29 — §9 header brand mark + favicon fidelity conformance landed: `ba753a2` (favicon fidelity: thin pill underline + opsz-32 Inter cut conforming the Kb mini to the sign-off) + `2e8bcaf` (§9 header FULL-wordmark inline-SVG `BrandLogo` on Board + Settings — the top bar now carries the approved logo, h1 text pins survive via sr-only); immediate-save settings round LANDED: spec fold `ae8454a` + implementation `68c58ef` (immediate save + ~1s debounce + per-field green/red feedback; sticky Save/Cancel bar removed; theme applies without refresh)).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `2e8bcaf` (the spec lane commits concurrently — ALWAYS
+- **Head**: `68c58ef` (the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging; push pending re-verify). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
