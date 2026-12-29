@@ -278,7 +278,7 @@ export default function Setup({
                                 {discovery?.warning != null && (
                                     <p
                                         data-testid="setup-model-warning"
-                                        className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                                        className="rounded bg-warning-soft px-3 py-2 text-xs text-warning-text"
                                     >
                                         {discovery.warning} Manual entry stays available below.
                                     </p>
@@ -367,7 +367,7 @@ export default function Setup({
                                 {(!secrets.opencode_password_set || !secrets.kanbyte_seed_token_set) && (
                                     <div
                                         data-testid="setup-secret-warnings"
-                                        className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                                        className="rounded bg-warning-soft px-3 py-2 text-xs text-warning-text"
                                     >
                                         {!secrets.opencode_password_set && (
                                             <p>
@@ -381,7 +381,7 @@ export default function Setup({
                                                 Kanbyte API. Set it in the environment.
                                             </p>
                                         )}
-                                        <p className="mt-1 text-amber-700 dark:text-amber-300">
+                                        <p className="mt-1 text-warning-text">
                                             Secrets are env-only — the wizard never collects them into kanbyte.env.
                                         </p>
                                     </div>

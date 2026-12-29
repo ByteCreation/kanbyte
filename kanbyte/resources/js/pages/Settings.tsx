@@ -109,13 +109,15 @@ const SOURCE_TONES: Record<SettingResource['source'], 'success' | 'neutral' | 'm
 
 /** The matched-row highlight (refine-settings-discoverability item 4 — D3):
  *  ONE shared treatment for the registry + Prompts rows — a highlight-
- *  coloured amber BORDER + a STRONGER amber fill (the dark variant must
- *  actually read — the old `amber-950/30` was too subtle), so a filter match
- *  reads as prominently as the nav highlight. Token-coherent with the
- *  amber/warning palette (`--kb-warning` = amber-400). The `data-match`
- *  attribute is the e2e pin; the filter requirement pins EXISTENCE ("with
- *  the match highlighted"), not the treatment. */
-const MATCH_HIGHLIGHT = 'border border-amber-400 bg-amber-100 dark:border-amber-500 dark:bg-amber-950/60';
+ *  coloured BORDER + a SOFT fill, so a filter match reads as prominently as
+ *  the nav highlight. Token conformance (remediate-design-consistency-audit
+ *  finding 3): the WARNING token family — `border-warning` (amber-400 in BOTH
+ *  themes) + `bg-warning-soft` (amber-50 light / amber-950/40 dark) — the
+ *  raw amber palette classes + the `dark:` pair are gone (the tokens flip per
+ *  theme on their own). The `data-match` attribute is the e2e pin; the filter
+ *  requirement pins EXISTENCE ("with the match highlighted"), not the
+ *  treatment. */
+const MATCH_HIGHLIGHT = 'border border-warning bg-warning-soft';
 
 /** The per-field save outcome (§9.3; the lifecycle per §10 — the owner's
  *  cycle-2 directive): GREEN = saved, RED = failed carrying the API's

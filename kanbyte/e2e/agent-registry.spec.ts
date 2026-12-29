@@ -11,7 +11,7 @@
 // as a hard guardrail).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { apiGet, apiPost, type TicketResource } from './helpers/api';
+import { apiDelete, apiGet, apiPost, apiPut, type TicketResource } from './helpers/api';
 import { uniqueSlug, uniqueTitle } from './helpers/fixtures';
 
 interface AgentResource {
@@ -20,6 +20,14 @@ interface AgentResource {
     model: string | null;
     icon: string | null;
     enabled: boolean;
+}
+
+/** The minimal settings entry the row-33 hygiene fix reads (the baseline of
+ *  `agent.default_assigned`). */
+interface SettingEntry {
+    key: string;
+    source: string;
+    value: string | number | boolean | null;
 }
 
 /** Registers a registry agent through the parity endpoint (the fixture path). */
@@ -156,6 +164,14 @@ test('the settings Agents group adds, edits, disables, and removes registry agen
     page,
     request,
 }) => {
+    // Hygiene (remediate-design-consistency-audit finding 6): capture the
+    // `agent.default_assigned` baseline NOW — the pick below must be undone
+    // BEFORE the agent removal, or the registry + settings carry a dangling
+    // reference (the chain that forced settings.spec.ts's lenient baseline
+    // restores).
+    const settingsBody = await apiGet<{ settings: SettingEntry[] }>(request, '/api/settings');
+    const defaultAssignedBaseline = settingsBody.settings.find((item) => item.key === 'agent.default_assigned');
+
     await page.goto('/settings');
     // The shell's Agents section (the registry groups drive the nav; the
     // Agents pane is not the default section).
@@ -221,6 +237,22 @@ test('the settings Agents group adds, edits, disables, and removes registry agen
     await defaultRow.locator('select').selectOption(name);
     expect((await putResponse).ok()).toBeTruthy();
     await expect(defaultRow).toContainText(name);
+
+    // --- hygiene: undo the default-assigned pick BEFORE the removal ---
+    // (remediate-design-consistency-audit finding 6): the pick above points
+    // `agent.default_assigned` at THIS agent — removing the agent without
+    // resetting the key leaves a dangling reference behind (the chain that
+    // forced settings.spec.ts's lenient baseline restores). Restore the
+    // pre-test baseline leniently (file-tier semantics: PUT back / DELETE
+    // otherwise — a refused restore leaves the key at its default, cleaner
+    // than a stale reference).
+    if (defaultAssignedBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/agent.default_assigned', {
+            value: String(defaultAssignedBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/agent.default_assigned').catch(() => undefined);
+    }
 
     // --- remove (two-step confirm; through DELETE /api/agents/{name}) ---
     const removeRow = page.getByTestId(`agents-row-${name}`);

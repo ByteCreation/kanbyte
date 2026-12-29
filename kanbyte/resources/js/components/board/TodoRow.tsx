@@ -336,7 +336,7 @@ export function TodoRow({ item, index, canAction, agents }: Props) {
                 icon by name (add-agent-registry D6); unknown/missing names
                 keep the documented initials fallback — see AgentAvatar. */}
             <span className="flex shrink-0 items-center gap-1" title={item.assigned_agent ?? 'No assigned agent'}>
-                <AgentAvatar agent={item.assigned_agent} agents={agents} className="h-5 w-5 text-[9px]" />
+                <AgentAvatar agent={item.assigned_agent} agents={agents} className="h-5 w-5 text-[10px]" />
                 {item.assigned_agent !== null && (
                     <span className="max-w-24 truncate text-[10px] text-zinc-500 dark:text-zinc-400">
                         {item.assigned_agent}

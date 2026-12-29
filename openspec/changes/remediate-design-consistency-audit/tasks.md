@@ -7,54 +7,54 @@ test (Playwright spawn-off); strays 0/0 before AND after every run; no commits
 
 ## 1. Token conformance fixes (resources/js)
 
-- [ ] 1.1 `app.tsx:7` — the Inertia progress bar `color: '#F53003'` → the
+- [x] 1.1 `app.tsx:7` — the Inertia progress bar `color: '#F53003'` → the
   PRIMARY token's value (both themes; H1). Mechanism is the builder's call
   (runtime `--kb-primary` read vs. a shared constant — the observable is the
   token's computed value in both themes). No hardcoded hex remains in app.tsx.
-- [ ] 1.2 `Badge.tsx:21/:24` — the success tone (emerald) → the SUCCESS token
+- [x] 1.2 `Badge.tsx:21/:24` — the success tone (emerald) → the SUCCESS token
   tint family; the warning tone (raw amber) → the WARNING token tint family
   (both themes via the tokens — no `dark:` pairs on token colours). The
   neutral/muted tones stay the zinc base. The taxonomy (tones, BASE treatment,
   every testid) is UNCHANGED; update the tone comment block (the recorded D1
   "action surfaces" split is superseded by this remediation — record it).
-- [ ] 1.3 `Settings.tsx:118` — `MATCH_HIGHLIGHT` (raw amber-400/100 + `dark:`
+- [x] 1.3 `Settings.tsx:118` — `MATCH_HIGHLIGHT` (raw amber-400/100 + `dark:`
   pair) → the warning tokens (border + soft background; the builder tunes the
   exact pair — the observable: warning-token colours, no raw palette, no
   `dark:` pair on token colours).
-- [ ] 1.4 `Setup.tsx:281/:370/:384` — the warning banners → the warning tokens
+- [x] 1.4 `Setup.tsx:281/:370/:384` — the warning banners → the warning tokens
   (`bg-warning-soft` is value-identical in both themes; the text tones
   harmonize to `--kb-warning-text`). The `setup-model-warning` testid + every
   pin survive.
-- [ ] 1.5 `TodoRow.tsx:339` — `text-[9px]` → `text-[10px]` (the recorded scale
+- [x] 1.5 `TodoRow.tsx:339` — `text-[9px]` → `text-[10px]` (the recorded scale
   floor; app.css:35-36).
 
 ## 2. E2E pins (additive — no existing pin breaks; verified: no raw-colour
 ## assertions exist)
 
-- [ ] 2.1 `design-system.spec.ts` — NEW legs: the progress bar's colour is the
+- [x] 2.1 `design-system.spec.ts` — NEW legs: the progress bar's colour is the
   primary token's computed value in BOTH themes (trigger a page transition; the
   Inertia progress element carries the colour); the Badge success + warning
   tones render the token tint family's computed values in both themes (the
   source-badge + a warning-badge surface). Follow the existing token-colour
   pin pattern (:212/:230 — computed-style rgb equality per theme).
-- [ ] 2.2 Verify the surviving pins: `setup-model-warning` (testid), the
+- [x] 2.2 Verify the surviving pins: `setup-model-warning` (testid), the
   badge testids/text legs, the settings filter legs (MATCH_HIGHLIGHT is
   class-only — no pin asserts its colours). No rework expected; confirm.
 
 ## 3. E2E hygiene — agent-registry.spec.ts (finding 6)
 
-- [ ] 3.1 Row-33 test (:216-233): reset `agent.default_assigned` (lenient
+- [x] 3.1 Row-33 test (:216-233): reset `agent.default_assigned` (lenient
   `.catch()` — e.g. back to the pre-test value or a DELETE of the key) BEFORE
   the agent removal, so the registry + settings never carry a dangling
   reference. The settings-spec LENIENT restores stay as defense-in-depth
   (verified present at settings.spec.ts:602-620 — NO rework).
-- [ ] 3.2 Avatar-test residue (:108-153 — two seeded agents + assigned tickets,
+- [x] 3.2 Avatar-test residue (:108-153 — two seeded agents + assigned tickets,
   no cleanup): OPTIONAL cleanup (unassign → delete, lenient) — the builder's
   call (recorded: harmless to settings; the dangling chain is 3.1).
 
 ## 4. Checklist row 29 refresh (docs — owner: IN SCOPE)
 
-- [ ] 4.1 `docs/click-through-checklist.md:149` — full refresh per design.md's
+- [x] 4.1 `docs/click-through-checklist.md:149` — full refresh per design.md's
   stale list: auto-save (§9 — no draft-then-save footer, no bar, no
   `settings-save`/`settings-cancel` testids — their absence is pinned at
   settings.spec.ts:1021-1022), in-place saves (no reload per change; source
@@ -69,20 +69,23 @@ test (Playwright spawn-off); strays 0/0 before AND after every run; no commits
 
 ## 5. ticket-content-edit — STAYS PARKED (no work)
 
-- [ ] 5.1 No spec, no code (HANDOFF :272-273 + archived D4 rationale; the audit
+- [x] 5.1 No spec, no code (HANDOFF :272-273 + archived D4 rationale; the audit
   found no design-consistency angle — design.md records the parking).
 
 ## 6. Gates
 
-- [ ] 6.1 `npm run types:check` + `npm run check` + `npm run build` clean
+- [x] 6.1 `npm run types:check` + `npm run check` + `npm run build` clean
   (e2e serves from `public/build` — build before Playwright).
-- [ ] 6.2 Playwright spawn-off green (the new/updated legs, no regression);
+- [x] 6.2 Playwright spawn-off green (the new/updated legs, no regression);
   strays 0/0 before AND after; no live agents spawned (dev :8000 + live_spawn
   gate untouched; scheduler sweep OFF).
-- [ ] 6.3 `openspec validate --all --strict` green (19/19 — this change adds
-  one change dir; the 3 known INFO lines are expected — "Stage prompts
-  settings section" MODIFIED-not-found ×2 + the design-system "target spec does
-  not exist; only ADDED allowed" line, pre-existing from establish-design-system
-  and applying to this change's design-system delta too).
-- [ ] 6.4 No GLOSSARY change (verified — nothing goes stale); no src/ touched
+- [x] 6.3 `openspec validate --all --strict` green (19/19 — this change adds
+  one change dir; the 3 known INFO lines are expected + pre-existing — 2×
+  "Stage prompts settings section" MODIFIED-not-found (THIRD + FOURTH; the base
+  is added to main by add-stage-prompt-files at promotion time) + 1× design-
+  system "target spec does not exist; only ADDED allowed" (emitted by
+  refine-settings-discoverability-and-legibility, the only change with a
+  MODIFIED/RENAMED design-system delta; the capability base is unpromoted).
+  This change's own design-system delta is ADDED-only → legal → silent).
+- [x] 6.4 No GLOSSARY change (verified — nothing goes stale); no src/ touched
   (parity surface untouched; the E-gate stays green by absence).

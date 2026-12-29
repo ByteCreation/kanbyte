@@ -257,3 +257,113 @@ test('the per-field save feedback reads as visibly present in BOTH themes (row: 
     await apiDelete(request, '/api/settings/theme').catch(() => undefined);
     await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
 });
+
+// -- remediate-design-consistency-audit (owner green-light batch 2026-12-29):
+// the token-conformance legs — the surfaces the audit remediation CHANGED,
+// pinned at their TOKEN values in BOTH themes (the established token-colour pin
+// pattern above: computed-style rgb equality per theme, the theme loop via the
+// server-rendered head script). The progress bar (finding 1) + the badge tones
+// (finding 2); the warning-token surfaces (findings 3/4 — MATCH_HIGHLIGHT is
+// class-only with no colour pin; the setup banners keep their testid pins in
+// setup.spec.ts) ride the same tokens and need no new leg. -------------------------------------------------------------------
+
+test('the Inertia progress bar rides the primary token in both themes (row: settings)', async ({ page, request }) => {
+    // The audit finding 1 (H1 — the status indicator rides the system palette):
+    // the progress bar's hardcoded '#F53003' is gone — the colour option is
+    // 'var(--kb-primary)', which Inertia inlines VERBATIM into its injected
+    // progress CSS, resolving AT RENDER TIME (the token's per-theme value in
+    // BOTH themes; a theme toggle flips it with no re-read). The observable
+    // (the spec scenario): the bar's computed colour IS the primary token's
+    // value — light blue-600 #2563eb / dark blue-500 #3b82f6.
+    const primaryBar = { light: 'rgb(37, 99, 235)', dark: 'rgb(59, 130, 246)' };
+    for (const theme of ['light', 'dark'] as const) {
+        await apiPut(request, '/api/settings/theme', { value: theme });
+        // The leg runs FROM the settings page: its event-stream handler is
+        // EMPTY (Settings.tsx — no reload-per-event), so the visit below is
+        // the ONLY visit in flight. The BOARD page's SSE-driven debounced
+        // reload (Board.tsx handleEvent → router.reload) would otherwise
+        // interrupt a board-side visit — the observed second inertia:start
+        // clearing the progress render (the first debug round's failure).
+        await page.goto('/settings');
+        // The visit must OUTLIVE the progress component's 250ms start delay —
+        // delay the '/' document request (the pathname predicate matches the
+        // document/XHR only, never the /api/* calls; the E2E_BASE_URL override
+        // keeps the host out of the pattern).
+        await page.route(
+            (url) => url.pathname === '/',
+            async (route) => {
+                await new Promise((resolve) => setTimeout(resolve, 700));
+                await route.continue();
+            },
+        );
+        // The settings page's SOLE exit (the close X) IS an Inertia visit to
+        // the board — the bar shows while the delayed visit is in flight,
+        // resolving against the CURRENT document's theme (the settings page
+        // renders the PUT theme via the server head script).
+        await page.getByTestId('settings-close').click();
+        const bar = page.locator('#nprogress .bar');
+        await expect(bar).toBeVisible();
+        const barColor = await bar.evaluate((element) => getComputedStyle(element).backgroundColor);
+        expect(barColor).toBe(primaryBar[theme]);
+        await page.unroute((url) => url.pathname === '/');
+        // The visit completes — the board renders (no bar residue).
+        await expect(page.getByRole('heading', { name: 'Kanbyte', level: 1 })).toBeVisible();
+    }
+
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+});
+
+test('the badge success + warning tones render the token tint family in both themes (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // The audit finding 2: the success tone rode EMERALD (an off-palette hue
+    // beside the system's GREEN success role) and the warning tone raw amber
+    // with `dark:` pairs — both now ride the token tint families (the taxonomy
+    // + testids unchanged). The surfaces (the task's pair): the SOURCE badge on
+    // a file-tier row (SOURCE_TONES: file → success) + the secret row's warning
+    // badge. The per-theme computed values (the token block's explicit values):
+    //   success — soft green-50 #f0fdf4 / green-950 #052e16; text green-700
+    //     #15803d / green-400 #4ade80
+    //   warning — soft amber-50 #fffbeb / amber-950/40 rgb(69 26 3 / 0.4);
+    //     text amber-700 #b45309 / amber-400 #fbbf24
+    const successTint = {
+        light: { bg: 'rgb(240, 253, 244)', text: 'rgb(21, 128, 61)' },
+        dark: { bg: 'rgb(5, 46, 22)', text: 'rgb(74, 222, 128)' },
+    };
+    const warningTint = {
+        light: { bg: 'rgb(255, 251, 235)', text: 'rgb(180, 83, 9)' },
+        dark: { bg: 'rgba(69, 26, 3, 0.4)', text: 'rgb(251, 191, 36)' },
+    };
+
+    for (const theme of ['light', 'dark'] as const) {
+        await apiPut(request, '/api/settings/theme', { value: theme });
+        // A file-tier row (the success source badge): the live_spawn override
+        // puts its source at 'file' (the built-in default resolves to
+        // 'default' — the muted tone).
+        await apiPut(request, '/api/settings/live_spawn', { value: 'true' });
+        await page.goto('/settings');
+
+        // The SOURCE badge (success tone): the file-tier row's tier badge.
+        await page.getByTestId('settings-nav-developer').click();
+        const sourceBadge = page.getByTestId('settings-row-live_spawn').getByText('file', { exact: true });
+        await expect(sourceBadge).toBeVisible();
+        const sourceBg = await sourceBadge.evaluate((element) => getComputedStyle(element).backgroundColor);
+        const sourceText = await sourceBadge.evaluate((element) => getComputedStyle(element).color);
+        expect(sourceBg).toBe(successTint[theme].bg);
+        expect(sourceText).toBe(successTint[theme].text);
+
+        // The WARNING badge: the secret row's 'secret' badge (the runtime pane;
+        // the secret stays listed valueless — D5).
+        await page.getByTestId('settings-nav-agent-runtime').click();
+        const secretBadge = page.getByTestId('settings-row-opencode_password').getByText('secret', { exact: true });
+        await expect(secretBadge).toBeVisible();
+        const secretBg = await secretBadge.evaluate((element) => getComputedStyle(element).backgroundColor);
+        const secretText = await secretBadge.evaluate((element) => getComputedStyle(element).color);
+        expect(secretBg).toBe(warningTint[theme].bg);
+        expect(secretText).toBe(warningTint[theme].text);
+    }
+
+    await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
+    await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+});
