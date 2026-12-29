@@ -1,5 +1,5 @@
 import { Head, router } from '@inertiajs/react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
 import { BoardColumn } from '../components/board/BoardColumn';
@@ -87,6 +87,10 @@ export default function Board({
     const reloadTimer = useRef<number | null>(null);
     const { theme, toggle } = useTheme();
     const isDark = theme === 'dark';
+    // The "!"-reopen signal (enforce-config-dependencies Batch E decision 13):
+    // the indicator click increments it; the dialog watches the change, clears
+    // the STORED dismissal flag, and reopens. Starts at 0 (no reopen yet).
+    const [reopenSignal, setReopenSignal] = useState(0);
 
     const handleEvent = useCallback((_event: EventRow) => {
         if (reloadTimer.current !== null) {
@@ -180,9 +184,12 @@ export default function Board({
                             toggle and the gear (the pinned header order is NOT
                             reordered — the gear stays furthest right). The design-system
                             WARNING token family (the amber the Live indicator uses);
-                            click → the config that needs filling (project_dir's
-                            section deep link). A real button + accessible name
-                            (a11y) + FOCUS_RING (the Button primitive). */}
+                            click → REOPENS the guidance dialog (Batch E decision 13: the
+                            "!" click is the inverse intent of dismissal — "show me now" —
+                            so it clears the persisted dismissal and brings the dialog
+                            back; the gear → /settings stays for the full-settings route).
+                            A real button + accessible name (a11y) + FOCUS_RING (the
+                            Button primitive). */}
                         {essentialConfigIncomplete && (
                             <Button
                                 variant="ghost"
@@ -194,9 +201,9 @@ export default function Board({
                                         !
                                     </span>
                                 }
-                                onClick={() => router.visit('/settings?section=agent-runtime')}
-                                aria-label="Essential config incomplete — open the Agent runtime settings"
-                                title="Essential config incomplete — set the project directory"
+                                onClick={() => setReopenSignal((signal) => signal + 1)}
+                                aria-label="Essential config incomplete — reopen the setup dialog"
+                                title="Essential config incomplete — reopen the setup dialog"
                                 data-testid="essential-config-indicator"
                             />
                         )}
@@ -237,8 +244,10 @@ export default function Board({
 
             {/* The quick-essential-setup guidance (enforce-config-dependencies):
                 dismissible, never a gate — renders while essential config is
-                incomplete (the component owns the persistent dismissal). */}
-            <EssentialSetupDialog incomplete={essentialConfigIncomplete} />
+                incomplete (the component owns the persistent dismissal). The
+                "!"-reopen signal (Batch E decision 13) clears the stored
+                dismissal + reopens on every indicator click. */}
+            <EssentialSetupDialog incomplete={essentialConfigIncomplete} reopenSignal={reopenSignal} />
         </>
     );
 }

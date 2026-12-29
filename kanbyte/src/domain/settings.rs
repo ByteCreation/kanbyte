@@ -332,6 +332,17 @@ impl SettingKey {
         matches!(self, Self::OpencodePassword)
     }
 
+    /// Whether the key is part of the ESSENTIAL config subset (enforce-config-
+    /// dependencies decision 9 — `project_dir` today). Data-driven off
+    /// [`ESSENTIAL`](Self::ESSENTIAL): the settings listing exposes it (an
+    /// additive `essential` wire field) so the Settings page can pin the
+    /// essential-carrying group(s) to the TOP of the nav and carry the amber
+    /// "has to be filled in" note on unset essential rows — the set grows →
+    /// both follow (Batch E decisions 15/16).
+    pub fn is_essential(self) -> bool {
+        Self::ESSENTIAL.contains(&self)
+    }
+
     /// The key's validation rules, as the human-readable form the page and the
     /// API docs show (the machine-checked form is [`validate`](Self::validate)).
     pub fn validation(self) -> &'static str {

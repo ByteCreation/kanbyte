@@ -50,6 +50,12 @@ pub(crate) fn setting_json(resolved: &ResolvedSetting) -> Value {
         "env_default": setting_value_json(key, key.default_value()),
         "takes_effect": key.takes_effect(),
         "secret": key.is_secret(),
+        // The essential-config membership (enforce-config-dependencies Batch
+        // E): the Settings page pins the essential-carrying group(s) to the
+        // TOP of the nav + carries the amber "has to be filled in" note on
+        // unset essential rows — data-driven off this additive field (the
+        // set grows → both follow; decision 15/16).
+        "essential": key.is_essential(),
     })
 }
 

@@ -22,6 +22,13 @@ import { TextInput } from '../ui/TextInput';
 // stays the persistent sign-post). The dismissal flag is set ONLY on manual
 // close — a successful save closes the dialog through the reload (the
 // guidance is satisfied), never through the flag.
+//
+// THE "!"-REOPEN (Batch E decision 13): the header's amber "!" click is the
+// INVERSE intent of dismissal ("show me now" vs "not now") — the `reopenSignal`
+// prop clears the STORED dismissal flag PERMANENTLY (one source of truth: the
+// flag always reflects "the user last said not-now") and reopens the dialog, so
+// a reload ALSO re-shows it. Closing AGAIN re-persists (the no-re-nag doctrine
+// holds); a successful save never sets the flag (unchanged).
 
 /** The persistent-dismissal flag (manual close only). */
 const DISMISSAL_KEY = 'kanbyte:essential-setup-dismissed';
@@ -32,9 +39,13 @@ interface Props {
      *  incomplete; false renders nothing (the set grows → the condition
      *  follows). */
     incomplete: boolean;
+    /** The "!"-reopen signal (Batch E): the board increments it on every
+     *  indicator click; each change clears the STORED dismissal flag + reopens
+     *  the dialog (decision 13). Starts at 0 (no reopen yet). */
+    reopenSignal: number;
 }
 
-export function EssentialSetupDialog({ incomplete }: Props) {
+export function EssentialSetupDialog({ incomplete, reopenSignal }: Props) {
     const [dismissed, setDismissed] = useState(() => {
         try {
             return window.localStorage.getItem(DISMISSAL_KEY) === 'true';
@@ -49,6 +60,23 @@ export function EssentialSetupDialog({ incomplete }: Props) {
     const [error, setError] = useState<string | null>(null);
 
     const open = incomplete && !dismissed && !saved;
+
+    // The "!"-reopen (Batch E decision 13): the explicit click clears the
+    // STORED dismissal flag (so the reopen survives a reload — the flag is the
+    // single source of truth) + reopens in memory. Closing again re-persists;
+    // a successful save never sets the flag.
+    useEffect(() => {
+        if (reopenSignal === 0) {
+            return;
+        }
+        try {
+            window.localStorage.removeItem(DISMISSAL_KEY);
+        } catch {
+            // Blocked storage — the in-memory reopen still works.
+        }
+        setDismissed(false);
+        setSaved(false);
+    }, [reopenSignal]);
 
     /** Manual close — persists (never re-nags); NO call, NO event. */
     const dismiss = (): void => {
@@ -124,7 +152,17 @@ export function EssentialSetupDialog({ incomplete }: Props) {
                 className={`${CARD_FLOATING_CLASSES} w-full max-w-md space-y-3 p-4`}
             >
                 <div>
-                    <h2 id="essential-setup-heading" className="text-base font-semibold">
+                    {/* The explicit light/dark text color (Batch E decision 12):
+                        the dialog renders OUTSIDE the board container (a
+                        Fragment sibling — <body> carries no text color), so the
+                        title would fall to browser-default BLACK on the dark
+                        card without it. The sibling-overlay heading convention
+                        (ConfirmPopup's family); light mode legible, dark mode
+                        legible. */}
+                    <h2
+                        id="essential-setup-heading"
+                        className="text-base font-semibold text-zinc-700 dark:text-zinc-200"
+                    >
                         Set your project directory
                     </h2>
                     <p id="essential-setup-description" className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">

@@ -404,6 +404,22 @@ function SettingDraft({
                     {effectiveSource}
                 </Badge>
                 {setting.secret && <Badge tone="warning">secret</Badge>}
+                {/* The amber essential note (enforce-config-dependencies Batch E
+                    decision 16): an UNSET essential setting states it is
+                    essential + has to be filled in (warning-token family — the
+                    same amber as the "!" indicator + the secret badge); it
+                    CLEARS once set; universal — future essential settings
+                    inherit it (data-driven off the `essential` field).
+                    Dark-mode correct (the warning-text token flips). */}
+                {setting.essential && setting.value === null && (
+                    <span
+                        data-testid={`settings-essential-note-${setting.key}`}
+                        className="text-xs font-medium text-warning-text"
+                        title="This setting is essential — it has to be filled in before ticket creation and dependent saves can be used"
+                    >
+                        Essential — has to be filled in
+                    </span>
+                )}
                 {!setting.secret && (
                     <span className="ml-auto flex flex-wrap items-center gap-2">
                         {/* The per-field save outcome (§9.3) — scoped to THIS
@@ -1292,15 +1308,31 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // toasts the pool as the reason).
     const poolNames = agents.filter((entry) => entry.enabled).map((entry) => entry.name);
 
-    // The nav sections (add-stage-prompt-files): the registry groups in
-    // registry order PLUS the dedicated Prompts section rendered before
-    // Developer (the Developer-last invariant — the settings shell's MODIFIED
-    // requirement: dedicated sections follow their own requirements). A
-    // missing Developer (never, per the invariant) would append the dedicated
-    // section last instead.
+    // The nav sections (add-stage-prompt-files): the registry groups PLUS the
+    // dedicated Prompts section rendered before Developer (the
+    // Developer-last invariant — the settings shell's MODIFIED requirement:
+    // dedicated sections follow their own requirements). A missing Developer
+    // (never, per the invariant) would append the dedicated section last
+    // instead.
+    //
+    // Essential-first pinning (enforce-config-dependencies Batch E decision
+    // 15): every group CARRYING an essential setting (data-driven off the
+    // serialized `essential` field — the set grows → the ordering follows)
+    // leads the section nav, STRUCTURALLY (regardless of set state — the
+    // owner: "the essential config needs to be at the top"; the confirmed
+    // scope reading = GROUP/section ordering, not row-order within a
+    // section). Registry order is preserved among the rest (the two filtered
+    // lists each keep their order), and the Prompts-before-Developer
+    // invariant is unchanged (the pinned group leads ABOVE Prompts; Developer
+    // stays last). The default-on-arrival section stays the FIRST REGISTRY
+    // group (Appearance — the settings.spec invariant; the nav order does NOT
+    // move the arrival — see the active init below).
+    const carriesEssential = (group: { items: SettingResource[] }): boolean =>
+        group.items.some((item) => item.essential);
+    const navGroups = [...groups.filter(carriesEssential), ...groups.filter((group) => !carriesEssential(group))];
     const navSections: { name: string; dedicated: boolean }[] = [];
     let promptsInserted = false;
-    for (const group of groups) {
+    for (const group of navGroups) {
         if (!promptsInserted && group.name === 'Developer') {
             navSections.push({ name: STAGE_PROMPTS_SECTION, dedicated: true });
             promptsInserted = true;
@@ -1321,7 +1353,11 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     const [active, setActive] = useState<string>(() => {
         const requested = new URLSearchParams(window.location.search).get('section');
         const match = navSections.find((section) => slug(section.name) === requested);
-        return match?.name ?? navSections[0]?.name ?? '';
+        // The fallback stays the FIRST REGISTRY group (groups[0] — Appearance
+        // today): the essential-first nav pinning (Batch E decision 15) is a
+        // NAV-order change, NOT an arrival change — the settings.spec
+        // "Appearance stays the default-on-arrival section" invariant holds.
+        return match?.name ?? groups[0]?.name ?? '';
     });
     const [filter, setFilter] = useState('');
     // The field values: CHANGED values only, keyed by setting key (the

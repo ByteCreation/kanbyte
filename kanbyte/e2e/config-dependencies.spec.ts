@@ -2,7 +2,9 @@
 // guidance §4): the six ADDITIVE legs — the prompts-door actionable refusal,
 // the guidance dialog (direct save + persistent dismissal + free browsing),
 // the wizard copy, the prerequisite-set lift, the ticket-creation gate, and
-// the amber header indicator. Spawn-off throughout (KANBYTE_LIVE_SPAWN=false
+// the amber header indicator — PLUS the three Batch E legs (dark-mode dialog
+// title + "!"-reopen there, essential-first nav pin, amber essential note).
+// Spawn-off throughout (KANBYTE_LIVE_SPAWN=false
 // at boot; no agents, no herdr — the dialog + indicator are UI-only and the
 // fail-soft spawn is never exercised).
 //
@@ -244,7 +246,7 @@ test('the ticket-creation gate blocks then proceeds with sign-posting (config-de
     expect(ticketsAfter.tickets.some((ticket) => ticket.title === title)).toBe(true);
 });
 
-test('the amber indicator sign-posts the config and clears with the prerequisite (config-dependencies 4.6)', async ({
+test('the amber indicator sign-posts the config and clears with the prerequisite (config-dependencies 4.6 + Batch E 6.2)', async ({
     page,
     request,
 }) => {
@@ -258,14 +260,113 @@ test('the amber indicator sign-posts the config and clears with the prerequisite
     await expect(indicator).toBeVisible();
     await expect(indicator).toHaveAttribute('aria-label', /Essential config incomplete/);
 
-    // Click → the config that needs filling (the section deep link).
+    // Batch E 6.2: clicking the "!" REOPENS the dialog — the inverse intent of
+    // dismissal ("show me now" vs "not now"). The reopen clears the STORED
+    // dismissal flag PERMANENTLY (one source of truth): a reload re-shows the
+    // dialog even without dismissing again — and the click stays on the board
+    // (no navigation to the settings deep link anymore).
     await indicator.click();
-    await expect(page).toHaveURL(/\/settings\?section=agent-runtime/);
-    await expect(page.getByTestId('settings-pane-agent-runtime')).toBeVisible();
+    await expect(page.getByTestId('essential-setup-dialog')).toBeVisible();
+    await expect(page).not.toHaveURL(/\/settings/);
+    await page.reload();
+    await expect(page.getByTestId('essential-setup-dialog')).toBeVisible();
+
+    // Dismissing AGAIN re-persists the dismissal (the no-re-nag doctrine
+    // holds): a fresh load no longer re-shows it; the indicator survives.
+    await page.getByTestId('essential-setup-later').click();
+    await page.reload();
+    await expect(page.getByTestId('essential-setup-dialog')).toHaveCount(0);
+    await expect(indicator).toBeVisible();
 
     // Set the prerequisite → a fresh board load shows no indicator (the
     // condition follows the essential-config set — data-driven).
     await apiPut(request, '/api/settings/project_dir', { value: String(baseline?.value) });
     await page.goto('/');
     await expect(page.getByTestId('essential-config-indicator')).toHaveCount(0);
+});
+
+// --- Batch E (dark-mode test refinements, tasks 6.7) — additive legs -------
+
+test('the guidance dialog title is legible in dark mode and the "!" reopens it there (Batch E 6.1/6.7)', async ({
+    page,
+    request,
+}) => {
+    await apiDelete(request, '/api/settings/project_dir');
+    // Dark mode rides the SERVER-SIDE theme setting (app.html's blocking
+    // inline script applies it before first paint — FOUC-safe; the dialog
+    // renders inside the board page, so it loads dark).
+    await apiPut(request, '/api/settings/theme', { value: 'dark' });
+    try {
+        await page.goto('/');
+        const heading = page.getByTestId('essential-setup-dialog').getByRole('heading', { level: 2 });
+        await expect(heading).toBeVisible();
+        // The title carries an explicit dark-mode color — zinc-200, which
+        // Tailwind v4's palette serializes as oklch(0.92 0.004 286.32):
+        // legible light text on the dark card. WITHOUT it the title falls to
+        // browser-default BLACK on dark:bg-zinc-900 (the owner's report: "the
+        // title can't be read on dark mode").
+        await expect(heading).toHaveCSS('color', 'oklch(0.92 0.004 286.32)');
+
+        // The "!" reopen works in dark mode too (the same signal mechanism).
+        await page.getByTestId('essential-setup-later').click();
+        await page.getByTestId('essential-config-indicator').click();
+        await expect(page.getByTestId('essential-setup-dialog')).toBeVisible();
+        await expect(page.getByTestId('essential-setup-dialog').getByRole('heading', { level: 2 })).toHaveCSS(
+            'color',
+            'oklch(0.92 0.004 286.32)',
+        );
+    } finally {
+        // The theme choice is a global setting — restore "unset (follow the
+        // OS)" so later specs never inherit dark (design-system.spec's
+        // cleanup pattern).
+        await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+    }
+});
+
+test('the essential-carrying group pins to the TOP of the Settings nav — the default arrival stays Appearance (Batch E 6.3/6.7)', async ({
+    page,
+}) => {
+    await page.goto('/settings');
+
+    // The pin is STRUCTURAL (regardless of the essential set's state) and
+    // data-driven off the serialized `essential` field: Agent runtime (the
+    // group carrying project_dir) leads; registry order is preserved among
+    // the rest; Prompts stays immediately before Developer (the invariant).
+    const navButtons = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
+    await expect(navButtons).toHaveCount(5);
+    await expect(navButtons.nth(0)).toHaveAttribute('data-testid', 'settings-nav-agent-runtime');
+    await expect(navButtons.nth(1)).toHaveAttribute('data-testid', 'settings-nav-appearance');
+    await expect(navButtons.nth(2)).toHaveAttribute('data-testid', 'settings-nav-agents');
+    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-prompts');
+    await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-developer');
+
+    // The pin is a NAV-order change, NOT an arrival change: Appearance stays
+    // the default-on-arrival section (settings.spec's invariant).
+    await expect(page.getByTestId('settings-pane-appearance')).toBeVisible();
+});
+
+test('an unset essential setting carries the amber "has to be filled in" note, which clears once set (Batch E 6.4/6.7)', async ({
+    page,
+    request,
+}) => {
+    await apiDelete(request, '/api/settings/project_dir');
+    // Dark mode: the note's warning-text token FLIPS (dark amber-400 =
+    // rgb(251, 191, 36); the light token amber-700 = rgb(180, 83, 9)) — the
+    // computed color proves the dark-mode correctness.
+    await apiPut(request, '/api/settings/theme', { value: 'dark' });
+    try {
+        await page.goto('/settings?section=agent-runtime');
+        const note = page.getByTestId('settings-essential-note-project_dir');
+        await expect(note).toBeVisible();
+        await expect(note).toHaveText('Essential — has to be filled in');
+        await expect(note).toHaveCSS('color', 'rgb(251, 191, 36)');
+
+        // Set the prerequisite → the note clears (a fresh mount resolves the
+        // row as set — data-driven).
+        await apiPut(request, '/api/settings/project_dir', { value: String(baseline?.value) });
+        await page.reload();
+        await expect(page.getByTestId('settings-essential-note-project_dir')).toHaveCount(0);
+    } finally {
+        await apiDelete(request, '/api/settings/theme').catch(() => undefined);
+    }
 });

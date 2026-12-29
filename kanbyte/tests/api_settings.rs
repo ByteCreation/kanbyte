@@ -83,6 +83,23 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
     assert!(secret["value"].is_null(), "a secret never carries a value");
     assert!(secret["env_default"].is_null(), "a secret is never read at all");
 
+    // The essential-config membership (enforce-config-dependencies Batch E):
+    // the additive `essential` wire field — project_dir is THE essential
+    // setting today (the set grows → the field follows; the Settings page
+    // pins the essential-carrying group + carries the amber unset note off
+    // it).
+    assert_eq!(theme["essential"], json!(false), "theme is not essential");
+    let project_dir = settings
+        .iter()
+        .find(|item| item["key"] == "project_dir")
+        .expect("project_dir is listed");
+    assert_eq!(project_dir["essential"], json!(true), "project_dir is essential");
+    assert_eq!(
+        settings.iter().filter(|item| item["essential"] == json!(true)).count(),
+        1,
+        "exactly the essential set carries the flag"
+    );
+
     // The typed wire form (D2): booleans as booleans, seconds as numbers.
     let live_spawn = settings
         .iter()

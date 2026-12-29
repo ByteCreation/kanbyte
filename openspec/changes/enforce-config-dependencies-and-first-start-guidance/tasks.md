@@ -153,13 +153,13 @@ guidance feature. FRONTEND-LED: npm build + Playwright apply; cargo only if the
 settings listing grows an `essential` flag (§6.4). The owner tests in DARK mode —
 every batch-E surface is dark-mode correct.
 
-- [ ] 6.1 **Dialog title dark-mode legibility** — `EssentialSetupDialog.tsx:127`
+- [x] 6.1 **Dialog title dark-mode legibility** — `EssentialSetupDialog.tsx:127`
   the h2 carries NO text color (dark-on-dark on the `CARD_FLOATING_CLASSES`
   dark:bg-zinc-900 card). Give it an explicit light/dark text color matching the
   sibling-overlay heading convention (ConfirmPopup's `text-zinc-700
   dark:text-zinc-200` family — the exact tokens are the design system's call);
   light mode unchanged.
-- [ ] 6.2 **"!" indicator reopens the dialog** — `Board.tsx:197` onClick currently
+- [x] 6.2 **"!" indicator reopens the dialog** — `Board.tsx:197` onClick currently
   navigates to `/settings?section=agent-runtime`. Change: clear the persisted
   `kanbyte:essential-setup-dismissed` flag + REOPEN the EssentialSetupDialog
   (mechanism the builder's call — lift the open state to Board / imperative handle
@@ -167,33 +167,33 @@ every batch-E surface is dark-mode correct.
   the reopen action (currently "open the Agent runtime settings"). Closing again
   re-persists the dismissal; a successful save never sets the flag (unchanged).
   The gear → /settings stays (the full-settings route remains reachable).
-- [ ] 6.3 **Essential-first nav pinning** — `Settings.tsx` nav (:1276-1312): the
+- [x] 6.3 **Essential-first nav pinning** — `Settings.tsx` nav (:1276-1312): the
   group(s) carrying essential settings (`SettingKey::ESSENTIAL` — Agent runtime
   today) pin to the TOP of the section nav (STRUCTURAL — regardless of set state;
   data-driven so a future essential setting's group leads too); registry order
   preserved among the rest; the Prompts-before-Developer invariant unchanged.
   SCOPE READING (flagged for owner correction): section/GROUP ordering, not
   row-order within a section.
-- [ ] 6.4 **Amber essential note** — an UNSET essential setting's row carries amber
+- [x] 6.4 **Amber essential note** — an UNSET essential setting's row carries amber
   (warning-token family — consistent with the "!" indicator + the secret badge)
   text stating it is essential and has to be filled in; clears once set; universal
   (future essential settings inherit — data-driven); dark-mode correct. The
   settings listing exposes which settings are essential (an additive `essential`
   field on the serialized setting — builder's call; if added, the cargo gate
   applies + a feature test).
-- [ ] 6.5 **Update the landed e2e indicator leg** — `e2e/config-dependencies.
+- [x] 6.5 **Update the landed e2e indicator leg** — `e2e/config-dependencies.
   spec.ts:257-270` asserts click → navigates to `/settings?section=agent-runtime`;
   update to the reopen behavior (click → the dialog reopens after dismissal;
   dismissing again re-persists; set project_dir → the indicator disappears). The
   refusal-LINK legs (:95-101, :223) are UNCHANGED (the refusal still links to the
   section deep link).
-- [ ] 6.6 **Update this change's GLOSSARY entries** — the "First-start guidance"
+- [x] 6.6 **Update this change's GLOSSARY entries** — the "First-start guidance"
   entry's indicator wording ("click → `/settings?section=agent-runtime`") is
   superseded by the reopen; record the Settings prominence (essential-first
   ordering + the amber essential note). These are entries THIS change added
   (unpromoted) — keeping them accurate to the spec (the add-only nuance — editing
   a just-added entry vs a historical one — flagged for the reviewer).
-- [ ] 6.7 **Batch E e2e legs** (additive; spawn-off; strays 0/0 before AND after):
+- [x] 6.7 **Batch E e2e legs** (additive; spawn-off; strays 0/0 before AND after):
   the dialog title's dark-mode legibility (dark mode → the title is legible on the
   card); the "!"-reopen + dismissal-clear interaction; the essential-first nav
   ordering; the amber essential note (unset → the note; set → none). Dark-mode

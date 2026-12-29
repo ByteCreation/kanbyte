@@ -32,6 +32,12 @@ export interface SettingResource {
     env_default: string | number | boolean | null;
     takes_effect: string;
     secret: boolean;
+    /** Essential-config membership (enforce-config-dependencies Batch E):
+     *  true for the ESSENTIAL set (`project_dir` today — data-driven, the set
+     *  grows → the flag follows). The page pins the essential-carrying group
+     *  to the TOP of the section nav + carries the amber "has to be filled
+     *  in" note on unset essential rows. */
+    essential: boolean;
 }
 
 /** One discovered model (add-file-driven-config D8) — the Model.Info shape
