@@ -87,9 +87,71 @@ Settings SHALL lead with the essential config — every registry group carrying 
 #### Scenario: The essential config section leads the settings nav
 
 - **WHEN** the Settings page renders
-- **THEN** the group carrying essential settings (Agent runtime today — project_dir) renders at the TOP of the section nav (essential-first pinning — structural, regardless of set state; data-driven off the essential set so a future essential setting's group leads too); the remaining registry order is preserved and the Prompts-before-Developer invariant is unchanged
+- **THEN** the group carrying essential settings (Project today — project_dir) renders at the TOP of the section nav (essential-first pinning — structural, regardless of set state; data-driven off the essential set so a future essential setting's group leads too); the remaining registry order is preserved and the Prompts-before-Developer invariant is unchanged
 
 #### Scenario: An unset essential setting states it is essential
 
 - **WHEN** an essential setting (project_dir today) is UNSET
 - **THEN** its settings row carries amber (warning-token) text stating it is essential and has to be filled in (dark-mode correct); when it is SET the note clears; universal — future essential settings inherit the note (data-driven off the essential set)
+
+### Requirement: Project registry group
+
+project_dir SHALL live in a dedicated "Project" registry group — a top-level Settings nav item; the essential-first pinning (data-driven off the essential set) places it at the TOP automatically. "Agent runtime" keeps the remaining runtime settings. The move ripples: the refusal section slug becomes "project" (e2e legs update); stale "Agent runtime" wording corrects; the group carries a pane description.
+
+#### Scenario: project_dir lives in the Project group
+
+- **WHEN** the settings registry is queried
+- **THEN** project_dir's group is "Project" (not "Agent runtime"); the Settings nav shows a "Project" section; the essential-first pinning places it at the TOP
+
+#### Scenario: The refusal links to the Project section
+
+- **WHEN** a dependent action refuses because project_dir is unset
+- **THEN** the structured refusal's section is "project" (slug off "Project"); the deep link navigates to the Project section
+
+#### Scenario: Agent runtime keeps the remaining settings
+
+- **WHEN** the settings registry is queried
+- **THEN** "Agent runtime" still carries opencode_model, opencode_api_url, herdr_bin, heartbeat/stall timeouts, high_thinking, kanbyte_api_base, opencode_password — and its pane description is accurate for the remaining set
+
+### Requirement: Directory-picker affordance
+
+The project_dir input(s) SHALL carry a directory-picker affordance — a folder-icon button to the right of the input that opens the platform's NATIVE OS directory dialog (server-side; cross-platform Linux/macOS/Windows — no browser can return an absolute path) and populates the input with the chosen ABSOLUTE path (populate, NOT auto-save). Cancel + failure leave the input unchanged; the manual input stays available. Applies to EVERY project_dir input (guidance dialog + Project section).
+
+#### Scenario: Picking a directory populates the input
+
+- **WHEN** the user clicks the picker icon and selects a directory in the OS dialog
+- **THEN** the input is populated with the chosen ABSOLUTE path (the user still presses Save — populate, NOT auto-save) and the path passes the existing input validation
+
+#### Scenario: The picker is cross-platform
+
+- **WHEN** the kanbyte server runs on Linux, macOS, or Windows
+- **THEN** the picker opens that platform's native directory dialog (Linux: a GTK/KDE/lightweight utility; macOS: the built-in AppleScript choose-folder; Windows: the built-in PowerShell folder dialog); the chosen absolute path populates the input on every platform
+
+#### Scenario: Cancelling leaves the input unchanged
+
+- **WHEN** the user dismisses the OS dialog (cancel/close/escape)
+- **THEN** the input is unchanged and the interaction ends gracefully (no error — the user cancelled deliberately)
+
+#### Scenario: Picker failure is graceful
+
+- **WHEN** the picker is unavailable (the dialog utility is missing/unreachable), the dialog fails to open, or it times out
+- **THEN** a graceful error message surfaces + the input stays unchanged (no crash; the save path is unaffected; the manual input stays fully available — the picker is a convenience, never the only door)
+
+#### Scenario: Every project_dir input carries the picker
+
+- **WHEN** the guidance dialog or the Project section renders the project_dir input
+- **THEN** both carry the picker icon (universal — every project_dir input, current AND future, inherits the affordance); the icon + button are dark-mode correct
+
+### Requirement: Project pane info section
+
+The Project pane SHALL carry a short-and-sweet info section describing: the project folder (the docroot project_dir points at — prompts, workspaces, and the production files live under it), kanbyte.env (the settings file tier where overrides persist), and where prompt files are saved (<project_dir>/kanbyte/prompts/<stage>.md). Guidance copy — no gate (the guidance-never-gate doctrine); the wording is the builder's call within the pinned facts; dark-mode correct.
+
+#### Scenario: The info section renders the pinned facts
+
+- **WHEN** the Project pane renders
+- **THEN** the info section states (short and sweet): the project folder is the docroot project_dir points at; kanbyte.env is the settings file tier where overrides persist; prompt files are saved at <project_dir>/kanbyte/prompts/<stage>.md
+
+#### Scenario: The info section is guidance, not a gate
+
+- **WHEN** the info section renders
+- **THEN** it does not block any action (guidance copy — the board stays fully usable; the picker + manual input remain the paths to set project_dir)

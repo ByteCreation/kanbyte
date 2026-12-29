@@ -199,22 +199,92 @@ every batch-E surface is dark-mode correct.
   ordering; the amber essential note (unset → the note; set → none). Dark-mode
   correctness across every batch-E surface.
 
-## 7. Gates
+## 7. Batch F — the Project group + directory picker + info section (follow-up build; full-stack)
 
-- [x] 7.1 **E-gate (cargo)**: `cargo test` + `cargo clippy --all-targets` +
+Owner testing feedback (batch F, THREE briefs consolidated): a new "Project"
+registry group (project_dir moves there) + a directory-picker icon on the
+project_dir input(s) → a CROSS-PLATFORM native OS dialog → populate the input
+(populate, NOT auto-save) + a short-and-sweet info section in the Project pane. The
+picker mechanism is a SERVER-SIDE native dialog (browser-first is NOT POSSIBLE —
+design.md §Batch F). FRONTEND + BACKEND: cargo (the endpoint + the registry move) +
+npm build + Playwright (the icon/inputs/info section).
+
+- [ ] 7.1 **The "Project" registry group + the project_dir move** —
+  `src/domain/settings.rs`: add an explicit `Self::ProjectDir => "Project"` arm to
+  `group()` (project_dir moves off the "Agent runtime" default arm); add a
+  "Project" entry to `group_description()` (the `every_registry_group_carries_a_
+  pane_description` test requires it). The essential-first pinning (data-driven,
+  Batch E landed) places the Project group at the TOP of the nav AUTOMATICALLY — no
+  new pinning code. "Agent runtime" keeps the remaining default-arm riders (reviewer
+  decides whether its pane description needs rewording). **RIPPLE**: the refusal
+  section slug becomes "project" — update the e2e refusal-link legs
+  (`e2e/config-dependencies.spec.ts:95-101, :223`) ?section=agent-runtime →
+  ?section=project; correct any stale "Agent runtime today" wording. Cargo feature
+  test: project_dir's group is "Project"; the refusal carries section "project".
+- [ ] 7.2 **The directory-picker endpoint (CROSS-PLATFORM)** — a focused
+  sub-resource handler (per AGENTS.md handler discipline): spawns the platform's
+  native dialog utility via a per-OS ladder (LINUX: `zenity --file-selection
+  --directory` → `kdialog --getexistingdirectory` → `yad`; MACOS: `osascript
+  'choose folder'`; WINDOWS: PowerShell `System.Windows.Forms.FolderBrowserDialog`),
+  dispatched via `cfg!`/`std::env::consts::OS` + returns the chosen ABSOLUTE path.
+  BLOCKING + a SERVER-SIDE timeout (the universal bound — the mac/win tools have no
+  built-in timeout) + graceful cancellation (cancel → a distinguishable "cancelled";
+  tool missing/unreachable/dialog fails → a graceful error; the missing-tool ladder
+  ends in graceful degradation) — design decisions 19/23. Feature tests (cargo) —
+  HERMETIC (a FAKE picker binary, the herdr shim pattern; a real dialog can't
+  complete in a runner): the success path (the path returned), cancel (graceful),
+  failure (tool unavailable → graceful), + unit-level dispatch tests for the
+  per-OS ladder. The local-browsing premise is recorded (the dialog appears on the
+  SERVER's screen — faithful when browser + server share a host).
+- [ ] 7.3 **FolderIcon** — a new glyph in `icons.tsx` (consistent with the icon
+  set — GearIcon/RefreshIcon family); dark-mode correct.
+- [ ] 7.4 **The picker icon on BOTH project_dir inputs** — `EssentialSetupDialog.
+  tsx` (the dialog input) + `Settings.tsx` (the Project section's project_dir row):
+  a folder-icon BUTTON to the right of the input (adjacent flex-row or a wrapper —
+  TextInput has no adornment slot; builder's call), a real button + accessible name
+  ("Select project directory…"), FOCUS_RING + design-system tokens, a PENDING state
+  while the request blocks, populate the input on success (the owner still presses
+  Save — populate, NOT auto-save), graceful on cancel/failure (the manual input
+  stays available). Dark-mode correct. (Scope: BOTH — the owner's two briefs confirm
+  dialog + settings row.)
+- [ ] 7.5 **The Project pane info section** — a short-and-sweet info section in the
+  Project pane stating the PINNED facts (wording the builder's call within them):
+  (a) the project folder is the docroot project_dir points at (prompts, workspaces,
+  production files live under it); (b) kanbyte.env is the settings file tier where
+  overrides persist; (c) prompt files are saved at `<project_dir>/kanbyte/prompts/
+  <stage>.md`. Guidance copy — NO gate; dark-mode correct.
+- [ ] 7.6 **Update this change's GLOSSARY entries** — record the picker + the
+  Project group (extend an entry or add a Directory-picker / Project-group entry —
+  add-only; this change's own entries, the Batch E §6.6 precedent). Correct any
+  stale "Agent runtime" naming for project_dir.
+- [ ] 7.7 **Batch F e2e legs** (additive; spawn-off; strays 0/0): the Project group
+  leads the nav + the refusal links to ?section=project; the icon's presence on both
+  inputs + the GRACEFUL FAILURE path (the picker is unavailable in the test
+  environment → a graceful message + the input unchanged); the info section renders
+  the pinned facts. The SUCCESS path (the OS dialog) is pinned by the cargo feature
+  tests (§7.2) — Playwright cannot drive a real OS dialog (honest scope; no attempt
+  to fake it). The mac/win legs are unit-level dispatch tests (§7.2), NOT e2e.
+
+## 8. Gates
+
+- [x] 8.1 **E-gate (cargo)**: `cargo test` + `cargo clippy --all-targets` +
   `cargo fmt` green (the E-gate APPLIES — full-stack; the new feature tests + the
   existing suite). Batch E: cargo re-applies if §6.4 grows the `essential` flag.
-- [x] 7.2 `npm run types:check` + `npm run check` + `npm run build` clean (build
+  **Batch F: cargo APPLIES** (§7.1 the registry move + §7.2 the endpoint + feature tests).
+- [x] 8.2 `npm run types:check` + `npm run check` + `npm run build` clean (build
   before Playwright — e2e serves from public/build). Batch E: applies (frontend-led).
-- [x] 7.3 Playwright spawn-off green (the new/updated legs, no regression); strays
+  **Batch F: applies** (§7.3/§7.4 the icon + inputs, §7.5 the info section).
+- [x] 8.3 Playwright spawn-off green (the new/updated legs, no regression); strays
   0/0 before AND after; no live agents spawned (dev :8000 + the live_spawn gate
   untouched; the scheduler sweep OFF). Batch E: applies (§6.5/§6.7 legs).
-- [x] 7.4 `openspec validate --all --strict` green (20/20 — this change adds one
+  **Batch F: applies** (§7.7 legs).
+- [x] 8.4 `openspec validate --all --strict` green (20/20 — this change adds one
   change dir; the known INFO lines expected: 2× "Stage prompts settings section"
   MODIFIED-not-found + the design-system "target spec does not exist; only ADDED
   allowed" line).
-- [x] 7.5 No GLOSSARY rewrite (add-only — the three new entries); ADDED-only
+- [x] 8.5 No GLOSSARY rewrite (add-only — the three new entries); ADDED-only
   stacking (main specs untouched — no MODIFIED against the existing "First-start
   onboarding" / "project_dir" requirements; the supersession is recorded in
   design.md + the main-spec language flagged for the promotion pass); never promote
   unprompted. Batch E: §6.6 updates this change's own entries (flagged).
+  **Batch F: §7.6 updates/extends this change's entries (add-only).**

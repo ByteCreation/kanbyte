@@ -283,6 +283,238 @@ if not set amber text states that is has to be filled in & is essential"
     round + the cycle-2 fold-in). The implementation landed (`309ea74`); the
     batch-E amendment rides the follow-up build.
 
+## Batch F — the Project group + directory picker + info section (grounding + decisions)
+
+Owner testing feedback (THREE briefs, consolidated — verbatim):
+
+1. **Picker (FIRST)**: "add a directory icon to the right of the input box. if clicked
+   it opens an os dialog box that allows you to select the project dir from a gui and
+   populate the inout box with the resulting path" (typo "inout" = input).
+2. **Scope expansion (SECOND)**: "Add \"Project\" as top nav item in settings, move
+   Project directory config there. in this settings config add a directory icon to the
+   right of the input box… also add info box here describing project folder,
+   kanbyte.env, where the prompt fiels get saved, have a short and sweet info section
+   on the project setup" (typo "fiels" = files).
+3. **Cross-platform (THIRD — settles the mechanism the owner pre-answered)**: "for the
+   dir picker gui - this has to run on linux, mac, windows, make sure it can. needs to
+   be cross platform. preference is browser handles it but if that's not possible pick
+   something that works on different os / window mangers / etc" (typos "mangers" =
+   managers).
+
+THE CONSOLIDATED SCOPE (four parts):
+1. A new **"Project" registry group** = top-level nav item (the data-driven essential
+   pinning puts it on TOP automatically — the Batch E mechanism, no new pinning code).
+2. **project_dir moves Agent runtime → Project** (+ ripples: the refusal section slug,
+   stale "Agent runtime" wording, GLOSSARY, the pane-description test, wizard copy).
+3. **Directory-picker icon on BOTH inputs** (the guidance dialog + the Project section
+   row) → a CROSS-PLATFORM native OS dialog → populate, NOT auto-save.
+4. **Short-and-sweet info section in the Project pane**: project folder (docroot) /
+   kanbyte.env (file tier) / prompt files at `<project_dir>/kanbyte/prompts/<stage>.md`.
+
+### THE HARD TECHNICAL REALITY — browser-first is NOT POSSIBLE (the spec faces it)
+
+The owner's preference was **browser-first** — but that is NOT POSSIBLE on ANY
+platform: a universal security limitation, not an implementation gap:
+
+- **`<input type="file" webkitdirectory / directory>`** (Chrome/Edge/Firefox/Safari
+  all support it): opens the OS folder dialog but exposes only the folder **NAME** and
+  **relative** file paths (`webkitRelativePath`) — NEVER the absolute path.
+- **`window.showDirectoryPicker()`** (File System Access API — Chromium-only anyway):
+  the handle exposes `.name` — no path.
+- **Drag-and-drop folder**: the non-standard `File.path` property was removed from
+  Chrome years ago; nothing standard remains.
+
+`project_dir` NEEDS the ABSOLUTE path (the docroot rides the connection header;
+prompts resolve under it). So the picker CANNOT populate the input from a browser-side
+dialog on any OS. The faithful mechanism remains the **SERVER-SIDE native dialog** —
+and the owner's cross-platform requirement now pins it. The spec records this verdict +
+reasoning so the owner sees it was TRIED-THEN-REJECTED, not ignored.
+
+### Batch F grounding — picker (verified at HEAD 797b8b0)
+
+- **zenity IS installed** (`/usr/bin/zenity`); the running dev server (the kanbyte.env
+  dev instance) HAS `DISPLAY=:0` + `WAYLAND_DISPLAY=wayland-1` in its process
+  environment and runs as the owner's user (adam) on the display host — a
+  server-spawned zenity dialog WOULD appear on the owner's screen. (The reviewer
+  re-verified the display env at the CURRENT server process after a restart — the
+  substance holds; no PID is cited since it goes stale on restart.)
+- **THE CROSS-PLATFORM MATRIX** (the exact ladder/dispatch is the builder's call;
+  the OBSERVABLES are what the spec pins):
+  - **LINUX**: `zenity --file-selection --directory` (GTK — works across window
+    managers given a display; PRESENT on this dev host) with fallbacks `kdialog
+    --getexistingdirectory` (KDE) / `yad` (lightweight, any WM) — a missing-tool
+    ladder ending in graceful degradation.
+  - **MACOS**: `osascript 'choose folder'` (AppleScript — built into every macOS,
+    native dialog, no dependencies).
+  - **WINDOWS**: PowerShell `System.Windows.Forms.FolderBrowserDialog` (built into
+    Windows 10/11 via PowerShell 5.1 — native dialog, no dependencies);
+    `SelectedPath` returns the ABSOLUTE path.
+  - Platform dispatch via `cfg!`/`std::env::consts::OS` (the Rust-idiomatic route);
+    the spawn is the builder's design detail.
+- **WINDOWS PATH SEMANTICS**: drive letters/backslashes populate the input AS-IS;
+  the existing input validation applies (same rules as manual entry).
+- **TESTABILITY** (for the builder brief): the e2e suite runs on Linux but a REAL
+  zenity dialog can't complete in a runner — the HERMETIC doctrine applies (the
+  spawn/dispatch tested against a FAKE picker binary, like the herdr shim tests;
+  the real dialog is owner-manual verification). The cross-platform legs (mac/win)
+  are spec-pinned observables + unit-level dispatch tests, NOT e2e.
+- **TextInput has NO adornment/suffix slot** (`resources/js/components/ui/
+  TextInput.tsx` — a plain `<input>` + the error state) → the picker icon is
+  ADJACENT (a flex row: input + button) or a wrapper the builder adds; the
+  observable ("to the right of the input box") is pinned, inside-vs-adjacent is
+  the design's call.
+- **No folder glyph exists** in the icon set (`icons.tsx`: Check/Pencil/Pause/
+  Clock/Agent/Plus/Triangle/X/Warning/Refresh/Sun/Moon/Rocket/Gear) → the builder
+  adds a FolderIcon consistent with the set.
+- **kanbyte ALREADY spawns real processes** (herdr `Command::new` —
+  `src/infra/herdr/mod.rs:123`/`:768`; the opencode agents via live_spawn) → a
+  fixed dialog utility is the SAME trust domain (the security reasoning below).
+- **`config_changed` is the SSE channel for CONFIG changes** (settings.rs:22, D9)
+  — NOT a picker-result channel; an async picker would need a NEW frame (more wire
+  surface).
+- **No existing zenity/GUI-spawn endpoint** — the picker would be the FIRST.
+- **The two input sites**: the guidance dialog's project_dir TextInput
+  (`EssentialSetupDialog.tsx:135-151`) + the Settings → Agent runtime project_dir
+  row's TextInput (`Settings.tsx:467`, the Batch E amber row — which MOVES to the
+  Project group, see below).
+
+### Batch F grounding — the Project group + info box (verified at HEAD 797b8b0)
+
+- **Registry group mechanics** (`src/domain/settings.rs`): the `group()` match arms —
+  Theme→"Appearance", LiveSpawn→"Developer", AgentDefaultAssigned→"Agents",
+  DEFAULT ARM → "Agent runtime" (:232). project_dir currently rides the DEFAULT arm;
+  the move = a NEW explicit arm (e.g. `Self::ProjectDir => "Project"`).
+- **SYNERGY with Batch E**: `ESSENTIAL = &[ProjectDir]` (:196) and the essential-first
+  pinning is DATA-DRIVEN ("the group carrying essential settings pins to the TOP") —
+  so the new Project group AUTOMATICALLY pins to the top of the nav; the owner's
+  "top nav item" is satisfied by the LANDED mechanism, not new code. BUT the Batch E
+  spec wording "the group carrying essential settings — Agent runtime today" is STALE
+  → amended to "Project today" (done in this amendment).
+- **`group_description()`** (:241) needs a "Project" entry — the test
+  `every_registry_group_carries_a_pane_description` (:691) requires every REGISTRY
+  group to carry one (absence is graceful only for unknown groups).
+- **What stays in "Agent runtime" after the move**: opencode_model, opencode_api_url,
+  herdr_bin, heartbeat_timeout_seconds, stall_timeout_seconds, high_thinking,
+  kanbyte_api_base, opencode_password (all default-arm riders) — the lane/reviewer
+  decides whether its pane description needs rewording (the "reaches the agent
+  runtime — model pins, endpoints, and the stall sweep's timing" copy still fits).
+- **Section-slug RIPPLE**: the structured 422 refusal carries {key, label, section} —
+  project_dir's section becomes "project" (slug off the group name, "Agent
+  runtime"→agent-runtime pattern) → the e2e refusal-link legs asserting
+  ?section=agent-runtime for project_dir (e2e/config-dependencies.spec.ts:95-101,
+  :223) update to ?section=project; the SaveStatus prerequisite link + the deep-link
+  mechanism follow the registry automatically. The Batch E indicator REOPEN (no
+  navigation) is unaffected.
+- **Prompt-file save path** (the info-box fact): `<project_dir>/kanbyte/prompts/
+  <stage>.md` (`src/application/stage_prompts.rs:103` — `project_prompts_dir =
+  PathBuf::from(project_dir).join("kanbyte").join("prompts")`).
+- **kanbyte.env story for the info box**: the settings FILE tier (overrides persist
+  here; infra/conf discovery prefers the override, falls back to the cwd default; the
+  dev instance's is kanbyte/kanbyte.env). Keep the copy short/sweet/ACCURATE — the
+  lane pins the observable content (what the info box must say, fact-checked) and
+  leaves wording to the builder within the pinned facts. The info box is guidance
+  copy — same doctrine as the wizard copy (no gate).
+- **Wizard (setup) copy check**: `Setup.tsx` has NO stale "Agent runtime" naming
+  (verified — no `agent-runtime`/`Agent runtime`/`section=` references) → no wizard
+  copy change needed for the move.
+
+### Batch F decisions
+
+18. **Server-side native picker, CROSS-PLATFORM** (the only faithful mechanism) —
+    the endpoint spawns the platform's native dialog utility via a per-OS ladder
+    (LINUX: `zenity --file-selection --directory` → `kdialog --getexistingdirectory`
+    → `yad`; MACOS: `osascript 'choose folder'`; WINDOWS: PowerShell
+    `System.Windows.Forms.FolderBrowserDialog`), dispatched via `cfg!`/`std::env::
+    consts::OS`. The exact ladder/dispatch is the builder's call; the OBSERVABLE
+    (a native dialog opens on every platform + the absolute path populates the
+    input) is what the spec pins. The chosen ABSOLUTE path returns to the frontend
+    and populates the input (the owner STILL presses Save — populate, NOT auto-save,
+    per the owner's words). Windows drive letters/backslashes populate AS-IS (the
+    existing validation applies).
+19. **UX shape — BLOCKING request + pending-state + server-side timeout + graceful
+    cancellation** (the lean): one round-trip matches the observable; the SERVER
+    bounds the block with its own timeout (platform-agnostic — zenity's `--timeout`
+    is a Linux convenience, but the macOS/Windows tools have NO built-in timeout, so
+    the server-side bound is the universal mechanism); cancel (the dialog exits
+    non-zero / the owner dismisses) → the input unchanged + graceful (no error — the
+    owner cancelled deliberately); the button shows a pending state while the
+    request blocks (the Button primitive's `pending`/`pendingLabel` props exist).
+    **Orphan wrinkle** (recorded honestly): if the owner closes the browser tab
+    mid-pick, the OS dialog is orphaned (bounded by the server-side timeout).
+    **Async alternative REJECTED for now** (request kicks the dialog; the path
+    arrives via a new SSE frame / poll) — `config_changed` is config-only + a new
+    frame is wire surface for marginal benefit; FLAGGED as a redirect option for the
+    reviewer/builder.
+20. **Scope — BOTH inputs** (the guidance dialog + the Project section row): the
+    universal-first doctrine has governed this feature throughout (the essential set
+    grows → the behavior follows; the refusal/guidance applies to EVERY surface); the
+    Project section row is the SAME project_dir input (the Batch E amber row + the
+    new Project group make it discoverable). The owner asked for BOTH in two messages
+    (the first brief = the popup; the second = "in this settings config" = the Project
+    section) — the call is BOTH. **The popup-only flag is RESOLVED** (the owner's
+    second brief confirms the settings-row input) — no correction needed.
+21. **Icon placement + treatment** — "to the right of the input box": adjacent
+    (flex row) or a wrapper (builder's call — TextInput has no adornment slot);
+    the FolderIcon glyph (builder adds, consistent with the icon set); a REAL
+    button + accessible name ("Select project directory…"); FOCUS_RING +
+    design-system tokens; **dark-mode correct** (the owner tests in dark mode).
+22. **Security — acceptable for the localhost-only dev instance** (reasoning; the
+    reviewer adjudicates): kanbyte is a localhost-only dev tool that ALREADY spawns
+    real processes (herdr, the opencode agents); the picker spawns a FIXED dialog
+    utility with FIXED flags on EVERY platform (no arbitrary-command surface — only
+    the owner's selection varies); the returned path is validated by the existing
+    project_dir validation (absolute path). **LOCAL-BROWSING PREMISE (stated
+    honestly — sharpened by the cross-platform requirement)**: the server-side dialog
+    appears on the SERVER HOST's display. The mechanism is faithful when browser +
+    server SHARE a host (the dev/local deployment — the owner's setup: browsed
+    locally, owner sits at this host). For a REMOTE browser the dialog would appear
+    on the server's screen (useless). The spec names this premise as a requirement on
+    the deployment (the picker is faithful on a local / browser+server-same-host
+    deployment) — it does NOT pretend remote works. Degradation: the icon still works
+    (the dialog pops on the host) — the spec records the premise; the reviewer +
+    builder adjudicate the cleanest honest framing.
+23. **Failure modes (each observable pinned — CROSS-PLATFORM)**: tool missing /
+    dialog fails / owner cancels → a graceful structured message, the manual input
+    stays fully available (guidance-never-gate — the picker is a convenience, never
+    the only door). Specifically: the dialog utility is missing/unreachable (any
+    platform) → a graceful error + the input unchanged (no crash); dialog fails to
+    open → graceful; cancel/dismiss (owner closes the OS dialog) → the input
+    unchanged + graceful (no error); timeout (the server-side bound expires) →
+    graceful (as cancel, or a gentle "the picker timed out" message — the builder's
+    call); path with spaces/newlines (or Windows drive letters/backslashes) → trimmed
+    + the existing input validation applies (same rules as manual entry). The
+    missing-tool ladder (zenity → kdialog → yad) ends in graceful degradation if
+    every tool is absent.
+24. **Batch F scope call — AMEND the still-UNPROMOTED delta** (the Batch E
+    precedent): the Project group + picker + info box are all essential-config
+    guidance territory (the same feature — the Project section is this change's
+    surface, the dialog input is req 2, the prominence is req 3); the delta is
+    unpromoted; amending in place keeps the feature coherent for the single
+    promotion. **FLAGGED alternative**: a new stacked change (preserves the landed
+    batch's history) — the reviewer adjudicates.
+25. **Project registry group (the move)** — project_dir moves from the "Agent
+    runtime" default arm to a NEW explicit "Project" group
+    (`Self::ProjectDir => "Project"`). The essential-first pinning (data-driven,
+    Batch E landed) places the Project group at the TOP of the nav AUTOMATICALLY —
+    the owner's "top nav item" is satisfied by the LANDED mechanism, no new pinning
+    code. `group_description()` gains a "Project" entry (the registry test requires
+    every group to carry one). "Agent runtime" keeps the remaining default-arm riders
+    (model pins, endpoints, timing) — its pane description still fits (the reviewer
+    decides whether rewording is needed). **RIPPLE**: the refusal section slug
+    becomes "project" (the e2e refusal-link legs update ?section=agent-runtime →
+    ?section=project); stale "Agent runtime today" wording corrects (spec + GLOSSARY);
+    the SaveStatus deep link follows the registry automatically; the Batch E indicator
+    REOPEN (no navigation) is unaffected. The wizard (Setup.tsx) has no stale naming
+    (verified) — no copy change.
+26. **Project pane info section (pinned facts, builder wording)** — a short-and-sweet
+    info section in the Project pane. The spec pins the OBSERVABLE facts the section
+    must state (fact-checked): (a) the project folder is the docroot project_dir
+    points at (prompts, workspaces, and the production files live under it); (b)
+    kanbyte.env is the settings file tier where overrides persist; (c) prompt files
+    are saved at `<project_dir>/kanbyte/prompts/<stage>.md`. The wording is the
+    builder's call within the pinned facts (the same doctrine as the wizard copy).
+    Guidance copy — NO gate (guidance-never-gate); dark-mode correct.
+
 ## Decisions
 
 1. **Declarative `prerequisites()` + shared guard** (mechanism §Mechanism) — the
@@ -350,3 +582,44 @@ if not set amber text states that is has to be filled in & is essential"
 - **The batch E scope call** — AMEND the still-unpromoted delta (decision 17 —
   the reopen contradiction + the single-promotion coherence). CONFIRM or redirect
   (a new stacked change would promote contradictory pins).
+
+### Batch F points (NEW — adjudicate; THREE briefs consolidated)
+
+- **The browser-first REJECTION** (the owner's preference was browser-first — the
+  spec records the verdict + reasoning: NO browser on ANY platform returns an
+  absolute path — webkitdirectory shows NAME/relative, showDirectoryPicker shows
+  `.name`, File.path removed from Chrome; project_dir NEEDS the absolute path →
+  server-side native dialog is the only faithful mechanism). CONFIRM the verdict is
+  recorded honestly (tried-then-rejected, not ignored).
+- **The CROSS-PLATFORM matrix** (decision 18 — Linux zenity→kdialog→yad ladder;
+  macOS osascript; Windows PowerShell FolderBrowserDialog; dispatch via cfg!/OS
+  consts; the observable pinned, the ladder/dispatch = builder's call). CONFIRM or
+  redirect.
+- **The UX shape — blocking + pending + server-side timeout + graceful cancel**
+  (decision 19 — the server-side bound is the universal timeout mechanism, since the
+  mac/win tools have no built-in timeout) vs the async alternative (new SSE frame /
+  poll). The lean is blocking (the orphan wrinkle recorded). CONFIRM or redirect.
+- **The scope — BOTH inputs** (dialog + Project section; decision 20) — RESOLVED
+  (the owner's second brief confirms the settings-row input; the popup-only flag is
+  cleared). CONFIRM.
+- **The icon placement + treatment** (decision 21 — adjacent/wrapper, FolderIcon,
+  real button + accessible name, dark-mode correct). CONFIRM.
+- **The security adjudication** (decision 22 — acceptable for the localhost-only dev
+  instance; the local-browsing premise sharpened + stated honestly: faithful when
+  browser + server share a host, useless for a remote browser; the degradation
+  framing for the reviewer + builder). ADJUDICATE.
+- **The failure modes** (decision 23 — each observable pinned, cross-platform; the
+  missing-tool ladder ends in graceful degradation; the manual input stays fully
+  available — guidance-never-gate). CONFIRM.
+- **The Project registry group + move** (decision 25 — project_dir moves Agent
+  runtime → Project; the essential-first pinning places it on TOP automatically via
+  the LANDED Batch E mechanism; the ripples: refusal slug agent-runtime→project +
+  e2e legs, stale wording, pane-description test, GLOSSARY; the wizard has no stale
+  naming). CONFIRM or redirect.
+- **The Project pane info section** (decision 26 — the pinned facts: project folder /
+  docroot, kanbyte.env file tier, prompt files at `<project_dir>/kanbyte/prompts/
+  <stage>.md`; builder wording within the facts; guidance not gate; dark-mode
+  correct). CONFIRM or redirect.
+- **The batch F scope call** — AMEND the still-unpromoted delta (decision 24 — the
+  Batch E precedent; the Project group + picker + info box are the same guidance
+  surface). CONFIRM or redirect (a new stacked change).

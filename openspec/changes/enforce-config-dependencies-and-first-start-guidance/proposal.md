@@ -67,6 +67,37 @@ still UNPROMOTED, so the feature stays coherent for the single promotion):
    and an essential setting that is UNSET carries amber (warning-token) text
    stating it is essential and has to be filled in (clears once set).
 
+OWNER TESTING FEEDBACK (2026-12-29, verbatim, FOURTH — batch F, THREE briefs
+consolidated, after ruling the Batch E popup GREAT):
+
+1. **Picker**: "add a directory icon to the right of the input box. if clicked it
+   opens an os dialog box that allows you to select the project dir from a gui and
+   populate the inout box with the resulting path" (typo "inout" = input).
+2. **Scope expansion**: "Add \"Project\" as top nav item in settings, move Project
+   directory config there. in this settings config add a directory icon to the right
+   of the input box… also add info box here describing project folder, kanbyte.env,
+   where the prompt fiels get saved, have a short and sweet info section on the
+   project setup" (typo "fiels" = files).
+3. **Cross-platform**: "for the dir picker gui - this has to run on linux, mac,
+   windows, make sure it can. needs to be cross platform. preference is browser
+   handles it but if that's not possible pick something that works on different os /
+   window mangers / etc" (typo "mangers" = managers).
+
+THE CONSOLIDATED SCOPE (four parts): (1) a new "Project" registry group = top-level
+nav item (the data-driven essential pinning puts it on TOP automatically — the Batch
+E mechanism, no new pinning code); (2) project_dir moves Agent runtime → Project (+
+ripples); (3) the directory-picker icon on BOTH inputs → a CROSS-PLATFORM native OS
+dialog → populate, NOT auto-save; (4) a short-and-sweet info section in the Project
+pane (project folder / kanbyte.env / prompt files). THE HARD TECHNICAL REALITY: the
+owner's preference was BROWSER-FIRST — but that is NOT POSSIBLE on ANY platform (a
+universal security limitation: webkitdirectory shows only the NAME/relative paths,
+showDirectoryPicker exposes `.name`, File.path was removed from Chrome), and
+project_dir NEEDS the ABSOLUTE path. So the faithful mechanism is the SERVER-SIDE
+native dialog — pinned CROSS-PLATFORM (Linux zenity/kdialog/yad, macOS osascript,
+Windows PowerShell FolderBrowserDialog). The spec records the browser-first verdict
+(tried-then-rejected, not ignored) + the matrix (design.md §Batch F) — it does not
+pretend a browser picker works.
+
 The concrete today-dependency is `project_dir` → stage prompts: the write doors
 (`PUT /api/prompts/{stage}`, `POST /api/prompts/{stage}/restore-default`) already
 422 when project_dir is unset (`http/handlers/prompts.rs:60-67
@@ -163,6 +194,31 @@ gating + wizard copy. **The E-gate (cargo) APPLIES.**
     settings listing exposes which settings are essential (additive field —
     builder's call).
 
+### Batch F refinement — the Project group + directory picker + info section (design.md §Batch F)
+
+15. **The "Project" registry group + the project_dir move**: project_dir moves from
+    "Agent runtime" to a NEW "Project" registry group — a top-level Settings nav item
+    (the essential-first pinning, data-driven + LANDED, places it at the TOP
+    automatically). "Agent runtime" keeps the remaining runtime settings. The ripples:
+    the refusal section slug becomes "project" (the e2e refusal-link legs update);
+    stale "Agent runtime" wording corrects; the group carries a pane description (the
+    registry test requires it).
+16. **A directory-picker affordance on the project_dir input(s)** — a folder-icon
+    button to the right of the input that opens the platform's NATIVE OS directory
+    dialog (SERVER-SIDE; CROSS-PLATFORM Linux/macOS/Windows — no browser can return
+    an absolute path) and populates the input with the chosen ABSOLUTE path
+    (populate, NOT auto-save — the owner still presses Save). Cancel + failure leave
+    the input unchanged; the manual input stays available (guidance-never-gate).
+    Applies to EVERY project_dir input (the guidance dialog + the Project section).
+    The mechanism (blocking request + pending + server-side timeout vs an async
+    pattern) + the dialog-utility ladder are the builder's call within the spec
+    (design.md §Batch F records the decision + the local-browsing premise).
+17. **A short-and-sweet info section in the Project pane**: the project folder (the
+    docroot project_dir points at), kanbyte.env (the settings file tier where
+    overrides persist), and where prompt files are saved
+    (`<project_dir>/kanbyte/prompts/<stage>.md`). Guidance copy — no gate; wording
+    the builder's call within the pinned facts; dark-mode correct.
+
 ### Reconciliation (design.md §Reconciliation — SUPERSESSION recorded)
 
 The owner's "no ticket can be made without essential config" SUPERSEDES the
@@ -176,9 +232,9 @@ sign-post), not gates. Under ADDED-only stacking the main-spec pin (settings spe
 main-spec language is FLAGGED for the promotion pass (annotate "never hard-gated"
 as "browsing free; dependent actions gated").
 
-## Vehicle — NEW ADDED-only change (batch E AMENDS it in place)
+## Vehicle — NEW ADDED-only change (batches E + F amend it in place)
 
-A NEW concern (no existing change owns it). THREE ADDED requirements on the
+A NEW concern (no existing change owns it). SIX ADDED requirements on the
 `settings` capability (precedent: `surface-model-retrieval-failures` ADDED to
 `settings`). ADDED-only stacking preserved (main untouched — the requirements ADD
 to the capability, they do not MODIFY the existing "First-start onboarding" or
@@ -188,55 +244,73 @@ spec :151), and the `?section=` deep links are in main. Promotion remains
 owner-gated — it rides the same pass, no ordering constraint against FOURTH/FIFTH
 (different requirements; no conflict with the F1 correction round).
 
-**Batch E scope call — AMEND this (still-UNPROMOTED) delta, NOT a new stacked
-change.** Rationale: the "!"-reopen refinement DIRECTLY contradicts this delta's
-indicator scenario (click → settings deep link); a new stacked change would leave
-two ADDED-only deltas promoting CONTRADICTORY pins. The dialog-title + Settings-
-prominence refinements belong to the same guidance feature. The delta is unpromoted
-(the owner's promotion gate hasn't run), so amending in place keeps the feature
-coherent for the single promotion — the same doctrine as the F1 correction round
-(in-place edits to unpromoted deltas) and the cycle-2 owner-refinement fold-in.
-The implementation has landed (`309ea74`); the batch-E amendment rides the
-follow-up build.
+**Batch E + F scope call — AMEND this (still-UNPROMOTED) delta, NOT new stacked
+changes.** Rationale: the Batch E "!"-reopen refinement DIRECTLY contradicts this
+delta's indicator scenario (click → settings deep link); a new stacked change
+would leave two ADDED-only deltas promoting CONTRADICTORY pins. The dialog-title +
+Settings-prominence (E) + Project group / directory-picker / info-section (F)
+refinements belong to the SAME essential-config guidance feature. The delta is
+unpromoted (the owner's promotion gate hasn't run), so amending in place keeps the
+feature coherent for the single promotion — the same doctrine as the F1 correction
+round (in-place edits to unpromoted deltas) + the cycle-2 owner-refinement fold-in.
+The Batch E amendment landed (`605dc52`) + implementation (`f820aef`); the delta is
+STILL unpromoted, so the Batch F amendment rides in place too (the follow-up build).
 
 ## Impact
 
-- Affected spec: `settings` (THREE ADDED requirements + 16 scenarios).
+- Affected spec: `settings` (SIX ADDED requirements + 26 scenarios).
 - Affected code: `src/domain/settings.rs` (prerequisites() accessor; the
   `ESSENTIAL` set hook landed — `SettingKey::ESSENTIAL` = `[ProjectDir]`),
   `src/application/settings.rs` (set() guard call; the settings listing may
   expose an additive `essential` flag — builder's call),
   `src/http/handlers/prompts.rs` (guard call replacing the hardcoded 422),
   `src/http/handlers/tickets.rs` (store() guard call — ticket-creation gating),
+  **BATCH F: a new directory-picker endpoint** (a focused sub-resource handler —
+  the server spawns the platform's NATIVE dialog utility via a per-OS ladder —
+  LINUX zenity→kdialog→yad / macOS osascript / Windows PowerShell FolderBrowserDialog
+  — + returns the absolute path; the first GUI-spawn endpoint),
+  `src/domain/settings.rs` BATCH F: the new "Project" group arm
+  (`Self::ProjectDir => "Project"`) + its `group_description()` entry,
   `resources/js/lib/boardActions.ts` (structured exposure),
   `resources/js/pages/Settings.tsx` (SaveStatus link; BATCH E: essential-first
-  nav pinning + the amber essential note),
+  nav pinning + the amber essential note; BATCH F: the new "Project" group +
+  its info section + the picker icon on the project_dir row),
   `resources/js/pages/Board.tsx` (guidance dialog + amber header indicator;
   BATCH E: the indicator's click reopens the dialog),
   `resources/js/components/board/EssentialSetupDialog.tsx` (BATCH E: the title's
-  dark-mode text color + the reopen/dismiss-clear interaction),
+  dark-mode text color + the reopen/dismiss-clear interaction; BATCH F: the
+  picker icon on the project_dir input),
+  **BATCH F: a FolderIcon** (new glyph in the design-system icon set — none
+  exists today),
   `resources/js/components/board/NewBriefDialog.tsx` (ticket-creation sign-post),
   `resources/js/pages/Setup.tsx` (copy).
 - **E-gate (cargo) APPLIES** (full-stack): cargo test / clippy / fmt + the existing
   feature tests green; NEW feature tests for the guard + the prompts-door refusal
   + the ticket-creation gate (+ the essential-flag exposure if the listing grows
-  one). BATCH E is frontend-led (title color, reopen, nav ordering, amber note) —
-  npm build + Playwright apply; cargo only if the listing exposes the essential
-  flag.
+  one; BATCH F: the picker endpoint's success/cancel/failure paths). Batch E is
+  frontend-led; BATCH F is full-stack (the endpoint is cargo; the icon is
+  frontend) — npm build + Playwright apply; cargo applies (the endpoint).
 - GLOSSARY: THREE new entries (Config dependency; Essential config; First-start
-  guidance) — ADD-ONLY.
+  guidance) — ADD-ONLY (+ BATCH F may extend them or add a Directory-picker
+  entry — add-only).
 - api-parity: the 422 error body gains ADDITIVE structured fields (the top-level
   `message` is unchanged); `POST /api/tickets` gains a prerequisite refusal (422);
-  the settings listing may gain an additive `essential` flag — additive, legal.
+  the settings listing may gain an additive `essential` flag; BATCH F adds a
+  directory-picker endpoint — additive, legal.
 - e2e: NEW additive legs (the prompts-door actionable refusal + link, the guidance
   dialog, the amber indicator, the ticket-creation gate + sign-post, the wizard
   copy, the prerequisite-set lift; BATCH E: the dialog title's dark-mode
   legibility, the "!"-reopen + dismissal-clear interaction, the essential-first
-  nav ordering, the amber essential note). Spawn-off safe (the dialog + indicator
-  are UI-only; no agents). The existing pin (settings.spec.ts:1166 the refusal
-  toast contains 'project_dir') SURVIVES (the new message names project_dir).
-- The owner tests in DARK mode — every batch-E surface is dark-mode correct.
-- No endpoint add/remove; no scope/event/wire-shape change beyond the additive
-  error fields (+ the additive essential flag); the interface never forces a
-  route — browsing stays free, only dependent actions + saves block (the
-  reconciled reading of "never hard-gated").
+  nav ordering, the amber essential note; BATCH F: the Project group leads the nav
+  + the picker populates the input + cancel/failure graceful + the info section
+  renders the pinned facts). Spawn-off safe (the dialog + indicator + picker are
+  UI-only; no agents). The existing pin (settings.spec.ts:1166 the refusal toast
+  contains 'project_dir') SURVIVES (the new message names project_dir); the e2e
+  refusal-link legs update ?section=agent-runtime → ?section=project (the slug
+  ripple off the Project group).
+- The owner tests in DARK mode — every batch-E/Batch-F surface is dark-mode
+  correct.
+- No endpoint add/remove beyond the additive BATCH F picker endpoint; no
+  scope/event/wire-shape change beyond the additive error fields (+ the additive
+  essential flag); the interface never forces a route — browsing stays free, only
+  dependent actions + saves block (the reconciled reading of "never hard-gated").
