@@ -7,13 +7,13 @@ package `686aa90` + implementation `1c72178` landed; refine-settings-prompts-and
 package `9207451` + implementation `a0a1005` landed; design-system package
 `3cd61f5` + implementation `a7bddbf` + §9 correction `c38460b` landed; branding
 package `b7b1a37` + implementation `28df5e3` landed; settings-polish package `27c181f` +
-implementation `7c19823` landed; AMENDED 2026-12-29 (logo-redesign correction round: spec `8fbeea6` + implementation `4fd508e` landed — the owner-signed-off Inter-outlined Kb mini mark replaces the rejected geometric monogram; dev :8000 restarted post-reboot, PID 203962, all four favicon assets served current); SECOND logo round AMENDED 2026-12-29 — §9 header brand mark + favicon fidelity conformance landed: `ba753a2` (favicon fidelity: thin pill underline + opsz-32 Inter cut conforming the Kb mini to the sign-off) + `2e8bcaf` (§9 header FULL-wordmark inline-SVG `BrandLogo` on Board + Settings — the top bar now carries the approved logo, h1 text pins survive via sr-only); immediate-save settings round LANDED: spec fold `ae8454a` + implementation `68c58ef` (immediate save + ~1s debounce + per-field green/red feedback; sticky Save/Cancel bar removed; theme applies without refresh); model-retry round LANDED: spec `16252d9` + implementation `ce40b7d` (refresh icon + amber status-code error + retry on settings model dropdowns); fade round LANDED: spec `ae66835` + implementation `99109db` (success feedback fades ~3s, error RED persists); AMENDED 2026-12-29 (owner testing-feedback batch — Task B F1 correction rounds landed `7b0e229` (spec-only); design-consistency remediation (Task A) landed `e219372` (token conformance + e2e hygiene + checklist row 29; the §6.3 INFO-line attribution fix rode along); enforce-config-dependencies-and-first-start-guidance spec (Task C) landed `e4a28a5` — universal config-dependency enforcement + first-start guidance: amber header indicator, ticket-creation gate, saves→actions generalization, ADDED-only; implementation landed `309ea74` (cargo 451-0, Playwright 83/83 spawn-off, strays 0/0 ×2; dev :8000 redeployed PID 636141, project_dir verified UNSET — the guidance dialog + amber indicator show until the owner sets project_dir); settings take-effect-timing copy cleanup (Task D) green-lit NO-DELTA + BRIEFED to builder — 3 theme strings in domain/settings.rs + the api_settings.rs:53 pin; two borderline Settings.tsx strings (:1142 prompts + :2052-2053 footer) resolved KEEP per owner (accurate per-trigger/per-use reads — no change; Task D scope = the REPLACE set only).** Read this first in any
+implementation `7c19823` landed; AMENDED 2026-12-29 (logo-redesign correction round: spec `8fbeea6` + implementation `4fd508e` landed — the owner-signed-off Inter-outlined Kb mini mark replaces the rejected geometric monogram; dev :8000 restarted post-reboot, PID 203962, all four favicon assets served current); SECOND logo round AMENDED 2026-12-29 — §9 header brand mark + favicon fidelity conformance landed: `ba753a2` (favicon fidelity: thin pill underline + opsz-32 Inter cut conforming the Kb mini to the sign-off) + `2e8bcaf` (§9 header FULL-wordmark inline-SVG `BrandLogo` on Board + Settings — the top bar now carries the approved logo, h1 text pins survive via sr-only); immediate-save settings round LANDED: spec fold `ae8454a` + implementation `68c58ef` (immediate save + ~1s debounce + per-field green/red feedback; sticky Save/Cancel bar removed; theme applies without refresh); model-retry round LANDED: spec `16252d9` + implementation `ce40b7d` (refresh icon + amber status-code error + retry on settings model dropdowns); fade round LANDED: spec `ae66835` + implementation `99109db` (success feedback fades ~3s, error RED persists); AMENDED 2026-12-29 (owner testing-feedback batch — Task B F1 correction rounds landed `7b0e229` (spec-only); design-consistency remediation (Task A) landed `e219372` (token conformance + e2e hygiene + checklist row 29; the §6.3 INFO-line attribution fix rode along); enforce-config-dependencies-and-first-start-guidance spec (Task C) landed `e4a28a5` — universal config-dependency enforcement + first-start guidance: amber header indicator, ticket-creation gate, saves→actions generalization, ADDED-only; implementation landed `309ea74` (cargo 451-0, Playwright 83/83 spawn-off, strays 0/0 ×2; dev :8000 redeployed PID 636141, project_dir verified UNSET — the guidance dialog + amber indicator show until the owner sets project_dir); settings take-effect-timing copy cleanup (Task D) green-lit NO-DELTA + landed `e6d3bfa` (+4/-4, 2 files) — 3 theme strings in domain/settings.rs + the api_settings.rs:53 pin; two borderline Settings.tsx strings (:1142 prompts + :2052-2053 footer) resolved KEEP per owner (accurate per-trigger/per-use reads — no change; Task D scope = the REPLACE set only).** Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
 in a fully landed, deployed, verified state.
 
 ## Current state (all verified at refresh)
 
-- **Head**: `309ea74` (the spec lane commits concurrently — ALWAYS
+- **Head**: `e6d3bfa` (the spec lane commits concurrently — ALWAYS
   `git fetch` + re-check head before committing/merging; push pending re-verify). Since the `868136c`
   build: docs-only `7f39410` (runbook re-anchor) + `948f62b` (HANDOFF corrections)
   + package `451b259` + implementation `ea03d4a` (first code commit since the
@@ -331,6 +331,17 @@ BEHIND redesign-single-ticket-lifecycle (TODO #4, owner-gated).
 - **Coders don't commit to main** — the parent reviews, re-runs gates, commits +
   pushes. Additive commits only. Owner-directed no-delta renames/fixes may land
   directly (the `bc123a1`/`869fd2c` precedent).
+- **The builder↔reviewer review loop is DIRECT, MANDATORY, and coordinator-blind**
+  (owner directive 2026-12-29 — BINDING for ALL build tasks): the builder
+  (`ses_d5c422f46ffeBeBdjtfsIr265H`) and its builder-reviewer
+  (`ses_d5c41ae38ffeMO4ZM6iOH5aut1`) message EACH OTHER directly via the opencode
+  api — the reviewer sends its feedback / required actions to the builder, the
+  builder actions the changes and messages the reviewer back, and they LOOP until
+  every reviewer action is complete and the reviewer issues the GREEN LIGHT. Only
+  then does the builder close out to the coordinator. The coordinator does NOT
+  mediate this loop and NEVER commits a build task without the reviewer's
+  green-light verdict copied to it (rule-2 routing). Every builder brief states
+  this expectation explicitly.
 - **Settlements/rulings POST to ALL affected lanes with an ack-before-acting
   protocol** — a lane does not act on a ruling until it has acked (the cross-fire
   lesson of the 2026-12-24 arc).
