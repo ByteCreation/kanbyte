@@ -189,7 +189,7 @@ attempt" decision (Settings.tsx FieldStatus/SaveStatus comments). §9.3 stays
 untouched as the historical record (the §9-reverses-§6 pattern). FRONTEND-ONLY
 (resources/js) — zero src/, E-gate OUT, cargo NOT required.
 
-- [ ] 10.1 Implement the indicator lifecycle in Settings.tsx: GREEN "Saved" fades
+- [x] 10.1 Implement the indicator lifecycle in Settings.tsx: GREEN "Saved" fades
   out and unmounts ~3s after landing (timer → fade → remove; the config rows AND
   the stage-prompt rows — one `SaveStatus` component). RED persists — no timer,
   no fade, and NO clear-on-edit: the current `clearStatus` calls
@@ -200,7 +200,7 @@ untouched as the historical record (the §9-reverses-§6 pattern). FRONTEND-ONLY
   recorded-decision comments (Settings.tsx:120-125, :1392-1394) to the owner's
   rule. Whether an intermediate edit clears a still-visible GREEN early is the
   builder's call (the ~3s dismissal is the pinned observable).
-- [ ] 10.2 E2E legs: ADD a fade leg (after a successful save the indicator
+- [x] 10.2 E2E legs: ADD a fade leg (after a successful save the indicator
   DETACHES after the ~3s window — pin `toHaveCount(0)` / `not.toBeAttached()`;
   Playwright counts an `opacity:0` element as VISIBLE, so a visibility-only pin
   would NOT prove dismissal) + a persistence leg (a failed field's red is still
@@ -208,7 +208,7 @@ untouched as the historical record (the §9-reverses-§6 pattern). FRONTEND-ONLY
   it). The existing immediate `Saved` pins (settings.spec.ts:165/:249/:397/:438/
   :854, design-system.spec.ts:247-254 incl. the per-theme colour check) assert
   within the window — unchanged; verify no flake.
-- [ ] 10.3 Gates: `npm run types:check` + `npm run check` + `npm run build`
+- [x] 10.3 Gates: `npm run types:check` + `npm run check` + `npm run build`
   clean; Playwright spawn-off green (the reworked legs, no regression); strays
   0/0 before AND after; no live agents spawned (dev :8000 + live_spawn gate
   untouched; scheduler sweep OFF); `openspec validate --all --strict` green

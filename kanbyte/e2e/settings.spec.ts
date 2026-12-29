@@ -1573,3 +1573,121 @@ test('the Prompts pane saves debounced — one PUT per changed stage (row: setti
     }
     rmSync(projectDir, { recursive: true, force: true });
 });
+
+// -- refine-settings-ux-and-prompt-variables §10 (save-feedback fade, the
+// owner's cycle-2 directive): the indicator lifecycle — GREEN "Saved" fades
+// out + auto-dismisses ~3s after landing (BOTH row types — one SaveStatus
+// component); RED (failure + the API's message) is the EXCEPTION and MUST
+// STAY: no fade, no timer, NO clear-on-edit — it survives the correction edit
+// until the field's NEXT save lands (success → green → fades; further failure
+// → the new message → persists). The pins are DETACHMENT-based
+// (toHaveCount(0)) — Playwright counts an opacity:0 element as VISIBLE, so a
+// visibility-only pin would NOT prove dismissal (task 10.2). ----------------------------------------------------------------
+
+test('the green saved indicator fades and detaches ~3s after landing — both row types (row: settings)', async ({
+    page,
+    request,
+}) => {
+    // The prompts pane's write doors need project_dir (422 when unset); a
+    // scratch dir OUTSIDE the repo (D1 isolation); the baseline rides back at
+    // the end.
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const projectDirBaseline = baselineBody.settings.find((item) => item.key === 'project_dir');
+    const projectDir = mkdtempSync(join(tmpdir(), 'kanbyte-e2e-fade-'));
+    await apiPut(request, '/api/settings/project_dir', { value: projectDir });
+
+    // Idempotent clean slate for the config-row leg (the built-in default —
+    // the switch renders that state; the flip below is a genuine change).
+    await apiDelete(request, '/api/settings/live_spawn').catch(() => undefined);
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-developer').click();
+
+    // The CONFIG row: the switch's immediate save lands GREEN — visible within
+    // the window (the existing immediate pins assert exactly this), then it
+    // DETACHES ~3s after landing with no user action (auto-waiting through
+    // the fade stage + the dismiss).
+    const liveSpawnIndicator = page.getByTestId('settings-save-status-live_spawn');
+    await page.getByRole('switch', { name: 'Live spawn' }).click();
+    await expect(liveSpawnIndicator).toHaveText('Saved');
+    await expect(liveSpawnIndicator).toHaveCount(0);
+
+    // The STAGE-PROMPT row: the debounced content save lands GREEN the same
+    // way — one SaveStatus component, one lifecycle (task 10.1's both-rows
+    // contract).
+    await page.getByTestId('settings-nav-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    const briefIndicator = pane.getByTestId('stage-prompt-save-status-brief');
+    await pane.getByTestId('stage-prompt-editor-brief').fill('Fade-leg brief content.');
+    await expect(briefIndicator).toHaveText('Saved');
+    await expect(briefIndicator).toHaveCount(0);
+
+    // Cleanup: the project_dir baseline rides back + the scratch dir goes.
+    if (projectDirBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/project_dir', {
+            value: String(projectDirBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/project_dir').catch(() => undefined);
+    }
+    rmSync(projectDir, { recursive: true, force: true });
+});
+
+test("a failed field's red indicator persists past the window and survives the correction edit (row: settings)", async ({
+    page,
+    request,
+}) => {
+    // §10's EXCEPTION: RED (failure + the API's message) STAYS — no fade, no
+    // timer, NO clear-on-edit — until the field's NEXT save lands. The
+    // "past the window" legs wait deterministically (the red schedules NO
+    // timers — a green would have detached by then; no flake).
+    const baselineBody = await apiGet<SettingsBody>(request, '/api/settings');
+    const heartbeatBaseline = baselineBody.settings.find((item) => item.key === 'heartbeat_timeout_seconds');
+    // Idempotent clean slate (the built-in default tier).
+    await apiDelete(request, '/api/settings/heartbeat_timeout_seconds').catch(() => undefined);
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    const indicator = page.getByTestId('settings-save-status-heartbeat_timeout_seconds');
+    const heartbeatInput = page.getByLabel('Heartbeat timeout (seconds) value');
+
+    // A refused save (the registry's positive-integer rule — the suite's
+    // established 422 leg): the red lands with the API's message.
+    await heartbeatInput.fill('abc');
+    await expect(indicator).toContainText('heartbeat_timeout_seconds');
+
+    // PAST the ~3s window: the red is STILL attached (it never fades; a green
+    // would have detached by now).
+    await page.waitForTimeout(3500);
+    await expect(indicator).toBeAttached();
+    await expect(indicator).toHaveText(/heartbeat_timeout_seconds/);
+
+    // The CORRECTION EDIT does not clear it (the §10 reversal — the error
+    // stays visible THROUGH the fix): typing the valid value, the red still
+    // stands until the debounced save lands.
+    await heartbeatInput.fill('90');
+    await expect(indicator).toBeAttached();
+
+    // The corrected save REPLACES it: GREEN lands (then fades ~3s — the
+    // shared lifecycle).
+    await expect(indicator).toHaveText('Saved');
+    await expect(indicator).toHaveCount(0);
+
+    // … and a FURTHER failure replaces the green with the NEW API message
+    // (still persisting — the red's lifecycle owns no timers).
+    await heartbeatInput.fill('xyz');
+    await expect(indicator).toContainText('heartbeat_timeout_seconds');
+    await page.waitForTimeout(3500);
+    await expect(indicator).toBeAttached();
+
+    // The baseline restored (file-tier semantics: the seeded baseline PUTs
+    // back; anything else DELETEs).
+    if (heartbeatBaseline?.source === 'file') {
+        await apiPut(request, '/api/settings/heartbeat_timeout_seconds', {
+            value: String(heartbeatBaseline.value),
+        }).catch(() => undefined);
+    } else {
+        await apiDelete(request, '/api/settings/heartbeat_timeout_seconds').catch(() => undefined);
+    }
+});

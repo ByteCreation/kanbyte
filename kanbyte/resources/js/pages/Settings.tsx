@@ -117,15 +117,23 @@ const SOURCE_TONES: Record<SettingResource['source'], 'success' | 'neutral' | 'm
  *  the match highlighted"), not the treatment. */
 const MATCH_HIGHLIGHT = 'border border-amber-400 bg-amber-100 dark:border-amber-500 dark:bg-amber-950/60';
 
-/** The per-field save outcome (save-behaviour unification §9.3): GREEN =
- *  saved, RED = failed carrying the API's message. Recorded decisions (the
- *  reviewer's open items (e)): the indicator PERSISTS until the field's next
- *  edit (deterministic + symmetric — the "settles after success" reading; no
- *  clearance timer); a failed save keeps the field's value for correction.
- *  Keyed by setting key / `prompt:{stage}` in the page's status map. */
+/** The per-field save outcome (§9.3; the lifecycle per §10 — the owner's
+ *  cycle-2 directive): GREEN = saved, RED = failed carrying the API's
+ *  message. The owner's rule: SUCCESS feedback fades out and auto-dismisses
+ *  ~3s after landing (the `fading` flag drives the opacity transition; the
+ *  page's timers unmount it); ERROR feedback is the EXCEPTION — it MUST
+ *  STAY: no fade, no timer, NO clear-on-edit — it survives the field's
+ *  correction edit until the field's NEXT save lands (a success replaces it
+ *  with GREEN, which then fades; a further failure replaces it with the new
+ *  API message, still persisting). This OVERRIDES the §9.3-era recorded
+ *  decision ("persists until the field's next edit"); §9.3 stays untouched
+ *  as the historical record. Keyed by setting key / `prompt:{stage}` in the
+ *  page's status map. */
 interface FieldStatus {
     state: 'saved' | 'failed';
     message?: string;
+    /** §10: GREEN only — the fade stage before the ~3s unmount. */
+    fading?: boolean;
 }
 
 /** The debounce idle window for text inputs + the prompts' content editors
@@ -133,12 +141,21 @@ interface FieldStatus {
  *  stops, NOT per keystroke). */
 const SAVE_DEBOUNCE_MS = 1000;
 
+/** §10 (the owner's cycle-2 directive): GREEN "Saved" feedback fades out +
+ *  auto-dismisses ~3s after landing, no user action. The fade stage starts
+ *  ~400ms BEFORE dismissal so the indicator visibly fades rather than
+ *  popping away. RED NEVER fades (no timer — it stays until the field's
+ *  next save lands). */
+const SAVE_FEEDBACK_FADE_MS = 2600;
+const SAVE_FEEDBACK_MS = 3000;
+
 /** The per-field save indicator (every config row + every stage-prompt row —
  *  §9.3): a scoped outcome on the row that TRIGGERED the save, NOT merely a
  *  global toast (the shared channel still carries failures — the indicator is
- *  the scoped half). GREEN "Saved" on success; RED the API's message on
- *  failure (the field keeps its value for correction). `role="status"` — the
- *  outcome is announced as it lands. */
+ *  the scoped half). GREEN "Saved" on success — fades out + auto-dismisses
+ *  ~3s after landing (§10 — the `fading` stage); RED the API's message on
+ *  failure (the field keeps its value for correction; RED STAYS — no fade,
+ *  no timer, §10). `role="status"` — the outcome is announced as it lands. */
 function SaveStatus({ status, testId }: { status: FieldStatus | undefined; testId: string }) {
     if (status === undefined) {
         return null;
@@ -149,7 +166,9 @@ function SaveStatus({ status, testId }: { status: FieldStatus | undefined; testI
             data-testid={testId}
             role="status"
             title={failed ? status.message : 'The field saved successfully'}
-            className={`text-xs font-medium ${failed ? 'text-danger-text' : 'text-success-text'}`}
+            className={`text-xs font-medium transition-opacity duration-300 ${
+                failed ? 'text-danger-text' : 'text-success-text'
+            } ${!failed && status.fading === true ? 'opacity-0' : 'opacity-100'}`}
         >
             {failed ? (status.message ?? 'Save failed') : 'Saved'}
         </span>
@@ -1288,8 +1307,10 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // for correction (the Clear/Restore reloads).
     const [drafts, setDrafts] = useState<Record<string, string>>({});
     // The per-field save outcomes (§9.3 — the green/red indicator): keyed by
-    // setting key / `prompt:{stage}`. The indicator PERSISTS until the field's
-    // next edit (the recorded clearance decision — deterministic, symmetric).
+    // setting key / `prompt:{stage}`. The lifecycle is §10's (the owner's
+    // cycle-2 directive): GREEN fades out + auto-dismisses ~3s after landing;
+    // RED STAYS (no fade, no timer, no clear-on-edit) until the field's next
+    // save lands.
     const [fieldStatus, setFieldStatus] = useState<Record<string, FieldStatus | undefined>>({});
     // The client-side source flips (§9 — the row reflects its saved value IN
     // PLACE, no reload per change): a successful registry PUT flips the row's
@@ -1303,6 +1324,12 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // state semantics).
     const settingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
     const promptTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    // The §10 indicator-lifecycle timers (the GREEN fade/dismiss), keyed by
+    // setting key / `prompt:{stage}` — declared here (with the debounce
+    // timers) so the unmount cleanup covers them; writeStatus manages them.
+    const statusTimers = useRef<
+        Record<string, { fade?: ReturnType<typeof setTimeout>; dismiss?: ReturnType<typeof setTimeout> }>
+    >({});
     useEffect(
         () => () => {
             for (const timer of Object.values(settingTimers.current)) {
@@ -1310,6 +1337,10 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
             }
             for (const timer of Object.values(promptTimers.current)) {
                 clearTimeout(timer);
+            }
+            for (const timers of Object.values(statusTimers.current)) {
+                clearTimeout(timers.fade);
+                clearTimeout(timers.dismiss);
             }
         },
         [],
@@ -1523,21 +1554,56 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
 
     // --- auto-save (save-behaviour unification §9) -------------------------
 
-    // The per-field status writers (§9.3): the indicator persists until the
-    // field's next edit (the recorded clearance decision); an edit clears it
-    // (a failed field's red clears on the correction attempt).
-    const writeStatus = (key: string, status: FieldStatus): void => {
-        setFieldStatus((current) => ({ ...current, [key]: status }));
+    // The per-field status writers (§9.3; the lifecycle per §10 — the
+    // owner's cycle-2 directive): GREEN ("saved") fades out + auto-dismisses
+    // ~3s after landing — the fade stage at 2.6s (the opacity transition),
+    // the unmount at 3s. RED ("failed") gets NO timer: it MUST STAY (no
+    // fade, no clear-on-edit) until the field's next save lands — that
+    // save's writeStatus replaces it (success → GREEN, which then fades;
+    // failure → the new API message, still persisting). A GREEN write
+    // cancels the key's pending timers first (a fast re-save restarts its
+    // own ~3s lifecycle); a FAILED write cancels any pending GREEN
+    // fade/unmount (the stale timer must never kill the newer RED).
+    // (statusTimers is declared with the debounce timers above — the unmount
+    // cleanup covers it.)
+    const clearStatusTimers = (key: string): void => {
+        const timers = statusTimers.current[key];
+        if (timers !== undefined) {
+            clearTimeout(timers.fade);
+            clearTimeout(timers.dismiss);
+            delete statusTimers.current[key];
+        }
     };
-    const clearStatus = (key: string): void => {
-        setFieldStatus((current) => {
-            if (current[key] === undefined) {
-                return current;
-            }
-            const next = { ...current };
-            delete next[key];
-            return next;
-        });
+    const writeStatus = (key: string, status: FieldStatus): void => {
+        clearStatusTimers(key);
+        setFieldStatus((current) => ({ ...current, [key]: status }));
+        if (status.state !== 'saved') {
+            return;
+        }
+        statusTimers.current[key] = {
+            fade: setTimeout(() => {
+                setFieldStatus((current) => {
+                    const entry = current[key];
+                    if (entry === undefined || entry.state !== 'saved') {
+                        // A newer RED landed — it never fades.
+                        return current;
+                    }
+                    return { ...current, [key]: { ...entry, fading: true } };
+                });
+            }, SAVE_FEEDBACK_FADE_MS),
+            dismiss: setTimeout(() => {
+                setFieldStatus((current) => {
+                    const entry = current[key];
+                    if (entry === undefined || entry.state !== 'saved') {
+                        // A newer RED landed after all — it STAYS.
+                        return current;
+                    }
+                    const next = { ...current };
+                    delete next[key];
+                    return next;
+                });
+            }, SAVE_FEEDBACK_MS),
+        };
     };
 
     // The server-current value mirrors (the guard's truth): a successful save
@@ -1598,12 +1664,13 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
 
     // The immediate-save dispatcher (§9.1 — selects, toggles, the model
     // picker): the edit writes the field's value (the row reflects the new
-    // value IN PLACE — the spec's contract) + clears the field's indicator,
-    // then the theme key rides the optimistic theme path and every other key
-    // fires its PUT on change.
+    // value IN PLACE — the spec's contract), then the theme key rides the
+    // optimistic theme path and every other key fires its PUT on change. The
+    // indicator's lifecycle is §10's: the edit does NOT clear the status — a
+    // still-visible GREEN runs its own ~3s fade/dismiss, a RED STAYS until
+    // this edit's save outcome replaces it.
     const onImmediateSave = (key: string, value: string): void => {
         setDraft(key, value);
-        clearStatus(key);
         if (key === 'theme') {
             void saveThemeField(value);
             return;
@@ -1612,11 +1679,12 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     };
 
     // The text-input debounce (§9.1 — "~1s idle", NOT per keystroke): the edit
-    // writes the draft (the field's value state) + clears the indicator; ~1s
-    // after the LAST keystroke the value PUTs (one per field).
+    // writes the draft (the field's value state); ~1s after the LAST
+    // keystroke the value PUTs (one per field). The indicator's lifecycle is
+    // §10's: the edit does NOT clear the status (a GREEN runs its own fade; a
+    // RED stays until this edit's save outcome replaces it).
     const onDebouncedSave = (key: string, value: string): void => {
         setDraft(key, value);
-        clearStatus(key);
         clearTimeout(settingTimers.current[key]);
         settingTimers.current[key] = setTimeout(() => {
             void saveSetting(key, value);
@@ -1677,15 +1745,16 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     };
 
     // The content editor's edit (DEBOUNCED — §9.1): the edit writes the
-    // null-following draft + clears the row's indicator; ~1s after the last
-    // keystroke the content PUTs — carrying the CURRENT model dimension (the
-    // fire-time read through the ref mirror: a model pick between the edit and
-    // the fire must ride the PUT). A content value equal to the server-current
-    // one with the model dimension untouched is no change: no write, no git
-    // noise.
+    // null-following draft; ~1s after the last keystroke the content PUTs —
+    // carrying the CURRENT model dimension (the fire-time read through the
+    // ref mirror: a model pick between the edit and the fire must ride the
+    // PUT). A content value equal to the server-current one with the model
+    // dimension untouched is no change: no write, no git noise. The indicator's
+    // lifecycle is §10's: the edit does NOT clear the row's status (a GREEN
+    // runs its own fade; a RED stays until this edit's save outcome replaces
+    // it).
     const onPromptContentEdit = (stage: string, value: string): void => {
         setPromptDraft(stage, value);
-        clearStatus(`prompt:${stage}`);
         clearTimeout(promptTimers.current[stage]);
         promptTimers.current[stage] = setTimeout(() => {
             const prompt = stage_prompts.find((entry) => entry.stage === stage);
@@ -1707,10 +1776,11 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // The model selector's edit (IMMEDIATE — §9): the pick writes the model
     // draft + fires the PUT on change — the content dimension rides its
     // current value (the whole-file write; an unsaved content edit rides
-    // along, exactly as the editor shows it).
+    // along, exactly as the editor shows it). The indicator's lifecycle is
+    // §10's: the edit does NOT clear the row's status (a GREEN runs its own
+    // fade; a RED stays until this edit's save outcome replaces it).
     const onPromptModelEdit = (stage: string, value: string): void => {
         setModelDraft(stage, value);
-        clearStatus(`prompt:${stage}`);
         const prompt = stage_prompts.find((entry) => entry.stage === stage);
         if (prompt === undefined) {
             return;
