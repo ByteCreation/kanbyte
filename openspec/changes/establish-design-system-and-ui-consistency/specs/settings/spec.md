@@ -34,35 +34,35 @@ rows are out of scope.
 
 ### Requirement: Draft-then-save editing
 
-Registry-item pane fields SHALL render as editable drafts (input, select, or
-switch per the item's type — booleans render as switches). The settings page
-SHALL carry ONE sticky action bar holding a single Save and Cancel. Save commits
-the active section's drafts: registry items fire one `PUT /api/settings/{key}`
-per changed item (one `config_changed` event per changed key). Cancel discards
-the active section's drafts, no requests. Per-row Clear override remains, gated
-behind a confirmation.
+Registry-item fields SHALL render as editable drafts (input, select, or
+switch — booleans render as switches). Saves are IMMEDIATE — no Save click, no
+refresh: selects, toggles, and the theme select fire one `PUT /api/settings/{key}`
+on change (one `config_changed` per key); text inputs debounce (~1s idle) into
+one PUT per field. The sticky bar is REMOVED; outcomes report per-field (green
+fades ~3s; red persists until the next save). Clear override stays immediate
+behind its confirmation.
 
 #### Scenario: Saving a section
 
-- **WHEN** the user edits two items in a pane and presses the sticky Save
-- **THEN** one PUT fires per changed item, each logs its `config_changed` event, and the page reloads showing the new effective values — and the Save was visible without scrolling
+- **WHEN** the user edits items in a pane
+- **THEN** each changed field auto-saves (selects/toggles fire one PUT on change; text after ~1s idle), each logs its `config_changed` event, and the row reflects the new value in place — no Save click, no page reload
 
 #### Scenario: Cancel discards drafts
 
-- **WHEN** the user edits drafts and presses Cancel
-- **THEN** all of the active section's drafts revert to their resolved effective values with no requests sent
+- **WHEN** the user edits fields in a pane
+- **THEN** there is no Save/Cancel bar — each edit saves on its own trigger, so drafts do not accumulate for a bulk discard; the Cancel affordance is REMOVED with the bar (a failed field keeps its value for correction instead)
 
 #### Scenario: Partial save failure
 
-- **WHEN** one item's PUT fails during a section save
-- **THEN** the successful saves stand, the failure toasts with the API's message, and that draft stays for correction
+- **WHEN** one field's PUT fails
+- **THEN** that field shows the red per-field indicator with the API's message and keeps its value for correction; the other fields' saves stand
 
-#### Scenario: The sticky bar is always visible
+#### Scenario: The sticky bar is gone
 
-- **WHEN** the user scrolls a long settings pane
-- **THEN** the sticky action bar (Save + Cancel) remains in the viewport regardless of scroll position
+- **WHEN** the user scrolls a long settings pane, at any position
+- **THEN** there is no sticky Save/Cancel action bar — every save is automatic and per-field
 
-#### Scenario: Dedicated sections save through the bar
+#### Scenario: Dedicated sections save automatically
 
 - **WHEN** the Stage prompts pane renders
-- **THEN** its edits save through the same sticky bar via the prompts parity endpoints (one `PUT /api/prompts/{stage}` per changed stage, no `config_changed` event)
+- **THEN** its edits save automatically (the content editor debounces ~1s idle; the model selector saves immediately), one `PUT /api/prompts/{stage}` per changed stage carrying `{content, model}`, no `config_changed` event

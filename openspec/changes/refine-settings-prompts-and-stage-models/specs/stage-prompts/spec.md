@@ -14,7 +14,7 @@ boundary holds (no frontmatter, no substitution). Stock prompts resolve as unset
 #### Scenario: A frontmatter model persists and resolves
 
 - **WHEN** a stage's project file carries a `model: <providerID/modelID>` frontmatter key
-- **THEN** the model resolves from the file, the sticky save writes it, and the pane's selector shows it as selected
+- **THEN** the model resolves from the file, the model selector's immediate save writes it, and the pane's selector shows it as selected
 
 #### Scenario: Unset falls through
 

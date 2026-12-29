@@ -80,7 +80,9 @@ test (Playwright spawn-off); strays 0/0 before AND after every run; no commits
   strays 0/0 before AND after; no live agents spawned (dev :8000 + live_spawn
   gate untouched; scheduler sweep OFF).
 - [ ] 6.3 `openspec validate --all --strict` green (19/19 — this change adds
-  one change dir; the 2 known INFO lines — "Stage prompts settings section"
-  MODIFIED-not-found ×2 — are expected).
+  one change dir; the 3 known INFO lines are expected — "Stage prompts
+  settings section" MODIFIED-not-found ×2 + the design-system "target spec does
+  not exist; only ADDED allowed" line, pre-existing from establish-design-system
+  and applying to this change's design-system delta too).
 - [ ] 6.4 No GLOSSARY change (verified — nothing goes stale); no src/ touched
   (parity surface untouched; the E-gate stays green by absence).

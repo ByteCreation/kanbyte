@@ -390,6 +390,16 @@ authoritative from THIRD's promotion onward. Promoting FOURTH or FIFTH as-is wou
 resurrect the sticky bar in main over this fold. Record-completeness note only —
 no decision in this change changes.
 
+**RESOLVED (2026-12-29 — the Task B correction round):** both deltas'
+sticky-bar clauses were reworked IN PLACE to the landed behaviour (FOURTH:
+the settings "Stage prompts settings section" body + its "Editing saves
+content and model" scenario + the stage-prompts "A frontmatter model
+persists and resolves" scenario; FIFTH: the settings "Draft-then-save
+editing" body + scenarios + the design-system "Primary action colour" body +
+scenario). Requirement headers intact (archive targeting), ADDED-only
+stacking preserved, no code change (the code already carries the landed
+behaviour). Record: the correction-round sections in each change's design.md.
+
 ### Decisions
 
 1. **Immediate** for selects/toggles/theme (PUT on change); **~1s idle debounce**

@@ -386,3 +386,35 @@ is the authoritative record.
   unify (one pattern); flagged.
 - **Tooltip component** — required or deferred (native `title` is accessible)?
   Recommendation: defer (polish, not core). Flagged.
+
+## Correction round (2026-12-29 — F1): sticky-bar clauses reworked
+
+The owner green-lit the promotion pass (strict order). BEFORE promotions run,
+this change's delta carried STALE sticky-bar clauses (recorded in
+refine-settings-ux-and-prompt-variables design.md's F1 note) that would
+resurrect the sticky Save/Cancel bar over the landed §9/§10 save-behaviour
+folds at promotion (MODIFIED replaces wholesale). Correction — delta wording
+ONLY; NO code change (the code already carries the landed behaviour):
+
+- settings "Draft-then-save editing" (header KEPT — archive targeting): the
+  sticky action bar body + its "presses the sticky Save" / "Cancel discards" /
+  "sticky bar is always visible" / "save through the bar" scenarios → the
+  landed model: immediate saves (selects/toggles/theme on change, one PUT +
+  one `config_changed` per key), ~1s-idle text debounce, the bar REMOVED,
+  outcomes reporting per-field with the §10 lifecycle (green fades ~3s; red
+  persists until the next save), Clear override immediate behind its
+  confirmation; the booleans-render-as-switches contribution is PRESERVED.
+  The corrected body aligns with (and at promotion supersedes cleanly)
+  refine-settings-ux-and-prompt-variables' folded version of the same
+  requirement — no resurrection, no contradiction.
+- design-system "Primary action colour": the body's "Save" example + the
+  scenario's "sticky save bar" clause → the surviving primary CTAs (Create
+  Brief, the New Brief trigger, Add agent, Flush config cache, Complete
+  setup) — the GLOSSARY "Design system" supersession note already records
+  the sticky Save + Prompts pane Save examples as historical.
+
+Requirement headers UNCHANGED (archive targeting); ADDED-only stacking
+preserved (the design-system capability requirements remain ADDED against
+main); this change stays FIFTH in the promotion order. Verified against the
+landed code: §9 (68c58ef) + §10 (99109db — the fade/persist lifecycle the
+corrected body cites).

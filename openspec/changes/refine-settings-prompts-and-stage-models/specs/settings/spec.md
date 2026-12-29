@@ -27,8 +27,10 @@ regress.
 
 The settings page SHALL render a dedicated **Prompts** section (nav before
 Developer) listing the six stages — each a source badge + editor + model selector
-(discovered models + "Use default"). Edits save via the sticky bar (one `PUT
-/api/prompts/{stage}` per changed stage, content + model; no `config_changed`).
+(discovered models + "Use default"). Edits save AUTOMATICALLY — the content
+editor debounces (~1s idle) and the model selector saves IMMEDIATELY, each
+firing ONE `PUT /api/prompts/{stage}` carrying `{content, model}`; no
+`config_changed`.
 Restore default sits behind a confirmation (prompt CONTENT only; the model is
 preserved). The pane carries the variables reference. No registry key; no
 human-only path.
@@ -40,8 +42,8 @@ human-only path.
 
 #### Scenario: Editing saves content and model
 
-- **WHEN** the user edits a stage's prompt or selects a stage model and presses the sticky Save
-- **THEN** `PUT /api/prompts/{stage}` fires carrying the content and the model, the project's file is written, and the badge flips to `project`
+- **WHEN** the user edits a stage's prompt (pausing ~1s for the debounce) or selects a stage model (immediate)
+- **THEN** `PUT /api/prompts/{stage}` fires carrying the content and the model, the project's file is written, and the badge flips to `project` in place
 
 #### Scenario: Restore default preserves the model
 

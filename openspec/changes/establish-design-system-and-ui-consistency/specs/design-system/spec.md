@@ -85,15 +85,15 @@ ruling, 2026-12-27).
 
 ### Requirement: Primary action colour
 
-Save and primary CTA buttons (Save, Create Brief, Add agent, Flush config
-cache) SHALL render in the primary colour — deliberate, distinct from
-destructive and neutral — consistently across every section. Cancel buttons
-SHALL stay neutral/ghost.
+Primary CTA buttons (Create Brief, the New Brief trigger, Add agent, Flush
+config cache, Complete setup) SHALL render in the primary colour — deliberate,
+distinct from destructive and neutral — consistently across every section.
+Cancel buttons SHALL stay neutral/ghost.
 
-#### Scenario: The Save button carries the primary colour
+#### Scenario: The primary CTAs carry the primary colour
 
-- **WHEN** the sticky save bar (or any primary CTA) renders
-- **THEN** its Save/CTA button uses the primary colour (distinct from the destructive red and the neutral base), consistently across sections
+- **WHEN** any primary CTA renders
+- **THEN** its button uses the primary colour (distinct from the destructive red and the neutral base), consistently across sections
 
 ### Requirement: HCI-grounded visual style
 

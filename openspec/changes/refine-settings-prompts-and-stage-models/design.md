@@ -387,3 +387,30 @@ captured by the "Prompts section" supersession note).
   format the registry validates); a minimal, deterministic parse (the design pins
   the CONTRACT — a `model:` key in a `---` block; the parse implementation is the
   builder's).
+
+## Correction round (2026-12-29 — F1): sticky-bar clauses reworked
+
+The owner green-lit the promotion pass (strict order). BEFORE promotions run,
+this change's delta carried STALE sticky-bar clauses (recorded in
+refine-settings-ux-and-prompt-variables design.md's F1 note) that would
+resurrect the sticky Save/Cancel bar over the landed §9/§10 save-behaviour
+folds at promotion (MODIFIED replaces wholesale). Correction — delta wording
+ONLY; NO code change (the code already carries the landed behaviour):
+
+- settings "Stage prompts settings section": "Edits save via the sticky bar" →
+  edits save AUTOMATICALLY — the content editor debounces (~1s idle) and the
+  model selector saves IMMEDIATELY, each firing ONE `PUT /api/prompts/{stage}`
+  carrying `{content, model}`; no `config_changed` — the GLOSSARY "Prompts
+  section" supersession note + §9's landed flow (68c58ef) are the authority.
+- its "Editing saves content and model" scenario: "presses the sticky Save" →
+  the debounce/idle + immediate triggers; the badge flips IN PLACE (§9).
+- stage-prompts "A frontmatter model persists and resolves": "the sticky save
+  writes it" → the model selector's immediate save writes it.
+
+Requirement headers UNCHANGED (archive targeting); ADDED-only stacking
+preserved; this change stays FOURTH in the promotion order. Verified against
+the landed code: §9 (68c58ef — immediate/debounced saves, no bar; the
+`settings-save`/`settings-cancel` testids' ABSENCE is pinned at
+settings.spec.ts:1021-1022) + the prompts flow (settings.spec.ts:840-857 —
+the debounced content PUT; agent-registry.spec.ts:214 — "no sticky bar /
+Save click remains").
