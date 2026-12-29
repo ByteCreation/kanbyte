@@ -1,5 +1,18 @@
 # Proposal — refine-settings-ux-and-prompt-variables
 
+> **ADDENDUM (2026-12-29, owner directive — save-behaviour unification).** The
+> owner user-tested dev :8000 in dark mode and directed a save-model reversal of
+> this change's item-5 sticky save: dropdowns/selects, toggles, and the theme
+> save IMMEDIATELY (no Save click, no refresh — the theme applies without a
+> manual refresh); large text inputs (stage prompts) save DEBOUNCED (~1s idle);
+> every save reports GREEN/RED feedback scoped PER FIELD. The sticky Save/Cancel
+> bar is REMOVED; Clear override stays immediate. FOLDED into this change (it owns
+> the reversed pins — a separate change would contradict it in the unpromoted
+> stack): see design.md "Save-behaviour unification", tasks §9, the revised
+> "Draft-then-save editing" / "Stage prompts settings section" MODIFIEDs, and the
+> new ADDED "Per-field save status feedback" requirement. The original five items
+> below stand unchanged.
+
 ## Why
 
 The owner user-tested dev :8000 with the just-landed add-stage-prompt-files

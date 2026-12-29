@@ -314,3 +314,138 @@ task 6.1).
 - The exact dialog copy for the two settings confirmations (the design pins the
   CONTRACT — what-destroyed + no-undo + cancel + the honest git note — not
   every word).
+
+## Save-behaviour unification (owner directive 2026-12-29)
+
+The owner user-tested dev :8000 in DARK MODE and returned a save-behaviour
+directive that REVERSES this change's item-5 sticky-save mechanic. Verbatim
+intent:
+
+- **Immediate save, no Save click, no refresh** for dropdowns/selects,
+  toggles/switches, and the appearance THEME (the theme must apply without a
+  manual refresh).
+- **Debounced save** for large text inputs (textareas / stage prompts): fire once
+  typing stops for ~1s (idle debounce), NOT per keystroke.
+- **Per-field save feedback in ALL cases**: GREEN on success / RED on failure,
+  scoped per config field (not just a global toast).
+- The per-row **Clear override** (already immediate: DELETE + reload) is the model
+  the owner wants everywhere — keep it.
+
+### Mechanics investigation (grounding — what exists today)
+
+- **Registry rows** (`SettingDraft`, Settings.tsx): draft-then-save via ONE
+  sticky action bar; Save fires one `PUT /api/settings/{key}` per changed field →
+  `router.reload()` (server stays truth); Cancel discards drafts; partial failure
+  toasts + keeps the failed draft. (Item 5, task §6.)
+- **Theme**: the board/header toggle is ALREADY immediate + optimistic
+  (`lib/theme.ts` — optimistic DOM flip → `PUT /api/settings/theme`, revert +
+  surfaced error on failure). BUT the Appearance pane's theme SELECT is a plain
+  draft → it needs the Save bar → `router.reload()`. THAT is the owner's exact
+  complaint ("theme change requires save + refresh").
+- **Clear override**: already immediate (DELETE + `router.reload()`), gated behind
+  the item-2 confirmation — the target behaviour, keep.
+- **Stage prompts**: sticky-bar save, one `PUT /api/prompts/{stage}` per changed
+  stage (no `config_changed`).
+- **e2e pins**: `settings.spec.ts` clicks `settings-save` in ~10 tests +
+  `settings-cancel` in 2 (the whole draft-then-save contract); `design-
+  system.spec.ts:223` pins the DISABLED sticky Save's visibility in both themes
+  (born from the owner's earlier "I cannot see a save button" dark-mode report).
+  The bar's removal reworks both — builder task §9.4.
+
+### Vehicle — FOLD into this change (not a new change dir)
+
+This directive reverses pins THIS change owns: the MODIFIED "Draft-then-save
+editing" (sticky bar + explicit Save) and "Stage prompts settings section"
+(sticky-bar save). Folding keeps ONE coherent requirement lineage in the
+unpromoted stack. A separate ADDED-only change would CONTRADICT this one in the
+stack ("edits save through the sticky action bar" vs "saves immediately") — both
+unpromoted, so archive order would become load-bearing and the contradiction
+would persist until archived. Precedent: D9 folded into
+`normalize-brand-name-and-add-logo` (appended design + tasks §9, revised
+requirement content in place, headers kept for archive targeting). Scope fits:
+this change IS settings-UX refinement (item 5 was the save bar). ADDED-only
+stacking is preserved for the genuinely-new "Per-field save status feedback"
+requirement (added under this change's existing ADDED section — no new change
+dir, no new MODIFIED-against-main header). Promotion order is unaffected (this
+change stays THIRD; the folded work rides its promotion).
+
+### Forward-stack staleness — FOURTH + FIFTH need correction rounds (F1)
+
+The fold leaves two later-unpromoted deltas pinning the now-SUPERSEDED sticky bar;
+at their promotion each would OVERWRITE this fold's content (MODIFIED replaces
+wholesale):
+
+- **FOURTH** (`refine-settings-prompts-and-stage-models`): settings delta "Edits
+  save via the sticky bar" + scenario "presses the sticky Save"; its stage-prompts
+  delta "the sticky save writes it."
+- **FIFTH** (`establish-design-system-and-ui-consistency`): settings delta "ONE
+  sticky action bar holding a single Save and Cancel" + scenarios "The sticky bar
+  is always visible" / "Dedicated sections save through the bar"; its design-system
+  delta "the sticky save bar (or any primary CTA)."
+
+**Correction required before either promotes**: the owner directive (2026-12-29)
+supersedes the sticky-bar mechanic, so FOURTH + FIFTH need content-rework
+correction rounds reworking their sticky-bar clauses; this fold's content is
+authoritative from THIRD's promotion onward. Promoting FOURTH or FIFTH as-is would
+resurrect the sticky bar in main over this fold. Record-completeness note only —
+no decision in this change changes.
+
+### Decisions
+
+1. **Immediate** for selects/toggles/theme (PUT on change); **~1s idle debounce**
+   for text inputs (one PUT per field after typing stops). The sticky Save/Cancel
+   bar is REMOVED — Cancel goes with it (no accumulated drafts to discard under
+   auto-save; a textarea's unsaved text simply hasn't fired its debounce yet).
+2. **Theme select routes through the existing optimistic `lib/theme.ts` path** —
+   the Appearance select and the board toggle share one mechanism, so the theme
+   applies without a refresh (the owner's core ask). No new theme plumbing.
+3. **Per-field green/red feedback** is a NEW ADDED requirement (scoped per row,
+   not just a toast); failures keep the field's value for correction.
+4. **Audit unchanged**: one `config_changed` event per changed key (each immediate
+   PUT still logs it); stage prompts still fire no `config_changed`.
+5. **Clear override unchanged**: immediate, behind its confirmation — now also
+   reporting through the per-field channel.
+6. **Frontend-only** (resources/js): the PUT/DELETE/prompts endpoints already
+   exist; debounce + per-field feedback are client-side. ZERO src/ Rust, E-gate
+   OUT, cargo NOT required.
+7. **No full-page reload per change**: the row reflects its saved value in place
+   (optimistic), so editing is not interrupted; the server stays truth via the
+   audit/config store. (A targeted refresh of the row's source badge is the
+   builder's call; the spec pins the OBSERVABLE — no Save click, no manual
+   refresh, per-field outcome.)
+
+### Requirement-name note
+
+The MODIFIED requirement keeps its header "Draft-then-save editing" so the delta
+still targets the main spec's existing header (MODIFIED matching is exact) —
+archive-safe. The content is re-scoped to immediate/debounced save; "draft" still
+holds for text inputs (their unsaved text IS a draft until the debounce fires).
+RENAMED is a reviewer option (the openspec parser supports `{from, to}`) but is
+NOT used here: renaming against an unpromoted stacked requirement risks
+archive-order ambiguity, and the D9 precedent kept headers. The GLOSSARY
+supersession notes + this section carry the re-scope record.
+
+### GLOSSARY supersession plan (builder task §9.5 — ADD-only notes, no deletes)
+
+Four entries pin the reversed mechanic and get a dated SUPERSESSION NOTE appended
+(the established add-only pattern):
+
+- **"Draft-then-save"** — the pane-footer/Save-bar editing model.
+- **"Settings row layout"** — its "Cancel/Save footer … draft-then-save model
+  unchanged" clause.
+- **"Prompts section"** — "Edits save through the sticky bar."
+- **"Design system"** — "the sticky save bar's treatment becomes the system-wide
+  standard" + the sticky Save as a primary-action exemplar. (The FOCUS_RING
+  standard itself survives; only the sticky-bar INSTANCE is superseded.)
+
+### Open items for the reviewer (save-behaviour)
+
+- Whether removing Cancel entirely is right (the owner asked for no Save click;
+  auto-save leaves no discard target) — or whether a per-field "revert"
+  affordance is wanted for textareas mid-debounce. The design keeps it simple (no
+  Cancel); flagged in case the owner reads "no Save click" as still wanting undo.
+- The exact debounce interval (~1s is the owner's "~1s"); the spec pins "~1s
+  idle," the builder may tune. Flagged for confirmation.
+- Whether the per-field indicator should auto-clear after success or persist until
+  the next change. The spec pins the observable (green on success); the clearance
+  timing is the builder's call. Flagged for confirmation.

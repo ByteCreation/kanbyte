@@ -26,6 +26,20 @@ the per-row Clear override.
 - **WHEN** the user dismisses any confirmation dialog (Cancel / outside click / Escape)
 - **THEN** no request fires, no event is emitted, and the state is unchanged
 
+### Requirement: Per-field save status feedback
+
+Every settings save SHALL report its outcome on the field that triggered it — a scoped per-row status indicator (green = saved; red = failed, carrying the API's message) — NOT only a global toast. Immediate saves (selects, toggles, the theme select), debounced text saves, and Clear override all report through it; a failed save keeps the field's value for correction. Locked secret rows (no control) are exempt.
+
+#### Scenario: A successful save greens the field
+
+- **WHEN** a select/toggle change, a debounced text save, or a Clear override succeeds
+- **THEN** that row shows a green saved indicator scoped to the field — not merely a global toast
+
+#### Scenario: A failed save reds the field and keeps the value
+
+- **WHEN** a field's save request fails
+- **THEN** that row shows a red indicator carrying the API's message and keeps the field's value for correction; other fields are unaffected
+
 ## MODIFIED Requirements
 
 ### Requirement: Settings header top-right controls
@@ -61,48 +75,43 @@ with a stable testid (`settings-close`), and SHALL navigate to the board
 
 ### Requirement: Draft-then-save editing
 
-Registry-item pane fields SHALL render as editable drafts (input or select per
-the item's type). The settings page SHALL carry ONE sticky action bar — always
-visible regardless of scroll — holding a single Save and Cancel. Save commits the
-active section's drafts: registry items fire one `PUT /api/settings/{key}` per
-changed item (one `config_changed` event per changed key). Cancel discards the
-active section's drafts, no requests. Per-row Clear override remains, gated
-behind a confirmation.
+Registry-item pane fields SHALL render as editable drafts (input or select per the item's type). Saves are IMMEDIATE — no Save click, no page refresh: selects, toggles, and the theme select fire one `PUT /api/settings/{key}` on change (one `config_changed` per changed key); text inputs debounce (~1s idle) into one PUT per field. The sticky Save/Cancel bar is REMOVED; Clear override stays immediate behind its confirmation; each field reports its outcome per-field.
 
 #### Scenario: Saving a section
 
-- **WHEN** the user edits two items in a pane and presses the sticky Save
-- **THEN** one PUT fires per changed item, each logs its `config_changed` event, and the page reloads showing the new effective values — and the Save was visible without scrolling
+- **WHEN** the user edits fields in a pane
+- **THEN** each changed field auto-saves — selects/toggles fire one `PUT /api/settings/{key}` immediately on change (logging its `config_changed` event), text inputs fire after a ~1s idle pause — the row reflects the new value with no Save click and no page reload
 
 #### Scenario: Cancel discards drafts
 
-- **WHEN** the user edits drafts and presses Cancel
-- **THEN** all of the active section's drafts revert to their resolved effective values with no requests sent
+- **WHEN** the user edits fields in a pane
+- **THEN** there is no Save/Cancel bar — each edit saves on its own trigger, so drafts do not accumulate for a bulk discard; the Cancel affordance is REMOVED with the bar (a failed field keeps its value for correction instead)
 
 #### Scenario: Partial save failure
 
-- **WHEN** one item's PUT fails during a section save
-- **THEN** the successful saves stand, the failure toasts with the API's message, and that draft stays for correction
+- **WHEN** one field's PUT fails
+- **THEN** that field shows the red per-field indicator with the API's message and keeps its value for correction; the other fields' saves stand
 
-#### Scenario: The sticky bar is always visible
+#### Scenario: The theme select applies without a refresh
 
-- **WHEN** the user scrolls a long settings pane
-- **THEN** the sticky action bar (Save + Cancel) remains in the viewport regardless of scroll position
+- **WHEN** the user picks a theme in the Appearance pane
+- **THEN** `PUT /api/settings/theme` fires and the app theme flips immediately (no Save click, no manual refresh) — the same optimistic path the board's header toggle already uses
 
-#### Scenario: Dedicated sections save through the bar
+#### Scenario: No sticky save bar remains
 
-- **WHEN** the Stage prompts pane renders
-- **THEN** its edits save through the same sticky bar via the prompts parity endpoints (one `PUT /api/prompts/{stage}` per changed stage, no `config_changed` event)
+- **WHEN** any settings pane renders, at any scroll position
+- **THEN** there is no sticky Save/Cancel action bar — every save is automatic and per-field
 
 ### Requirement: Stage prompts settings section
 
 The settings page SHALL render a dedicated **Stage prompts** section (nav before
 Developer) listing the six stages in flow order — each a source badge
-(`project`/`default`) + markdown editor. Edits save through the sticky action bar
-(one `PUT /api/prompts/{stage}` per changed stage; no `config_changed`). Each
-row's Restore default (`POST /api/prompts/{stage}/restore-default`) sits behind a
-confirmation dialog. The pane carries the variables reference. No registry key;
-no human-only path.
+(`project`/`default`) + markdown editor. Edits save AUTOMATICALLY — debounced
+(~1s idle), one `PUT /api/prompts/{stage}` per changed stage carrying
+`{content, model}`; no `config_changed` (the project's git history is the
+version log). Each row's Restore default
+(`POST /api/prompts/{stage}/restore-default`) sits behind a confirmation dialog.
+The pane carries the variables reference. No registry key; no human-only path.
 
 #### Scenario: The section renders
 
@@ -111,8 +120,8 @@ no human-only path.
 
 #### Scenario: Editing saves the project file
 
-- **WHEN** the user edits a stage's prompt and presses the sticky Save
-- **THEN** `PUT /api/prompts/{stage}` fires, the project's file is written, and the badge flips to `project`
+- **WHEN** the user edits a stage's prompt and pauses ~1s
+- **THEN** a debounced `PUT /api/prompts/{stage}` fires (no Save click), the project's file is written, and the badge flips to `project`
 
 #### Scenario: Restore default confirms then writes the stock
 
