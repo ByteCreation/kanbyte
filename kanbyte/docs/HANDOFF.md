@@ -46,7 +46,12 @@ true), live_spawn false/default, picker route registered (GET → 405 probe — 
 dialog triggered on the owner's display), Batch F bundle served (app-8m4l2VeB.js).
 Read this first in any
 future kanbyte session. Everything below is committed + pushed; the dev board is
-in a fully landed, deployed, verified state.
+in a fully landed, deployed, verified state. **OVERNIGHT 2026-12-30 (owner AFK,
+delegated): Batch F implementation landed `6bc36e3` + redeployed; BOTH live smokes
+RAN AND PASSED — Scope A (spawn/naming/lifetime/roster/reconnect/restart) and
+Scope B (FULL Brief→Done lifecycle on KB-4, agents autonomous, 12 sessions, 33
+min, Done close + 409s verified); strays 0/0 throughout; full report in
+"Overnight report 2026-12-30" below; check-in automation deleted at wrap-up.**
 
 ## Overnight delegation (2026-12-29 — owner AFK, "you are in charge")
 
@@ -62,6 +67,86 @@ Scope of the delegation (effective after Batch F lands + redeploys):
 4. **project_dir — SET per owner directive #2**: `/home/adam/work/kanbyte-workspaces/KB-3` (KB-3/work created mirroring the KB-1/KB-2 convention). Written to the kanbyte.env file tier (gitignored; "write this config if you need it") + the server restarted to pick it up (PID 890008, /up 200; the settings API resolves it `source: file`, `essential: true`; the board prop reads `essentialConfigIncomplete: false` → the guidance dialog + amber indicator are retired now that the essential config is complete — correct UX). The runbook precondition-6 hard gate is SATISFIED. The owner can clear/re-set it via the UI in the morning.
 5. **Overnight auth bootstrap**: `KANBYTE_SEED_TOKEN` generated (openssl rand -hex 24) → the serve env + `/tmp/opencode/kanbyte-seed-token` (600; env-only, never committed — N2 hygiene). `OPENCODE_PASSWORD` re-derived from `~/.config/opencode/service.json` into the serve env at each restart. **EVERY future restart tonight MUST carry both envs** — now handled BY the unit: `systemctl --user restart kanbyte-dev` (the unit's sh -c reads both envs at start; NEVER `pkill -f`; fallback if the unit is ever missing: `kill $(pgrep -x kanbyte)` → `setsid nohup env SERVER_HOST=0.0.0.0 KANBYTE_SEED_TOKEN="$(cat /tmp/opencode/kanbyte-seed-token)" OPENCODE_PASSWORD="$(jq -r .password ~/.config/opencode/service.json)" ./target/debug/kanbyte serve`). The app-root `.env` (2336 bytes, Dec 21) exists and the server reads it (DB etc.); `config/.env` does NOT exist on this host (the DEPLOYMENT.md mention is aspirational — secrets are env-only).
 6. **Promotion stays PARKED** — the owner-gated milestone decision is NOT covered by this delegation (the owner's words scope to the smoke workstream). Never promote unprompted.
+
+## Overnight report 2026-12-30 (owner AFK — delegated run; coordinator = this session)
+
+**Landed + pushed** (full chain): Batch F spec `08bee09` → implementation
+`6bc36e3` (reviewer GREEN LIGHT one round, no fold-ins; coordinator gates re-run
+green: cargo fmt/clippy `-D warnings`/461-0, npm types/check/build, Playwright
+89/89 spawn-off, openspec 20/20, strays 0/0 ×2) → HANDOFF `8143492` → runbook
+relevance review `4c4f4a9` → runbook string-encoding note `cc6cbce` → this
+report. **Dev :8000 redeployed + verified**: the overnight "systemd unit" turned
+out to be a TRANSIENT systemd-run scope (gone after the builder's 00:07 gate
+window stopped it — no file ever existed); replaced with a PERSISTENT file-based
+unit `~/.config/systemd/user/kanbyte-dev.service` (same sh -c env recipe; NOT
+enabled at boot — owner decision pending). Restart = `systemctl --user restart
+kanbyte-dev`. Live-verified post-deploy: Project group in the settings API
+(project_dir = KB-3, essential, file tier), picker route registered (405 probe —
+no dialog triggered), Batch F bundle served.
+
+**Scope A live smoke — PASS** (00:25–00:35, KB-3): A1-A8 all green — gate flip;
+brief mint + lifetime spawn + rename-acceptance; BRIEF-REVIEWER roster; green
+light + prompt delivery (agent reasoning confirmed the docroot steering);
+create-spec in-place + roster swap; reconnect (tab restored, idempotent retry,
+no duplicate events); restart (D8 name reuse, old run stays); cleanup (ticket
+soft-deleted, 5 sessions archived, workspace closed, gate back to default,
+strays 0/0, porcelain 0, run rows stay as soft history). 5 sessions (est 5-8).
+Verdict table: `/tmp/opencode/scope-a-verdicts.md`.
+
+**Scope B live smoke — PASS** (00:37–01:10, KB-4, 33 min vs the 1-2 h estimate):
+FULL Brief→Done lifecycle on ONE ticket, **driven autonomously by the agents**
+(stage prompts record progression through the API; coordinator supervised +
+polled). Spec authored + committed in the workspace (142 lines) + SPEC-REVIEWER
+GREEN LIGHT one-round; 4 todos tasked out (TASK-REVIEWER GREEN LIGHT); execution
+built `smoke_b.py` + `test_smoke_b.py` (4/4 todos, executor self-verified D1);
+Review stage **advanced with zero findings** (natural issuance — rework door
+correctly not seeded); Test stage 5/5 todos (banner/version/unknown-flag/suite/
+D1-hygiene legs); **Done close at 01:10:46** — TEST roster archived at close,
+`owning_session_archived`, workspace closed, **ALL actions 409** (×5 verified).
+12 sessions (est 12-20), 69 events (seq 82-150), workspace git 5-commit audit
+trail, kanbyte repo porcelain 0 before AND after. Verdict table:
+`/tmp/opencode/scope-b-verdicts.md`. KB-4 left as **Done demo data** (owner may
+soft-delete).
+
+**Issue loop — one REAL issue found + fixed**: settings PUT values are STRING-
+encoded (`{"value": "true"}`; boolean 422s — reproduced; runbook amended
+`cc6cbce`). Everything else below is an OBSERVATION for owner adjudication, not
+a smoke failure:
+
+1. **Archived roster runs stay `status: active`** + the minute-sweep would stall
+   and REGENERATE them on a green-lit ticket (recovery skips only Pending/Done).
+   Sweep is OFF on dev (owner rule) so it cannot fire; code-read finding, not
+   smoke-verified. Candidate: mark archived-roster runs Completed at archive, or
+   sweep-skip runs whose sub-agent is archived. → lane pipeline if owner wants
+   the fix.
+2. **Stage-trigger ownership is unpinned in the prompts** — the lifetime agent
+   drove create-tasks itself after spec sign-off ("finalize the spec" read as
+   "advance"); correct state every time, but the prompts never say WHO drives
+   each trigger. Candidate prompt-clarity follow-up.
+3. **Soft-archive does not kill in-flight turns** — the KB-3 SPEC-WRITER (archived
+   ~00:33) finished its turn ~00:54 and wrote a 28 KB spec doc into the KB-3
+   workspace (it even documented the run + noticed KB-4). Moved to
+   `KB-3/work/specs/` (conformance; it landed outside `work/`). No live strays;
+   sessions all stopped. Worth knowing: cleanup can't guarantee zero post-
+   cleanup writes.
+4. **Unidentified /health prober** hits :8000 every ~2 s (404 — the app serves
+   /up). Pre-existing, harmless. Identify in the morning.
+5. **Launch-menu-through-UI leg deferred to the owner** (2-min demo-day item):
+   the agents drove the whole walk through the API door; the WebUI door is proven
+   by the 89/89 Playwright suite but a live UI click on a live ticket wasn't
+   exercised overnight (would have needed another ticket + scripted browser).
+6. **Runbook cost table** could come down (Scope B: 33 min actual vs 1-2 h est).
+
+**Needs the owner**: (a) one-time review of the Batch F interface (Project pane +
+picker button — the picker spawns a NATIVE dialog on the SERVER HOST's display;
+local-browsing premise); (b) adjudicate observation 1 (sweep vs archived runs);
+(c) identify the /health prober; (d) KB-4 demo data — keep or soft-delete;
+(e) decide whether the persistent dev unit should enable at boot (currently NO);
+(f) the deferred UI launch-menu demo. **Promotion stays PARKED** (owner-gated).
+
+**End state**: HEAD = this report's commit (pushed); dev server UP under the
+persistent unit (/up 200); live_spawn false/default; strays 0/0; board = KB-1/2/3
+inactive + KB-4 Done; check-in automation DELETED (check-ins stop).
 
 ## Current state (all verified at refresh)
 
