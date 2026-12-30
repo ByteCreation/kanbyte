@@ -19,12 +19,17 @@ Config items SHALL declare prerequisites in the registry (data-driven — curren
 #### Scenario: The prompts write doors refuse actionably
 
 - **WHEN** `PUT /api/prompts/{stage}` (content or model) or `POST /api/prompts/{stage}/restore-default` fires while `project_dir` is unset
-- **THEN** the same actionable refusal returns (the generalized hardcoded 422) — the message names project_dir and links to the Agent runtime section — and the existing e2e pin (the refusal toast contains 'project_dir') survives
+- **THEN** the same actionable refusal returns (the generalized hardcoded 422) — the message names project_dir and links to the Project section — and the existing e2e pin (the refusal toast contains 'project_dir') survives
 
 #### Scenario: Ticket creation is blocked until essential config is set
 
 - **WHEN** the user attempts to create a ticket while essential config (`project_dir`) is unset
-- **THEN** the creation is blocked with the actionable message ("you must set the project directory before tickets can be created") + a link to the Agent runtime section — the board stays viewable (the user can still browse); the New Brief action is refused / sign-posted until `project_dir` is set (disabled-with-reason vs error-on-attempt is the design's call; the OBSERVABLE is the block + the sign-post + browsing stays free)
+- **THEN** the creation is blocked with the actionable message ("you must set the project directory before tickets can be created") + a link to the Project section — the board stays viewable (the user can still browse); the New Brief dialog gates PRE-EMPTIVELY while the prerequisite is unset (the owner's 2026-12-30 ruling on the deferred design call — the disabled-with-reason shape; see the next scenario) — the OBSERVABLE is the block + the sign-post + browsing stays free
+
+#### Scenario: The New Brief dialog gates pre-emptively while its prerequisite is unset
+
+- **WHEN** the user clicks "+ New Brief" while a ticket-creation prerequisite is unset (today: `project_dir`)
+- **THEN** the dialog opens showing an explicit error message (naming the prerequisite + a real link to where it is set — the Project section), the form inputs are greyed out (disabled), and the Create Brief button is disabled — the trigger itself stays clickable (the click is how the error is revealed); the backend 422 still enforces (client-side gating is UX, not security — the error-on-attempt inline refusal stays as the backstop); once the prerequisite is set the dialog is fully usable
 
 #### Scenario: Setting the prerequisite lifts the block
 

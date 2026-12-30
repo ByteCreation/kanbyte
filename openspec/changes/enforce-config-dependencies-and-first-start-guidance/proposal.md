@@ -98,6 +98,26 @@ Windows PowerShell FolderBrowserDialog). The spec records the browser-first verd
 (tried-then-rejected, not ignored) + the matrix (design.md §Batch F) — it does not
 pretend a browser picker works.
 
+OWNER TESTING FEEDBACK (2026-12-30, verbatim, FIFTH — batch G, live-testing the
+blank-slate dev instance on :8000 with project_dir UNSET): "Kanbyte logo should go
+to homepage if clicked. ifalready on homepage it should refresh homepage. when
+clicking "+ New Brief" the error message needs to be displayed if prject dir has not
+been set so the user knows that entering anything into the input boxes is a wasite
+of time. also grey out the input bixes and "Create Brief" button to stop users from
+waisting their time." (typos "prject"/"waside"/"bixes" = project/waste/boxes.)
+
+TWO requirements split across TWO changes: the LOGO half (homepage nav + refresh)
+lands in `normalize-brand-name-and-add-logo` (its "Header brand mark" territory —
+design.md D10 there); the NEW BRIEF half lands HERE (the ticket-creation gate is
+this change's Req 1). The NEW BRIEF ruling SETTLES the design call Req 1 deferred
+("disabled-with-reason vs error-on-attempt is the design's call"): the owner RULES
+disabled-with-reason (pre-emptive) — the dialog shows the error + greyed inputs +
+disabled Create Brief while project_dir is unset (the trigger stays clickable — the
+click reveals the error); the error-on-attempt 422 + inline refusal STAY as the
+backstop (client gating is UX, not security). Scope: the UNIVERSAL prerequisites
+guard (today project_dir; data-driven). design.md §Batch G records the grounding +
+decisions 27-30.
+
 The concrete today-dependency is `project_dir` → stage prompts: the write doors
 (`PUT /api/prompts/{stage}`, `POST /api/prompts/{stage}/restore-default`) already
 422 when project_dir is unset (`http/handlers/prompts.rs:60-67
@@ -219,6 +239,19 @@ gating + wizard copy. **The E-gate (cargo) APPLIES.**
     (`<project_dir>/kanbyte/prompts/<stage>.md`). Guidance copy — no gate; wording
     the builder's call within the pinned facts; dark-mode correct.
 
+### Batch G refinement — New Brief pre-gating (design.md §Batch G)
+
+18. **The New Brief dialog gates PRE-EMPTIVELY while its prerequisite is unset**
+    (the owner's 2026-12-30 ruling on the deferred design call): clicking "+ New
+    Brief" while a ticket-creation prerequisite is unset (today: project_dir) opens
+    the dialog showing an explicit error message (naming the prerequisite + a real
+    link to the Project section), the form inputs greyed out (disabled), and the
+    Create Brief button disabled — the trigger stays clickable (the click reveals
+    the error). The error-on-attempt 422 + inline refusal STAY as the backstop
+    (client gating is UX, not security). Scope: the UNIVERSAL prerequisites guard
+    (data-driven; the Board's `essentialConfigIncomplete` prop is the natural
+    source). Dark-mode correct. (The logo half lands in the branding change.)
+
 ### Reconciliation (design.md §Reconciliation — SUPERSESSION recorded)
 
 The owner's "no ticket can be made without essential config" SUPERSEDES the
@@ -258,7 +291,7 @@ STILL unpromoted, so the Batch F amendment rides in place too (the follow-up bui
 
 ## Impact
 
-- Affected spec: `settings` (SIX ADDED requirements + 26 scenarios).
+- Affected spec: `settings` (SIX ADDED requirements + 27 scenarios).
 - Affected code: `src/domain/settings.rs` (prerequisites() accessor; the
   `ESSENTIAL` set hook landed — `SettingKey::ESSENTIAL` = `[ProjectDir]`),
   `src/application/settings.rs` (set() guard call; the settings listing may
@@ -280,6 +313,10 @@ STILL unpromoted, so the Batch F amendment rides in place too (the follow-up bui
   `resources/js/components/board/EssentialSetupDialog.tsx` (BATCH E: the title's
   dark-mode text color + the reopen/dismiss-clear interaction; BATCH F: the
   picker icon on the project_dir input),
+  **BATCH G: `resources/js/components/board/NewBriefDialog.tsx`** (the
+  pre-emptive gating — the error + greyed inputs + disabled Create Brief while a
+  ticket-creation prerequisite is unset; the error-on-attempt backstop unchanged)
+  **+ `Board.tsx`** (pass the prerequisite/essential state down to the dialog),
   **BATCH F: a FolderIcon** (new glyph in the design-system icon set — none
   exists today),
   `resources/js/components/board/NewBriefDialog.tsx` (ticket-creation sign-post),
@@ -303,11 +340,14 @@ STILL unpromoted, so the Batch F amendment rides in place too (the follow-up bui
   legibility, the "!"-reopen + dismissal-clear interaction, the essential-first
   nav ordering, the amber essential note; BATCH F: the Project group leads the nav
   + the picker populates the input + cancel/failure graceful + the info section
-  renders the pinned facts). Spawn-off safe (the dialog + indicator + picker are
-  UI-only; no agents). The existing pin (settings.spec.ts:1166 the refusal toast
-  contains 'project_dir') SURVIVES (the new message names project_dir); the e2e
-  refusal-link legs update ?section=agent-runtime → ?section=project (the slug
-  ripple off the Project group).
+  renders the pinned facts; BATCH G: the New Brief dialog's pre-emptive gating
+  (blank-slate state — project_dir unset → the dialog shows the error + the inputs
+  + Create Brief are disabled; set project_dir → the dialog is usable)). Spawn-off
+  safe (the dialog + indicator + picker are UI-only; no agents — CAUTION: live_spawn
+  is seeded true; do NOT launch runs). The existing pin (settings.spec.ts:1166 the
+  refusal toast contains 'project_dir') SURVIVES (the new message names
+  project_dir); the e2e refusal-link legs update ?section=agent-runtime →
+  ?section=project (the slug ripple off the Project group).
 - The owner tests in DARK mode — every batch-E/Batch-F surface is dark-mode
   correct.
 - No endpoint add/remove beyond the additive BATCH F picker endpoint; no

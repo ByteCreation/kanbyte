@@ -118,6 +118,25 @@ preserved.
 - **WHEN** the wordmark renders at header size
 - **THEN** it is crisp (vector outlines — no raster blur)
 
+### Requirement: Brand mark navigation
+
+The header brand mark SHALL be interactive: clicking it navigates to the homepage (`/`, the Board); if already on the homepage, it refreshes the homepage (a DATA REFETCH — `router.reload()`, the Inertia idiom the codebase already uses for post-create refresh, NOT a full browser reload). The `<h1>` heading semantics + accessible name "Kanbyte" SHALL survive (the nav is additive — the existing pins hold); dark-mode correct.
+
+#### Scenario: Clicking the brand mark from another page goes home
+
+- **WHEN** the user clicks the brand mark on a non-homepage page (the Settings header)
+- **THEN** the app navigates to the homepage (`/`, the Board)
+
+#### Scenario: Clicking the brand mark on the homepage refreshes it
+
+- **WHEN** the user clicks the brand mark while already on the homepage (the Board)
+- **THEN** the homepage refreshes (a data refetch — the page's server state is re-fetched via `router.reload()`; NOT a full browser reload — the recorded choice)
+
+#### Scenario: Heading semantics and accessible name survive the navigation
+
+- **WHEN** the brand mark becomes clickable
+- **THEN** it is still a level-1 heading with accessible name "Kanbyte" (the existing pins — settings.spec.ts:46, board.spec.ts:188-195, design-system.spec.ts:171, history-sse.spec.ts:39 — survive; the nav wraps the wordmark additively)
+
 ### Requirement: Website icon uses the logo
 
 The website icon (favicon) SHALL use the MINI mark of the logo system (the "Kb"

@@ -516,6 +516,64 @@ uses the logo" + "Brand name and short form" UNCHANGED. All ADDED requirements
 of the unpromoted `branding` capability (no MODIFIED-against-main; validate
 stays 17/17).
 
+## D10 — Brand mark navigation (owner feedback 2026-12-30)
+
+Owner testing feedback (verbatim, 2026-12-30): "Kanbyte logo should go to homepage
+if clicked. ifalready on homepage it should refresh homepage." (typo "ifalready" =
+if already.) The NEW BRIEF half of the same feedback lands in
+`enforce-config-dependencies-and-first-start-guidance` (its Req 1 — design.md
+§Batch G there); THIS half (the logo) lands here (the "Header brand mark"
+territory — D9's surface).
+
+### Grounding (verified against the current tree, HEAD ae39534)
+
+- **The brand mark lives in TWO headers, both inside an `<h1>`** — `Board.tsx:135`
+  (`<h1 className="text-lg font-semibold"><BrandLogo /></h1>`) + `Settings.tsx:1915`
+  (the same treatment — the Settings header comment records "the board header's
+  treatment verbatim"). `BrandLogo` is the inline SVG wordmark (D9). The Setup
+  welcome heading is NOT a brand surface (the exclusion holds — spec scenario).
+- **The homepage is `/` (the Board)** — `src/routes/web.rs:9`:
+  `route.get("/", board_page::show)` ("the board IS the homepage" — the scaffold
+  Welcome page retired with it).
+- **`router.reload()` is the codebase's EXISTING refresh idiom** — `Board.tsx:154`:
+  `<NewBriefDialog onCreated={() => router.reload()} />` (the Inertia data refetch
+  after creation). The post-create refresh is ALREADY a data refetch, not a full
+  browser reload.
+- **The h1 semantics + accessible name are load-bearing pins** — the branding spec
+  pins "level-1 heading with accessible name 'Kanbyte'" (Header brand mark
+  scenario); the e2e pins: settings.spec.ts:46 (heading name), board.spec.ts:188-195,
+  design-system.spec.ts:171, history-sse.spec.ts:39 (hasText reads text content).
+  The BrandLogo comment records that an svg-only aria-label variant BROKE
+  history-sse.spec.ts:39 — the nav must NOT repeat that mistake (no pin is edited).
+
+### Decisions
+
+- **"Refresh" = a DATA REFETCH (`router.reload()`), NOT a full browser reload.**
+  Rationale: (a) the codebase already uses `router.reload()` for the post-create
+  refresh (Board.tsx:154) — the idiom is established; (b) Inertia-idiomatic — it
+  re-fetches the page component's props from the server (fresh data) and keeps the
+  SPA feel (no white flash / full document reload); (c) the observable ("homepage
+  refreshed" = fresh server state) is satisfied; (d) a full browser reload
+  (`window.location.reload()`) re-downloads JS/CSS/HTML for the same data — no
+  observable benefit here. **Recorded choice** (the coordinator's ask to define
+  "refresh").
+- **The nav mechanism = wrap the wordmark in the EXISTING h1** (builder's call:
+  `<a href="/">` inside the h1 vs a button + `router.visit`) — the h1 element + the
+  sr-only "Kanbyte" span (D9's accessible-name choice) STAY, so the heading level +
+  accessible name survive. If an `<a href="/">` is used, its accessible name is the
+  text content ("Kanbyte") naturally. The nav must NOT break the four e2e pins (the
+  BrandLogo comment's history-sse.spec.ts:39 warning is the cautionary precedent —
+  no pin is edited).
+- **Behavior per page**: Board (homepage) click → refresh (`router.reload()`);
+  Settings click → navigate home (`/`). Generic rule: if on `/`, refresh; else
+  navigate to `/`. BOTH brand surfaces (Board.tsx:135 + Settings.tsx:1915) get the
+  nav. Setup's welcome heading stays prose (the exclusion holds).
+- **Scope call — AMEND the still-UNPROMOTED branding delta in place** (the doctrine,
+  four-times-established): the logo navigation is squarely "Header brand mark"
+  territory (D9's surface); the delta is unpromoted; amending in place keeps the
+  branding feature coherent for the single SIXTH promotion. The nav rides a
+  follow-up build after the D9 implementation landed.
+
 ## Resolved decisions (reviewer verdict 2026-12-27: GREEN LIGHT subject to R1)
 
 1. **D1 = a NEW `branding` capability** — CONFIRMED (ADDED-only; no MODIFIED

@@ -515,6 +515,87 @@ reasoning so the owner sees it was TRIED-THEN-REJECTED, not ignored.
     builder's call within the pinned facts (the same doctrine as the wizard copy).
     Guidance copy — NO gate (guidance-never-gate); dark-mode correct.
 
+## Batch G — New Brief pre-gating (owner feedback 2026-12-30)
+
+Owner testing feedback (verbatim, live-testing the blank-slate dev instance on
+:8000 — project_dir UNSET, board empty, kanbyte.env carries only live_spawn +
+opencode keys): "Kanbyte logo should go to homepage if clicked. ifalready on
+homepage it should refresh homepage. when clicking "+ New Brief" the error
+message needs to be displayed if prject dir has not been set so the user knows
+that entering anything into the input boxes is a wasite of time. also grey out
+the input bixes and "Create Brief" button to stop users from waisting their
+time." (typos "prject"/"waside"/"bixes" = project/waste/boxes.)
+
+THE LOGO HALF lands in the `normalize-brand-name-and-add-logo` change (its
+"Header brand mark" territory — design.md D10 there). THE NEW BRIEF HALF lands
+HERE (the ticket-creation gate is this change's Req 1; the owner's ruling
+settles the design call Req 1 explicitly deferred).
+
+### Batch G grounding (verified at HEAD ae39534)
+
+- **The current New Brief shape is ERROR-ON-ATTEMPT** — `NewBriefDialog.tsx`
+  surfaces the 422 prerequisite refusal INLINE only AFTER a submit attempt
+  (the `refusal` state :57; the inline message + "Set {label}" link :134-140).
+  Its header comment (:36-38) records the settled shape: "Error-on-attempt is
+  the settled shape: the trigger stays enabled (a disabled button cannot carry
+  a clickable link) and the backend enforces regardless — the dialog never
+  pre-judges the server's state." **The owner's 2026-12-30 feedback OVERTURNS
+  this** — the owner wants the error shown BEFORE any typing (the form is a
+  "waste of time" while project_dir is unset).
+- **The data for pre-emptive gating ALREADY rides the Board page** —
+  `Board.tsx:64-68`: `essentialConfigIncomplete: boolean` ("true while the
+  essential-config subset (`SettingKey::ESSENTIAL` — project_dir…) is
+  incomplete", data-driven off the essential set). NewBriefDialog currently
+  receives only `onCreated` (:154) — the builder passes the flag down (or a
+  prerequisites-aware variant); the plumbing is the builder's call.
+- **The ticket-creation gate guards `[ProjectDir]`** (Task C: the `tickets::store`
+  guard call) — today the ticket-creation prerequisite set == the essential set
+  (project_dir); `essentialConfigIncomplete` is the natural data source. If a
+  future non-essential setting declares a ticket prerequisite, the sets diverge
+  and the builder extends the source (data-driven).
+- **The owner tested blank-slate** — project_dir was UNSET at test time (the
+  feedback is real). NOTE: the CURRENT dev instance is NOT blank (the overnight
+  smoke set project_dir) — the e2e leg must MANAGE ITS OWN STATE (the
+  baseline/restore pattern the landed config-dependencies legs use), NOT assume
+  the instance is blank. CAUTION: `live_spawn = true` is seeded — do NOT launch
+  agents/runs for this work (the dialog + logo are UI-only; spawn-off).
+- **The stale link-target miss (fixed in this amendment)** — Req 1's scenarios
+  (:22 prompts door, :27 ticket gate) still said "links to the Agent runtime
+  section" — a Batch F ripple its own decision 25 ("stale 'Agent runtime'
+  wording corrects") only fixed at :90. Corrected to "the Project section"
+  here (the slug is "project" post-Batch-F; non-controversial).
+
+### Batch G decisions
+
+27. **The owner RULED the deferred design call: DISABLED-WITH-REASON
+    (pre-emptive), not error-on-attempt alone** — while a ticket-creation
+    prerequisite is unset, clicking "+ New Brief" opens the dialog showing an
+    explicit error message (naming the prerequisite + a real link to the
+    Project section), the form inputs greyed out (disabled), and the Create
+    Brief button disabled. The TRIGGER stays clickable (the click is how the
+    error is revealed — the owner's words). The old rationale ("a disabled
+    button cannot carry a clickable link") is RESOLVED: the link lives in the
+    ERROR MESSAGE, outside the disabled controls. Dark-mode correct; the error
+    is readable/associated (aria — the builder's call).
+28. **Error-on-attempt STAYS as the backstop** — the backend 422 + the inline
+    refusal path are UNCHANGED (client-side gating is UX, not security; the
+    server enforces regardless). The pre-gating is additive, not a replacement.
+29. **Scope — the UNIVERSAL prerequisites guard, NOT project_dir-only** — the
+    dialog gates when a TICKET-CREATION PREREQUISITE is unset (today:
+    project_dir; data-driven off the prerequisites hook). Rationale: the
+    universal-first doctrine has governed this feature throughout (every batch);
+    the Board ALREADY carries the data-driven `essentialConfigIncomplete` prop
+    (the natural source today); future settings with prerequisites inherit
+    automatically. The data plumbing (pass the prop down vs a dedicated
+    prerequisites-aware flag) = the builder's call; the OBSERVABLE is pinned.
+30. **The stale-state wrinkle (recorded honestly)** — client-side gating uses
+    render-time state; if project_dir is set elsewhere (another tab), the dialog
+    may gate until a reload. The backend 422 + inline refusal stay the enforcement
+    backstop (a stale-unset client still gets the actionable refusal on submit;
+    a stale-set client's submit succeeds — the server is the truth). The logo
+    refresh (branding D10) gives a manual unstick path. Acceptable for a
+    localhost single-user tool.
+
 ## Decisions
 
 1. **Declarative `prerequisites()` + shared guard** (mechanism §Mechanism) — the
@@ -623,3 +704,23 @@ reasoning so the owner sees it was TRIED-THEN-REJECTED, not ignored.
 - **The batch F scope call** — AMEND the still-unpromoted delta (decision 24 — the
   Batch E precedent; the Project group + picker + info box are the same guidance
   surface). CONFIRM or redirect (a new stacked change).
+
+### Batch G points (NEW — adjudicate)
+
+- **The owner's ruling on the deferred design call** (decision 27 —
+  DISABLED-WITH-REASON / pre-emptive: the dialog shows the error + greyed inputs
+  + disabled Create Brief while the prerequisite is unset; the trigger stays
+  clickable; the link lives in the error message, outside the disabled controls)
+  OVERTURNS the landed error-on-attempt-only shape. CONFIRM or redirect.
+- **Error-on-attempt stays as the backstop** (decision 28 — the backend 422 +
+  inline refusal unchanged; client gating is UX, not security). CONFIRM.
+- **The scope — UNIVERSAL prerequisites guard** (decision 29 — the dialog gates on
+  a ticket-creation prerequisite unset, today project_dir; data-driven; the Board's
+  `essentialConfigIncomplete` prop is the natural source) vs project_dir-only. The
+  call is UNIVERSAL (universal-first doctrine). CONFIRM or redirect.
+- **The stale-state wrinkle** (decision 30 — render-time gating can lag a
+  set-in-another-tab; the backend + inline refusal stay the truth; the logo refresh
+  is a manual unstick). CONFIRM the honest framing.
+- **The stale link-target correction** (design.md §Batch G grounding — Req 1's
+  :22/:27 "Agent runtime section" → "Project section"; a Batch F ripple its own
+  decision 25 only fixed at :90). CONFIRM (non-controversial).

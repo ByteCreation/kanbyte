@@ -265,26 +265,61 @@ npm build + Playwright (the icon/inputs/info section).
   tests (§7.2) — Playwright cannot drive a real OS dialog (honest scope; no attempt
   to fake it). The mac/win legs are unit-level dispatch tests (§7.2), NOT e2e.
 
-## 8. Gates
+## 8. Batch G — New Brief pre-gating (follow-up build; frontend-led)
 
-- [x] 8.1 **E-gate (cargo)**: `cargo test` + `cargo clippy --all-targets` +
+Owner testing feedback (batch G, 2026-12-30): clicking "+ New Brief" while
+project_dir is unset must show the error IN the dialog + grey out the inputs +
+disable Create Brief (the owner's ruling on the deferred design call —
+design.md §Batch G decisions 27-30). FRONTEND-LED: npm build + Playwright apply;
+cargo NOT required (the backend 422 gate + guard are landed; the pre-gating is
+client-side UX). CAUTION: live_spawn is seeded true — do NOT launch agents/runs.
+
+- [ ] 8.1 **Pass the prerequisite state to the dialog** — `Board.tsx` already
+  carries `essentialConfigIncomplete` (:64-68, data-driven off the essential set);
+  pass it (or a prerequisites-aware variant) down to `NewBriefDialog` (which today
+  receives only `onCreated` :154). The plumbing (prop down vs a dedicated flag) is
+  the builder's call; today the ticket-creation prerequisite set == the essential
+  set (project_dir).
+- [ ] 8.2 **The pre-emptive gating UI** — `NewBriefDialog.tsx`: while a
+  ticket-creation prerequisite is unset, the dialog renders (a) an explicit error
+  message (naming the prerequisite + a real link to the Project section —
+  `/settings?section=project`, reusing the landed `sectionSlug` + the inline
+  refusal's link pattern), (b) the form inputs greyed out (disabled), (c) the
+  Create Brief button disabled. The TRIGGER stays clickable (the click opens the
+  dialog + reveals the error). Dark-mode correct; the error is readable/associated
+  (aria — the builder's call). The error-on-attempt inline refusal (:134-140) +
+  the backend 422 STAY as the backstop (unchanged).
+- [ ] 8.3 **Batch G e2e legs** (additive; spawn-off; strays 0/0): the blank-slate
+  state (project_dir unset) → open "+ New Brief" → the dialog shows the error +
+  the inputs + Create Brief are disabled + the link navigates to the Project
+  section; set project_dir → the dialog is fully usable (inputs enabled, Create
+  Brief per the form rules). The existing error-on-attempt legs SURVIVE (the
+  backstop). CAUTION: no agent launches (live_spawn seeded true).
+
+## 9. Gates
+
+- [x] 9.1 **E-gate (cargo)**: `cargo test` + `cargo clippy --all-targets` +
   `cargo fmt` green (the E-gate APPLIES — full-stack; the new feature tests + the
   existing suite). Batch E: cargo re-applies if §6.4 grows the `essential` flag.
   **Batch F: cargo APPLIES** (§7.1 the registry move + §7.2 the endpoint + feature tests).
-- [x] 8.2 `npm run types:check` + `npm run check` + `npm run build` clean (build
+  **Batch G: cargo NOT required** (frontend-led — the backend 422 gate + guard are landed; the pre-gating is client-side UX).
+- [x] 9.2 `npm run types:check` + `npm run check` + `npm run build` clean (build
   before Playwright — e2e serves from public/build). Batch E: applies (frontend-led).
   **Batch F: applies** (§7.3/§7.4 the icon + inputs, §7.5 the info section).
-- [x] 8.3 Playwright spawn-off green (the new/updated legs, no regression); strays
+  **Batch G: applies** (§8.1/§8.2 the dialog gating).
+- [x] 9.3 Playwright spawn-off green (the new/updated legs, no regression); strays
   0/0 before AND after; no live agents spawned (dev :8000 + the live_spawn gate
   untouched; the scheduler sweep OFF). Batch E: applies (§6.5/§6.7 legs).
-  **Batch F: applies** (§7.7 legs).
-- [x] 8.4 `openspec validate --all --strict` green (20/20 — this change adds one
+  **Batch F: applies** (§7.7 legs). **Batch G: applies** (§8.3 legs — CAUTION:
+  live_spawn seeded true; no agent launches).
+- [x] 9.4 `openspec validate --all --strict` green (20/20 — this change adds one
   change dir; the known INFO lines expected: 2× "Stage prompts settings section"
   MODIFIED-not-found + the design-system "target spec does not exist; only ADDED
   allowed" line).
-- [x] 8.5 No GLOSSARY rewrite (add-only — the three new entries); ADDED-only
+- [x] 9.5 No GLOSSARY rewrite (add-only — the three new entries); ADDED-only
   stacking (main specs untouched — no MODIFIED against the existing "First-start
   onboarding" / "project_dir" requirements; the supersession is recorded in
   design.md + the main-spec language flagged for the promotion pass); never promote
   unprompted. Batch E: §6.6 updates this change's own entries (flagged).
-  **Batch F: §7.6 updates/extends this change's entries (add-only).**
+  **Batch F: §7.6 updates/extends this change's entries (add-only).** Batch G: the
+  "Config dependency" entry may gain a one-line pre-gating note (add-only; builder's call).

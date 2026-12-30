@@ -194,6 +194,37 @@
 - [x] 9.7 Gates: npm types:check + check + build clean; Playwright spawn-off
   green; strays 0/0 before AND after; `openspec validate --all --strict` 17/17.
 
+## 10. Brand mark navigation (owner feedback 2026-12-30; design.md D10)
+
+Owner feedback: the header brand mark becomes clickable — click → homepage (`/`);
+on the homepage → refresh (a data refetch via `router.reload()`, the established
+idiom — NOT a full browser reload). FRONTEND-ONLY: npm build + Playwright apply;
+E-gate OUT (no src/ Rust). The h1 semantics + accessible name "Kanbyte" + the four
+e2e pins SURVIVE (the nav wraps additively — no pin edited).
+
+- [ ] 10.1 **Make the brand mark clickable on BOTH surfaces** — `Board.tsx:135`
+  (homepage: click → refresh via `router.reload()`) + `Settings.tsx:1915` (click →
+  navigate home `/`). Generic rule: if on `/`, refresh; else navigate to `/`. The
+  mechanism (an `<a href="/">` inside the existing h1 vs a button + `router.visit`)
+  is the builder's call — the h1 element + the sr-only "Kanbyte" span STAY (the
+  heading level + accessible name survive). Dark-mode correct.
+- [ ] 10.2 **Verify the pins survive** — the brand position is STILL a level-1
+  heading with accessible name "Kanbyte"; the four e2e pins (settings.spec.ts:46,
+  board.spec.ts:188-195, design-system.spec.ts:171, history-sse.spec.ts:39) pass
+  UNEDITED (the BrandLogo comment's history-sse.spec.ts:39 warning is the
+  cautionary precedent — no pin is edited).
+- [ ] 10.3 **GLOSSARY.md** — APPEND a navigation note to the "Brand logo" entry
+  (add-only — the §8/§9.5 supersession-note pattern): the header brand mark is
+  clickable (click → homepage; on the homepage → data refetch). Do NOT delete the
+  existing entry text.
+- [ ] 10.4 **e2e legs** (additive; spawn-off; strays 0/0): Settings logo click →
+  navigates to `/` (the Board); Board logo click → refreshes (a data refetch —
+  the page's server state re-fetches; observable per the builder's harness). No
+  agent launches (live_spawn seeded true — CAUTION).
+- [ ] 10.5 Gates: npm types:check + check + build clean; Playwright spawn-off green;
+  strays 0/0 before AND after; `openspec validate --all --strict` green; E-gate OUT
+  (frontend-only — cargo NOT required).
+
 ## Promotion note (for the coordinator)
 
 STRICT promotion order: `redesign-single-ticket-lifecycle` FIRST →

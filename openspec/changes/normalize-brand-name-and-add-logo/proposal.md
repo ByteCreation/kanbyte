@@ -36,6 +36,14 @@ Owner rulings (via coordinator, 2026-12-27):
 > Board + Settings brand-left positions (app-theme ink); the favicon set is
 > UNCHANGED; Setup's welcome heading stays prose (design.md D9; tasks.md §9).
 
+> **NAVIGATION EXTENSION (2026-12-30, owner feedback)**: the owner now wants the
+> header brand mark to be CLICKABLE — click → homepage (`/`); if already on the
+> homepage → refresh (a data refetch via `router.reload()`, the established
+> idiom — not a full browser reload). This makes the D9 header brand mark
+> interactive (the h1 semantics + accessible name "Kanbyte" survive; the nav is
+> additive). The NEW BRIEF half of the same feedback folds into
+> `enforce-config-dependencies-and-first-start-guidance` (design.md D10; tasks.md §10).
+
 - **Brand-name normalization (full consistency).** "KanByte" → "Kanbyte" across
   the FULL rename surface: UI display strings (page titles, headings, dialog
   copy), code comments, product docs (GLOSSARY, AGENT_API, deployment docs),
@@ -57,15 +65,22 @@ Owner rulings (via coordinator, 2026-12-27):
   currently has **NO icon `<link>` at all**; the browser falls back to a generic
   `favicon.ico` placeholder) emits explicit icon `<link>` tags (SVG primary +
   PNG fallback + apple-touch-icon) pointing at the Kb mark.
+- **Brand mark navigation.** The header brand mark (D9's Board + Settings wordmark)
+  becomes interactive: click → homepage (`/`); on the homepage → refresh (a data
+  refetch — `router.reload()`, the established idiom; NOT a full browser reload).
+  The h1 heading semantics + accessible name "Kanbyte" survive (the nav wraps the
+  wordmark additively — the four e2e pins hold); dark-mode correct (design.md D10).
 
 ## Impact
 
 - **Capabilities**: a NEW `branding` capability (ADDED-only — the known-clean
   pattern; no stacking).
-  - `branding` (NEW): 3 ADDED requirements — brand name + short form (casing +
+  - `branding` (NEW): FIVE ADDED requirements — brand name + short form (casing +
     scope + exclusions); brand logo (vector Kb monogram — superseded by the
-    2026-12-29 correction round, D8); website icon (favicon
-    integration).
+    2026-12-29 correction round, D8); header brand mark (D9 — the FULL wordmark at
+    Board + Settings, app-theme ink, h1 semantics + accessible name); website icon
+    (favicon integration); brand mark navigation (D10 — click → homepage, on the
+    homepage → data refetch).
   - **No MODIFIED deltas needed.** The 20 "KanByte" mentions across the 6 main
     specs (agent-integration 12, board-ui 2, pipeline-orchestration 2,
     e2e-flow-suite 2, history-and-event-log 1, ticket-lifecycle 1) are ALL
@@ -102,6 +117,15 @@ Owner rulings (via coordinator, 2026-12-27):
   event change — the session title is an internal value; parity-matrix +
   AGENT_API surfaces untouched).
 - **No migrations** (branding/docs/assets only).
+- **Brand mark navigation (D10) is FRONTEND-ONLY** — `Board.tsx` + `Settings.tsx`
+  (the two `<h1><BrandLogo /></h1>` brand surfaces) gain the click behavior
+  (refresh via `router.reload()` on the homepage; navigate to `/` elsewhere). The
+  h1 semantics + accessible name "Kanbyte" + the four e2e pins (settings.spec.ts:46,
+  board.spec.ts:188-195, design-system.spec.ts:171, history-sse.spec.ts:39) SURVIVE
+  (the nav wraps additively — no pin edited). NEW e2e legs (additive, spawn-off):
+  Settings logo click → navigates to `/`; Board logo click → refreshes (data
+  refetch). GLOSSARY: append a nav note to the "Brand logo" entry (add-only — the
+  §9.5 supersession-note pattern). E-gate OUT (no src/ Rust — frontend-only).
 - **Promotion order** (for the coordinator): branding is **SIXTH** — redesign →
   add-stage-prompt-files → refine-settings-ux → stage-models → design-system →
   THIS. Never promote unprompted (owner-gated).
