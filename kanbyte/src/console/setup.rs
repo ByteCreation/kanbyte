@@ -55,6 +55,9 @@ async fn setup(console: &mut Console) -> laravel::Result<()> {
     // 3. opencode_model — via discovery (the same proxy client the wizard
     //    rides; the password stays env-only). The listing is scoped to the
     //    entered project_dir (aligning discovery with the working context).
+    //    Batch 2 (decision 10): the warning is the ONE general copy — the
+    //    choice-menu sentinels below carry the manual-entry sign-post (no
+    //    doubling, decision 11); a re-run is the CLI's retry path.
     let existing_model = settings.opencode_model().await?;
     let adapter = OpenCodeAdapter::from_resolved(api_url.trim().to_string(), None);
     let discovery = adapter.discover_models(Some(project_dir.trim())).await;

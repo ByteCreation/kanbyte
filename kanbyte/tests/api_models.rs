@@ -112,7 +112,7 @@ async fn the_models_endpoint_warns_on_an_empty_listing_for_the_entered_dir(app: 
     assert_eq!(body["models"].as_array().expect("the models array").len(), 0);
     let warning = body["warning"].as_str().expect("the empty-for-entered-dir warning");
     assert!(
-        warning.contains("project directory"),
-        "the warning names the entered dir (the typo'd/stale-dir safety net): {warning}"
+        warning.contains("The model list cannot be retrieved"),
+        "the warning is the GENERAL copy (Batch 2 decision 10 — every degradation mode carries the one string; the full-copy pin rides the e2e general-copy leg): {warning}"
     );
 }

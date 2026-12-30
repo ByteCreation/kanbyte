@@ -600,8 +600,10 @@ function SettingDraft({
             </p>
 
             {/* The discovery warning (add-file-driven-config D8 graceful
-                ladder): unreachable server / empty-for-entered-dir — the UI
-                says so; manual entry stays available (never a dead end). */}
+                ladder; Batch 2 decision 10 — the GENERAL copy for EVERY
+                degradation mode, the owner's typo-corrected wording): the UI
+                says so; manual entry stays available (never a dead end — the
+                suffix carries the sign-post exactly once, decision 11). */}
             {setting.key === 'opencode_model' && discovery?.warning != null && (
                 <p data-testid="settings-model-warning" className="text-xs text-warning-text">
                     {discovery.warning} Manual entry stays available — type providerID/modelID above.
@@ -1460,11 +1462,14 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
     // COEXISTS (recorded decision, task 2.4 — subsuming it would lose its
     // diagnostic; the empty-listing body stays in `discovery` so its warning
     // keeps rendering alongside the amber error).
+    //
+    // Batch 2: the return value carries the outcome (true = the error state
+    // is clear) — the bounded landing retry below reads it (decision 12).
     const [discovery, setDiscovery] = useState<ModelDiscovery | null>(null);
     const [modelError, setModelError] = useState<string | null>(null);
     const [modelsRetrying, setModelsRetrying] = useState(false);
 
-    const loadModels = useCallback(async (): Promise<void> => {
+    const loadModels = useCallback(async (): Promise<boolean> => {
         setModelsRetrying(true);
         try {
             const response = await fetch('/api/models', { headers: { Accept: 'application/json' } });
@@ -1474,7 +1479,7 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                 // default") and the status + retry surface.
                 setDiscovery(null);
                 setModelError(String(response.status));
-                return;
+                return false;
             }
             const body = (await response.json()) as ModelDiscovery;
             if (!discoveryHasModelNames(body)) {
@@ -1483,22 +1488,45 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                 // amber error (the recorded coexist call).
                 setDiscovery(body);
                 setModelError(String(response.status));
-                return;
+                return false;
             }
             setDiscovery(body);
             setModelError(null);
+            return true;
         } catch {
             // Network-level failure (no HTTP status): the recorded fallback is
             // "network" — it fills the amber template's {status-code} slot.
             setDiscovery(null);
             setModelError('network');
+            return false;
         } finally {
             setModelsRetrying(false);
         }
     }, []);
 
+    // The bounded LANDING retry (surface-model-retrieval-failures Batch 2,
+    // decision 12 — the owner's "1 retry attempt at the point of landing ...
+    // can't go in an infinate error loop"): when the INITIAL mount fetch fails
+    // (any error-state mode: non-ok / network / empty), fire EXACTLY ONE
+    // automatic in-place retry — the saved click. The retry NEVER retries
+    // itself (its outcome is not inspected — the chain ends here), so after a
+    // failed auto-retry the error is TERMINAL until the user acts; the manual
+    // refresh stays unbounded (an explicit click is the user's agency, never
+    // a loop). Settings-page-only (decision 13 — the wizard's own fetch path
+    // carries no retry). The landingAttempted guard keeps "at most once per
+    // page load" structural (a dev-mode double-mount included).
+    const landingAttempted = useRef(false);
     useEffect(() => {
-        void loadModels();
+        if (landingAttempted.current) {
+            return;
+        }
+        landingAttempted.current = true;
+        void (async () => {
+            const recovered = await loadModels();
+            if (!recovered) {
+                await loadModels();
+            }
+        })();
     }, [loadModels]);
 
     // The flush-cache report (add-file-driven-config D3/D8): the Developer

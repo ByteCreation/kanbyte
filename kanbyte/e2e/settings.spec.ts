@@ -1383,14 +1383,22 @@ const MODELS_RETRIEVED_BODY = {
     warning: null,
 };
 
+// The ONE general degradation copy (Batch 2 decision 10 — the owner's
+// typo-corrected wording; the backend sends it for EVERY degradation mode).
+const GENERAL_MODEL_WARNING =
+    'The model list cannot be retrieved at this time. Refresh the list to try again, or check the OpenCode API URL is valid.';
+
 test('a failed model retrieval surfaces the error + refresh on BOTH dropdown families and retries in place (row: settings)', async ({
     page,
 }) => {
-    // First call: a hard failure (500). Later calls: the models (the retry).
+    // The first TWO calls fail (500): the initial mount fetch + the bounded
+    // landing retry (Batch 2 decision 12 — the auto-retry would otherwise
+    // consume the success and clear the error before this leg's assertions).
+    // Later calls: the models (the MANUAL retry the leg exercises).
     let attempts = 0;
     await page.route('**/api/models', async (route) => {
         attempts += 1;
-        if (attempts === 1) {
+        if (attempts <= 2) {
             await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
         } else {
             await route.fulfill({
@@ -1457,13 +1465,16 @@ test('a failed model retrieval surfaces the error + refresh on BOTH dropdown fam
 test('an empty model listing surfaces the error with its status, coexists with the passive warning, and retries (row: settings)', async ({
     page,
 }) => {
-    // First call: the graceful ladder's common mode — 200 + empty listing +
-    // warning (the endpoint NEVER errors server-side for this case). Later
-    // calls: the models (the retry).
+    // The first TWO calls carry the graceful ladder's common mode — 200 +
+    // empty listing + the GENERAL warning (Batch 2 decision 10; the endpoint
+    // NEVER errors server-side for this case): the initial mount fetch + the
+    // bounded landing retry (decision 12 — the auto-retry must also hit the
+    // empty mode, or the error clears before this leg's assertions). Later
+    // calls: the models (the MANUAL retry the leg exercises).
     let attempts = 0;
     await page.route('**/api/models', async (route) => {
         attempts += 1;
-        if (attempts === 1) {
+        if (attempts <= 2) {
             await route.fulfill({
                 status: 200,
                 contentType: 'application/json',
@@ -1471,7 +1482,7 @@ test('an empty model listing surfaces the error with its status, coexists with t
                     models: [],
                     default: null,
                     location: null,
-                    warning: 'the OpenCode server is unreachable',
+                    warning: GENERAL_MODEL_WARNING,
                 }),
             });
         } else {
@@ -1495,7 +1506,7 @@ test('an empty model listing surfaces the error with its status, coexists with t
     await expect(page.getByTestId('settings-model-refresh')).toBeVisible();
     // COEXIST (the recorded decision): the passive settings-model-warning
     // text still renders alongside — its diagnostic stays (task 2.4).
-    await expect(page.getByTestId('settings-model-warning')).toContainText('the OpenCode server is unreachable');
+    await expect(page.getByTestId('settings-model-warning')).toContainText('The model list cannot be retrieved');
     // The manual entry stays (never a dead end).
     await expect(page.getByLabel('Default model value')).toBeVisible();
 
@@ -1510,6 +1521,150 @@ test('an empty model listing surfaces the error with its status, coexists with t
     await expect(page.getByLabel('Default model value')).toBeVisible();
 
     await page.unroute('**/api/models');
+});
+
+// -- surface-model-retrieval-failures BATCH 2 (owner feedback 2026-12-30):
+// the bounded landing retry (design decisions 12-14) + the general warning
+// copy (decisions 9-11). The retry is SETTINGS-PAGE-ONLY (decision 13 — the
+// wizard's own fetch path carries no retry; structural), fires at most ONCE
+// per page load (after the INITIAL mount fetch fails), and a failed retry is
+// TERMINAL (no periodic/cascading re-fetch; the manual refresh stays
+// unbounded — an explicit click is the user's agency). Spawn-off throughout.
+// The 4.5(a)+(b) facets share one route state (every call fails) — they ride
+// ONE leg (the terminal state IS the exactly-once state). --------------------------------
+
+test('the landing retry fires exactly once and its failure is terminal — no loop (Batch 2 4.5a/b)', async ({
+    page,
+}) => {
+    // EVERY call fails (500): the initial mount fetch + the one automatic
+    // retry — and NOTHING after (the no-loop guarantee).
+    let attempts = 0;
+    await page.route('**/api/models', async (route) => {
+        attempts += 1;
+        await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    // The amber error stands (the initial failure set it; the failed retry
+    // leaves it TERMINAL) + the refresh icon (the user's unbounded path).
+    await expect(page.getByTestId('settings-model-error')).toHaveText(
+        'Error: 500. No models found. Refresh to try again.',
+    );
+    await expect(page.getByTestId('settings-model-refresh')).toBeVisible();
+
+    // EXACTLY ONE automatic retry (initial + 1 = 2 requests) — and the
+    // counter stands at 2 through a settle window: the retry NEVER retries
+    // itself (a cascade would fire within ms of the second failure). The
+    // retry is IN PLACE (the Batch 1 leg's discriminator): the listener is
+    // registered AFTER the goto, so only post-mount document navigations
+    // count (the goto's own document request is not a retry artifact).
+    await expect.poll(() => attempts).toBe(2);
+    let documentNavigations = 0;
+    page.on('request', (req) => {
+        if (req.resourceType() === 'document') {
+            documentNavigations += 1;
+        }
+    });
+    await page.waitForTimeout(750);
+    expect(attempts).toBe(2);
+    expect(documentNavigations).toBe(0);
+
+    await page.unroute('**/api/models');
+});
+
+test('the landing retry succeeds on the second attempt — the error clears without a click (Batch 2 4.5c)', async ({
+    page,
+}) => {
+    // First call fails (500); the automatic retry carries the models — the
+    // SAVED CLICK (the owner's ask): the success path rides without user action.
+    let attempts = 0;
+    await page.route('**/api/models', async (route) => {
+        attempts += 1;
+        if (attempts === 1) {
+            await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+        } else {
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(MODELS_RETRIEVED_BODY),
+            });
+        }
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    // The settings-row side: the SAME success path as a manual retry — the
+    // picker stands + the error + icon clear (no click happened).
+    await expect(page.getByTestId('settings-model-error')).toHaveCount(0);
+    await expect(page.getByTestId('settings-model-refresh')).toHaveCount(0);
+    await expect(page.getByTestId('settings-model-picker')).toBeVisible();
+    expect(attempts).toBe(2);
+
+    // The stage selectors recovered too (the shared outcome — both dropdown
+    // families populate from the ONE fetch).
+    await page.getByTestId('settings-nav-prompts').click();
+    const pane = page.getByTestId('settings-pane-stage-prompts');
+    await expect(pane.getByTestId('stage-prompt-model-error-brief')).toHaveCount(0);
+    await expect(pane.getByTestId('stage-prompt-model-refresh-brief')).toHaveCount(0);
+    await expect(pane.getByTestId('stage-prompt-model-brief').locator('option')).toHaveCount(2);
+
+    await page.unroute('**/api/models');
+});
+
+test('after the terminal error, a manual refresh re-fetches once — never an auto-chain (Batch 2 4.5d)', async ({
+    page,
+}) => {
+    // Every call fails: the landing sequence ends terminal at 2 requests.
+    let attempts = 0;
+    await page.route('**/api/models', async (route) => {
+        attempts += 1;
+        await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+    await expect(page.getByTestId('settings-model-error')).toBeVisible();
+    await expect.poll(() => attempts).toBe(2);
+
+    // The EXPLICIT click = ONE re-fetch (the user's agency) — and the failed
+    // manual click does NOT auto-retry (no chain beyond the click: the
+    // counter stands at 3 through a settle window).
+    await page.getByTestId('settings-model-refresh').click();
+    await expect.poll(() => attempts).toBe(3);
+    await page.waitForTimeout(750);
+    expect(attempts).toBe(3);
+    await expect(page.getByTestId('settings-model-error')).toBeVisible();
+
+    await page.unroute('**/api/models');
+});
+
+test('the passive warning carries the GENERAL copy — the real served degradation, no directory talk, no doubling (Batch 2 4.5e)', async ({
+    page,
+}) => {
+    // NO injection: the e2e shim carries no /api/model route (the same
+    // graceful-ladder basis as the setup wizard's warning leg — setup.spec.ts),
+    // so the SERVED app degrades for real: the backend's general copy rides
+    // the 200 empty listing end-to-end (the cargo leg pins the string; this
+    // leg pins it AS RENDERED — no directory talk, no doubled sentence).
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-agent-runtime').click();
+
+    // The FULL passive-warning text: the general copy + the UI's manual-entry
+    // suffix EXACTLY ONCE — the exact-content pin kills both the directory
+    // talk and any doubling (the backend's manual-entry clause is gone —
+    // decision 11).
+    await expect(page.getByTestId('settings-model-warning')).toHaveText(
+        `${GENERAL_MODEL_WARNING} Manual entry stays available — type providerID/modelID above.`,
+    );
+    // The amber error rides alongside (the coexist call — decision 15): the
+    // real degradation is the 200 empty-listing mode (the shim 404s the model
+    // routes; the endpoint NEVER errors server-side).
+    await expect(page.getByTestId('settings-model-error')).toHaveText(
+        'Error: 200. No models found. Refresh to try again.',
+    );
 });
 
 // -- refine-settings-ux-and-prompt-variables §9 (save-behaviour

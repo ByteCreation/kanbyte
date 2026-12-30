@@ -51,6 +51,17 @@ const BASIC_AUTH_USER: &str = "opencode";
 /// names; env-only per reviewer N2).
 const PASSWORD_ENV_VARS: [&str; 2] = ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"];
 
+/// The ONE general degradation warning (surface-model-retrieval-failures
+/// Batch 2, design decision 10 — the owner's copy, typo-corrected): EVERY
+/// degradation mode (empty-for-entered-dir / empty-unscoped / unreachable)
+/// carries this string. The directory-specific explanation + the manual-entry
+/// clause DROP (the UI suffixes carry the sign-post exactly once — decision
+/// 11); the raw error detail drops from the UI (the `tracing::warn!` in
+/// `discover_models` keeps it server-side — decision 9). "OpenCode API URL"
+/// matches the registry label (settings.rs) exactly. The wire shape is
+/// UNCHANGED: `warning` stays `Option<String>` (None on success).
+const MODEL_DEGRADATION_WARNING: &str = "The model list cannot be retrieved at this time. Refresh the list to try again, or check the OpenCode API URL is valid.";
+
 /// The reqwest-backed [`SessionDriver`]: drives an OpenCode server's sessions.
 #[derive(Clone)]
 pub struct OpenCodeAdapter {
@@ -199,20 +210,17 @@ impl OpenCodeAdapter {
                     models = list.iter().filter_map(map_model_info).collect();
                 }
                 if models.is_empty() {
-                    warning = Some(match directory {
-                        Some(_) => "the OpenCode server returned no models for the entered project directory — \
-                            check the path (a typo'd or stale directory answers empty); you can still enter a model manually"
-                            .to_string(),
-                        None => "the OpenCode server returned no models — you can still enter a model manually"
-                            .to_string(),
-                    });
+                    // The GENERAL copy for every degradation mode (Batch 2
+                    // decision 9 — the variant split drops; the directory
+                    // context lives in the server log, not the UI).
+                    warning = Some(MODEL_DEGRADATION_WARNING.to_string());
                 }
             }
             Err(error) => {
+                // The raw error detail STAYS here (the log home — Batch 2
+                // decision 9); the UI carries only the general copy.
                 tracing::warn!(%error, "model discovery could not reach the OpenCode server — degrading to an empty listing");
-                warning = Some(format!(
-                    "the OpenCode server is unreachable for model discovery — you can still enter a model manually: {error}"
-                ));
+                warning = Some(MODEL_DEGRADATION_WARNING.to_string());
             }
         }
 
@@ -747,8 +755,8 @@ mod tests {
         assert!(discovery.models.is_empty());
         let warning = discovery.warning.expect("the empty-for-entered-dir warning");
         assert!(
-            warning.contains("project directory"),
-            "the warning names the entered dir (the typo'd/stale-dir safety net): {warning}"
+            warning.contains("The model list cannot be retrieved"),
+            "the warning is the GENERAL copy (Batch 2 decision 10 — every degradation mode carries the one string): {warning}"
         );
     }
 

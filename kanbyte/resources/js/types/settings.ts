@@ -50,8 +50,9 @@ export interface DiscoveredModel {
 
 /** The `GET /api/models` response — the model listing, the server's default
  *  model (raw Model.Info, readable-only), the location the listing is scoped
- *  to, and a warning when the listing degraded (unreachable server /
- *  empty-for-entered-dir — never a dead end: manual entry stays available). */
+ *  to, and a warning when the listing degraded. Batch 2 (decision 10): the
+ *  warning is the ONE GENERAL copy for every degradation mode (unreachable
+ *  server / empty listing) — never a dead end: manual entry stays available. */
 export interface ModelDiscovery {
     models: DiscoveredModel[];
     default: Record<string, unknown> | null;

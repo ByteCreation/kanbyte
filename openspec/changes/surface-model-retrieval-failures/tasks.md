@@ -60,7 +60,7 @@ bounded automatic retry on landing — "can't go in an infinate error loop."
 design.md decisions 8-16. CAUTION: `live_spawn = true` is seeded — do NOT launch
 agents/runs (copy + retry are UI/proxy-level; spawn-off).
 
-- [ ] 4.1 **Unify the backend warning to ONE general string** —
+- [x] 4.1 **Unify the backend warning to ONE general string** —
   `src/infra/opencode/mod.rs` `discover_models` (:202-215): the three variants
   (empty-for-entered-dir / empty-unscoped / unreachable-with-raw-error) become
   ONE: "The model list cannot be retrieved at this time. Refresh the list to try
@@ -69,14 +69,14 @@ agents/runs (copy + retry are UI/proxy-level; spawn-off).
   manual-entry clause (the UI suffixes carry it — decision 11) + the raw `{error}`
   detail (the `tracing::warn!` at :212 already logs it — decision 9). The wire
   shape is UNCHANGED (`warning` stays `Option<String>`; None on success).
-- [ ] 4.2 **Verify the three consumers carry the general copy without doubling** —
+- [x] 4.2 **Verify the three consumers carry the general copy without doubling** —
   the settings row (`Settings.tsx:605-608`: "{warning} Manual entry stays
   available — type providerID/modelID above."), the wizard (`Setup.tsx:280-286`:
   "...below."), the CLI (`console/setup.rs:61-62`: "discovery: {warning}" — the
   choice-menu sentinel already offers manual entry, :8; the builder may adapt the
   CLI phrasing within the general intent). The doubled sentence is GONE (the
   backend no longer ends with "you can still enter a model manually").
-- [ ] 4.3 **The bounded landing retry** — `Settings.tsx`: when the INITIAL mount
+- [x] 4.3 **The bounded landing retry** — `Settings.tsx`: when the INITIAL mount
   fetch (`loadModels`, :1467-1497; the mount effect :1500-1502) fails (any error-state mode: non-ok / network /
   empty), fire EXACTLY ONE automatic in-place retry (the same `loadModels` path;
   `modelsRetrying` covers the flight). The retry NEVER retries itself; no periodic
@@ -84,13 +84,13 @@ agents/runs (copy + retry are UI/proxy-level; spawn-off).
   user acts. Manual refresh stays unbounded (explicit user action). Mechanism (a
   guard flag vs a one-shot effect) = the builder's call; the OBSERVABLE is pinned
   (design.md decision 12: at most one automatic attempt per page load).
-- [ ] 4.4 **Pin updates (owner-ruling, NOT regressions)** —
+- [x] 4.4 **Pin updates (owner-ruling, NOT regressions)** —
   `tests/api_models.rs:113-116`: the `warning.contains("project directory")`
   assertion UPDATES to the general copy (the warning-presence assertion at :98
   survives); `e2e/settings.spec.ts:1498`: the `toContainText('the OpenCode server
   is unreachable')` assertion UPDATES to the general copy. The setup wizard's
   `setup.spec.ts:84` leg is visibility-only — UNTOUCHED.
-- [ ] 4.5 **Batch 2 e2e legs** (additive; spawn-off; strays 0/0): (a) the landing
+- [x] 4.5 **Batch 2 e2e legs** (additive; spawn-off; strays 0/0): (a) the landing
   retry — inject a failing `page.route('**/api/models')` fulfil + count requests:
   mount → initial fetch + EXACTLY ONE automatic retry (2 requests), no third;
   (b) terminal failure — both fail → the amber error + refresh icon stand, NO
@@ -99,7 +99,7 @@ agents/runs (copy + retry are UI/proxy-level; spawn-off).
   clears; (d) manual refresh — after the terminal error, one click = one re-fetch
   (no auto-chain); (e) the general copy — the passive warning reads it on the
   settings row (no directory talk, no doubling).
-- [ ] 4.6 Gates — **cargo APPLIES** (§4.1 touches src/: E-gate test + clippy + fmt
+- [x] 4.6 Gates — **cargo APPLIES** (§4.1 touches src/: E-gate test + clippy + fmt
   green — the amended claim); `npm run types:check` + `npm run check` +
   `npm run build` clean (build before Playwright); Playwright spawn-off green (the
   updated + new legs, no regression); strays 0/0 before AND after; `openspec
