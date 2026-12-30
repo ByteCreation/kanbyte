@@ -2,6 +2,7 @@ import { Head, router } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ActionToasts } from '../components/board/ActionToasts';
+import { DirectoryPickerButton } from '../components/board/DirectoryPickerButton';
 import { MoonIcon, RefreshIcon, SunIcon, XIcon } from '../components/board/icons';
 import { Badge } from '../components/ui/Badge';
 import { BrandLogo } from '../components/ui/BrandLogo';
@@ -464,13 +465,28 @@ function SettingDraft({
                                 ))}
                             </SelectInput>
                         ) : (
-                            <TextInput
-                                type="text"
-                                value={draft}
-                                onChange={(event) => onDebouncedSave(setting.key, event.target.value)}
-                                className="w-64"
-                                aria-label={`${setting.label} value`}
-                            />
+                            <>
+                                <TextInput
+                                    type="text"
+                                    value={draft}
+                                    onChange={(event) => onDebouncedSave(setting.key, event.target.value)}
+                                    className="w-64"
+                                    aria-label={`${setting.label} value`}
+                                />
+                                {/* The directory picker (enforce-config-dependencies
+                                    Batch F): the project_dir row's folder-icon
+                                    button (ADJACENT — the model-picker precedent;
+                                    decision 21). The pick populates the input and
+                                    the row's debounce save then carries it — the
+                                    SAME contract as manual typing (populate, NOT
+                                    auto-save by the picker itself). */}
+                                {setting.key === 'project_dir' && (
+                                    <DirectoryPickerButton
+                                        onPicked={(path) => onDebouncedSave(setting.key, path)}
+                                        messageTestId="settings-project-picker-message"
+                                    />
+                                )}
+                            </>
                         )}
                         {/* The discovered-models picker (add-file-driven-config
                             D8): alongside manual entry — the pick writes the
@@ -2116,6 +2132,40 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                                                         {flushReport}
                                                     </p>
                                                 )}
+                                            </div>
+                                        )}
+
+                                        {/* The Project info section (enforce-config-
+                                        dependencies Batch F task 7.5): the short-and-
+                                        sweet orientation copy — the three PINNED facts
+                                        (the docroot / the settings file tier / the
+                                        prompt-file path). Guidance, NOT a gate (the
+                                        guidance-never-gate doctrine — the picker + the
+                                        manual input remain the paths to set
+                                        project_dir); dark-mode correct. */}
+                                        {activeGroup.name === 'Project' && (
+                                            <div className="mt-6" data-testid="settings-project-info">
+                                                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                                                    About the project folder
+                                                </h3>
+                                                <ul className="list-disc space-y-1 pl-4 text-sm text-zinc-600 dark:text-zinc-400">
+                                                    <li>
+                                                        The project folder is the docroot{' '}
+                                                        <code className="text-xs">project_dir</code> points at —
+                                                        prompts, workspaces, and the production files live under it.
+                                                    </li>
+                                                    <li>
+                                                        <code className="text-xs">kanbyte.env</code> is the settings
+                                                        file tier — your overrides persist there.
+                                                    </li>
+                                                    <li>
+                                                        Prompt files are saved at{' '}
+                                                        <code className="text-xs">
+                                                            &lt;project_dir&gt;/kanbyte/prompts/&lt;stage&gt;.md
+                                                        </code>
+                                                        .
+                                                    </li>
+                                                </ul>
                                             </div>
                                         )}
                                     </section>

@@ -3,7 +3,10 @@
 // the guidance dialog (direct save + persistent dismissal + free browsing),
 // the wizard copy, the prerequisite-set lift, the ticket-creation gate, and
 // the amber header indicator — PLUS the three Batch E legs (dark-mode dialog
-// title + "!"-reopen there, essential-first nav pin, amber essential note).
+// title + "!"-reopen there, essential-first nav pin, amber essential note)
+// PLUS the three Batch F legs (the picker's graceful failure on both inputs +
+// the Project-pane info section; the picker's SUCCESS path rides the cargo
+// hermetic tests — Playwright cannot drive a real OS dialog).
 // Spawn-off throughout (KANBYTE_LIVE_SPAWN=false
 // at boot; no agents, no herdr — the dialog + indicator are UI-only and the
 // fail-soft spawn is never exercised).
@@ -94,13 +97,16 @@ test('the prompts-door refusal carries the actionable message + the settings lin
     await expect(status).toContainText('project_dir', { timeout: 10_000 });
     const link = status.getByRole('link', { name: 'Set Project directory' });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute('href', '/settings?section=agent-runtime');
+    // Batch F: project_dir lives in its OWN "Project" group — the refusal's
+    // section slug follows the registry (the link's destination is the Project
+    // section now, not Agent runtime).
+    await expect(link).toHaveAttribute('href', '/settings?section=project');
 
     // The link navigates (a REAL anchor — full navigation; the section param
     // applies on the settings page's mount).
     await link.click();
-    await expect(page).toHaveURL(/section=agent-runtime/);
-    await expect(page.getByTestId('settings-pane-agent-runtime')).toBeVisible();
+    await expect(page).toHaveURL(/section=project/);
+    await expect(page.getByTestId('settings-pane-project')).toBeVisible();
     // The failed PUT wrote nothing (the refusal lands BEFORE the write).
 });
 
@@ -222,7 +228,7 @@ test('the ticket-creation gate blocks then proceeds with sign-posting (config-de
     });
     await expect(page.getByTestId('new-brief-config-refusal-link')).toHaveAttribute(
         'href',
-        '/settings?section=agent-runtime',
+        '/settings?section=project',
     );
 
     // The backend refuses outright (the parity door — no UI bypass), with the
@@ -323,22 +329,24 @@ test('the guidance dialog title is legible in dark mode and the "!" reopens it t
     }
 });
 
-test('the essential-carrying group pins to the TOP of the Settings nav — the default arrival stays Appearance (Batch E 6.3/6.7)', async ({
+test('the essential-carrying group pins to the TOP of the Settings nav — the default arrival stays Appearance (Batch E 6.3 + Batch F 7.1)', async ({
     page,
 }) => {
     await page.goto('/settings');
 
     // The pin is STRUCTURAL (regardless of the essential set's state) and
-    // data-driven off the serialized `essential` field: Agent runtime (the
-    // group carrying project_dir) leads; registry order is preserved among
-    // the rest; Prompts stays immediately before Developer (the invariant).
+    // data-driven off the serialized `essential` field: Batch F lifted
+    // project_dir into its OWN "Project" group — the essential-carrying group
+    // that leads the nav now. Registry order is preserved among the rest;
+    // Prompts stays immediately before Developer (the invariant).
     const navButtons = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
-    await expect(navButtons).toHaveCount(5);
-    await expect(navButtons.nth(0)).toHaveAttribute('data-testid', 'settings-nav-agent-runtime');
+    await expect(navButtons).toHaveCount(6);
+    await expect(navButtons.nth(0)).toHaveAttribute('data-testid', 'settings-nav-project');
     await expect(navButtons.nth(1)).toHaveAttribute('data-testid', 'settings-nav-appearance');
-    await expect(navButtons.nth(2)).toHaveAttribute('data-testid', 'settings-nav-agents');
-    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-prompts');
-    await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-developer');
+    await expect(navButtons.nth(2)).toHaveAttribute('data-testid', 'settings-nav-agent-runtime');
+    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-agents');
+    await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-prompts');
+    await expect(navButtons.nth(5)).toHaveAttribute('data-testid', 'settings-nav-developer');
 
     // The pin is a NAV-order change, NOT an arrival change: Appearance stays
     // the default-on-arrival section (settings.spec's invariant).
@@ -355,7 +363,8 @@ test('an unset essential setting carries the amber "has to be filled in" note, w
     // computed color proves the dark-mode correctness.
     await apiPut(request, '/api/settings/theme', { value: 'dark' });
     try {
-        await page.goto('/settings?section=agent-runtime');
+        // Batch F: the project_dir row lives in the PROJECT pane now.
+        await page.goto('/settings?section=project');
         const note = page.getByTestId('settings-essential-note-project_dir');
         await expect(note).toBeVisible();
         await expect(note).toHaveText('Essential — has to be filled in');
@@ -369,4 +378,79 @@ test('an unset essential setting carries the amber "has to be filled in" note, w
     } finally {
         await apiDelete(request, '/api/settings/theme').catch(() => undefined);
     }
+});
+
+// --- Batch F (the Project group + directory picker + info section, tasks
+// 7.5/7.7) — additive legs. The picker's SUCCESS path (the real OS dialog) is
+// pinned by the cargo hermetic fake-binary tests (src/infra/picker.rs) —
+// Playwright cannot drive a real OS dialog (honest scope); the e2e server runs
+// with a SANITIZED PATH (webserver.sh — NOTE 2: every ladder rung missing), so
+// the legs below assert the GRACEFUL FAILURE path + the icon presence. ------
+
+test('the guidance dialog input carries the picker, which degrades gracefully when unavailable (Batch F 7.4/7.7)', async ({
+    page,
+    request,
+}) => {
+    await apiDelete(request, '/api/settings/project_dir');
+    await page.goto('/');
+
+    const dialog = page.getByTestId('essential-setup-dialog');
+    await expect(dialog).toBeVisible();
+    // The folder-icon button rides the dialog's project_dir input (BOTH
+    // inputs carry the affordance — the universal scope).
+    const picker = dialog.getByTestId('directory-picker-button');
+    await expect(picker).toBeVisible();
+    await expect(picker).toHaveAttribute('aria-label', 'Select project directory…');
+
+    // The click → the pending state → the GRACEFUL outcome (the e2e server's
+    // sanitized PATH: every ladder rung missing): a gentle message + the
+    // input UNCHANGED (the manual input stays fully available — the picker is
+    // a convenience, never the only door). No crash, no navigation.
+    await picker.click();
+    const message = dialog.getByTestId('essential-setup-picker-message');
+    await expect(message).toBeVisible({ timeout: 10_000 });
+    await expect(message).toContainText('manually');
+    await expect(page.getByTestId('essential-setup-project-dir')).toHaveValue('');
+});
+
+test('the Project section row carries the picker, which degrades gracefully when unavailable (Batch F 7.4/7.7)', async ({
+    page,
+}) => {
+    await page.goto('/settings?section=project');
+
+    const pane = page.getByTestId('settings-pane-project');
+    await expect(pane).toBeVisible();
+    const row = pane.getByTestId('settings-row-project_dir');
+    await expect(row).toBeVisible();
+    // The picker rides the project_dir row (the model-picker precedent —
+    // adjacent in the row's control cluster).
+    const picker = row.getByTestId('directory-picker-button');
+    await expect(picker).toBeVisible();
+    await expect(picker).toHaveAttribute('aria-label', 'Select project directory…');
+
+    // The click → the GRACEFUL outcome (sanitized PATH): the message + the
+    // input value UNCHANGED (whatever the resolved value is — the picker
+    // neither populates nor clears on failure).
+    const input = row.getByRole('textbox');
+    const before = await input.inputValue();
+    await picker.click();
+    const message = pane.getByTestId('settings-project-picker-message');
+    await expect(message).toBeVisible({ timeout: 10_000 });
+    await expect(message).toContainText('manually');
+    await expect(input).toHaveValue(before);
+});
+
+test('the Project pane carries the short-and-sweet info section with the pinned facts (Batch F 7.5/7.7)', async ({
+    page,
+}) => {
+    await page.goto('/settings?section=project');
+
+    const info = page.getByTestId('settings-project-info');
+    await expect(info).toBeVisible();
+    // The three PINNED facts (the lane's wording within them): the docroot /
+    // the settings file tier / the prompt-file path. Guidance copy — no gate.
+    await expect(info).toContainText('the docroot');
+    await expect(info).toContainText('prompts, workspaces, and the production files live under it');
+    await expect(info).toContainText('the settings file tier');
+    await expect(info).toContainText('<project_dir>/kanbyte/prompts/<stage>.md');
 });

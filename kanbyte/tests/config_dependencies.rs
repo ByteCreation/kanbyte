@@ -86,7 +86,7 @@ async fn the_prompts_write_doors_refuse_actionably_while_project_dir_is_unset(ap
     // The structured additive body — the link's key/label/section.
     assert_eq!(body["prerequisite"]["key"], "project_dir");
     assert_eq!(body["prerequisite"]["label"], "Project directory");
-    assert_eq!(body["prerequisite"]["section"], "Agent runtime");
+    assert_eq!(body["prerequisite"]["section"], "Project");
 
     // The restore-default door: the SAME unified refusal.
     let response = app.post("/api/prompts/brief/restore-default").await;
@@ -120,15 +120,15 @@ async fn the_ticket_creation_gate_refuses_while_project_dir_is_unset(app: Applic
     response.assert_status(422);
     let body = response.json();
     // The ticket door's own pinned wording (the label form — design.md
-    // §Sign-posting), + the structured body (the link to the Agent runtime
-    // section).
+    // §Sign-posting), + the structured body (the link to the Project section —
+    // Batch F's group).
     assert_eq!(
         body["message"],
         "you must set the project directory before tickets can be created"
     );
     assert_eq!(body["prerequisite"]["key"], "project_dir");
     assert_eq!(body["prerequisite"]["label"], "Project directory");
-    assert_eq!(body["prerequisite"]["section"], "Agent runtime");
+    assert_eq!(body["prerequisite"]["section"], "Project");
 
     // No ticket was created (the gate slots in BEFORE create_brief).
     let tickets = app.get("/api/tickets").await.assert_ok().json();

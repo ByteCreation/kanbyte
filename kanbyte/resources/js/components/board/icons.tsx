@@ -248,3 +248,25 @@ export function GearIcon({ className = 'h-4 w-4' }: IconProps) {
         </svg>
     );
 }
+
+// The directory folder (enforce-config-dependencies Batch F): the picker
+// affordance beside the project_dir inputs — consistent with the set
+// (stroke currentColor, the GearIcon family's 1.8 weight).
+export function FolderIcon({ className = 'h-4 w-4' }: IconProps) {
+    return (
+        <svg
+            className={className}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            aria-hidden="true"
+        >
+            <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M3.5 7.25A1.75 1.75 0 0 1 5.25 5.5h3.44c.464 0 .91.184 1.237.512l1.061 1.061c.328.328.773.512 1.237.512h6.525A1.75 1.75 0 0 1 20.5 9.337v8.413a1.75 1.75 0 0 1-1.75 1.75H5.25a1.75 1.75 0 0 1-1.75-1.75V7.25Z"
+            />
+        </svg>
+    );
+}

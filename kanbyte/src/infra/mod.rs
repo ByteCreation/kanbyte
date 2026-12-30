@@ -6,5 +6,6 @@
 pub mod conf;
 pub mod herdr;
 pub mod opencode;
+pub mod picker;
 pub mod sqlite;
 pub mod sse;

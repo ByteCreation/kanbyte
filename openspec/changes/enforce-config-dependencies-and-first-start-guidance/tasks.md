@@ -209,7 +209,7 @@ picker mechanism is a SERVER-SIDE native dialog (browser-first is NOT POSSIBLE �
 design.md §Batch F). FRONTEND + BACKEND: cargo (the endpoint + the registry move) +
 npm build + Playwright (the icon/inputs/info section).
 
-- [ ] 7.1 **The "Project" registry group + the project_dir move** —
+- [x] 7.1 **The "Project" registry group + the project_dir move** —
   `src/domain/settings.rs`: add an explicit `Self::ProjectDir => "Project"` arm to
   `group()` (project_dir moves off the "Agent runtime" default arm); add a
   "Project" entry to `group_description()` (the `every_registry_group_carries_a_
@@ -221,7 +221,7 @@ npm build + Playwright (the icon/inputs/info section).
   (`e2e/config-dependencies.spec.ts:95-101, :223`) ?section=agent-runtime →
   ?section=project; correct any stale "Agent runtime today" wording. Cargo feature
   test: project_dir's group is "Project"; the refusal carries section "project".
-- [ ] 7.2 **The directory-picker endpoint (CROSS-PLATFORM)** — a focused
+- [x] 7.2 **The directory-picker endpoint (CROSS-PLATFORM)** — a focused
   sub-resource handler (per AGENTS.md handler discipline): spawns the platform's
   native dialog utility via a per-OS ladder (LINUX: `zenity --file-selection
   --directory` → `kdialog --getexistingdirectory` → `yad`; MACOS: `osascript
@@ -236,9 +236,9 @@ npm build + Playwright (the icon/inputs/info section).
   failure (tool unavailable → graceful), + unit-level dispatch tests for the
   per-OS ladder. The local-browsing premise is recorded (the dialog appears on the
   SERVER's screen — faithful when browser + server share a host).
-- [ ] 7.3 **FolderIcon** — a new glyph in `icons.tsx` (consistent with the icon
+- [x] 7.3 **FolderIcon** — a new glyph in `icons.tsx` (consistent with the icon
   set — GearIcon/RefreshIcon family); dark-mode correct.
-- [ ] 7.4 **The picker icon on BOTH project_dir inputs** — `EssentialSetupDialog.
+- [x] 7.4 **The picker icon on BOTH project_dir inputs** — `EssentialSetupDialog.
   tsx` (the dialog input) + `Settings.tsx` (the Project section's project_dir row):
   a folder-icon BUTTON to the right of the input (adjacent flex-row or a wrapper —
   TextInput has no adornment slot; builder's call), a real button + accessible name
@@ -247,17 +247,17 @@ npm build + Playwright (the icon/inputs/info section).
   Save — populate, NOT auto-save), graceful on cancel/failure (the manual input
   stays available). Dark-mode correct. (Scope: BOTH — the owner's two briefs confirm
   dialog + settings row.)
-- [ ] 7.5 **The Project pane info section** — a short-and-sweet info section in the
+- [x] 7.5 **The Project pane info section** — a short-and-sweet info section in the
   Project pane stating the PINNED facts (wording the builder's call within them):
   (a) the project folder is the docroot project_dir points at (prompts, workspaces,
   production files live under it); (b) kanbyte.env is the settings file tier where
   overrides persist; (c) prompt files are saved at `<project_dir>/kanbyte/prompts/
   <stage>.md`. Guidance copy — NO gate; dark-mode correct.
-- [ ] 7.6 **Update this change's GLOSSARY entries** — record the picker + the
+- [x] 7.6 **Update this change's GLOSSARY entries** — record the picker + the
   Project group (extend an entry or add a Directory-picker / Project-group entry —
   add-only; this change's own entries, the Batch E §6.6 precedent). Correct any
   stale "Agent runtime" naming for project_dir.
-- [ ] 7.7 **Batch F e2e legs** (additive; spawn-off; strays 0/0): the Project group
+- [x] 7.7 **Batch F e2e legs** (additive; spawn-off; strays 0/0): the Project group
   leads the nav + the refusal links to ?section=project; the icon's presence on both
   inputs + the GRACEFUL FAILURE path (the picker is unavailable in the test
   environment → a graceful message + the input unchanged); the info section renders

@@ -66,9 +66,10 @@ matrix in the same change as every API change — together with
 | Settings — Agents group (add-agent-registry) — registry rows + inline add/edit/disable (thin-client pattern: reload after writes); the `agent.default_assigned` key picks the default assigned agent (validated against the ENABLED pool on save — a non-pool name refuses 422) | `GET /api/agents` (agents:read) + `POST /api/agents` (agents:write) + `PATCH /api/agents/{name}` (agents:write) + `DELETE /api/agents/{name}` (agents:write); the default via `PUT` / `DELETE /api/settings/{key}` with key `agent.default_assigned` (settings:write) | any (404 unknown agent; 422 duplicate name / invalid field shape / non-pool default; 403 insufficient scope — no state change) | the registry row created / merged / removed; the settings override upserted / cleared | `agent_registry_changed` (ticketless; `{action, name, fields}` — the changed fields only on update; D2) + `config_changed` for the settings key | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_agents::a_post_registers_an_agent_and_audits_it`, `api_agents::a_patch_merges_and_audits_the_changed_fields`, `api_agents::a_delete_removes_and_audits_and_an_unknown_404s_without_an_event`, `api_agents::invalid_fields_refuse_with_422` |
 | Settings — model picker (add-file-driven-config D8) — the `opencode_model` row's discovered-models picker, shared with the first-start wizard's step 2 | `GET /api/models` (settings:read), optional `?directory=…&api_url=…` (the wizard passes the ENTERED values — not yet saved; the Settings picker omits them and reads the resolved settings) | any (403 insufficient scope) | none (read-only proxy of the OpenCode model listing + default; no caching) | none | n/a (read) | `api_models::the_models_endpoint_reads_the_pinned_envelope`, `api_models::the_models_endpoint_degrades_gracefully_when_unreachable`, `api_models::the_models_endpoint_warns_on_an_empty_listing_for_the_entered_dir` |
 | Settings — flush config cache (add-file-driven-config D3/D8) — the Developer group's flush-config-cache button: a hand-edited kanbyte.env reaches the running app only through the flush (the cache is read-once; there is no file watcher) | `POST /api/settings/flush-cache` (settings:write) | any (403 insufficient scope) | kanbyte.env re-read into the config cache; `{reloaded, warnings}` — never a hard failure (a missing file reports `reloaded: false` + a warning) | none (a cache refresh, not a settings change — no audit) | n/a (no event) | `api_settings::the_flush_cache_endpoint_rereads_a_hand_edited_kanbyte_env`, `api_settings::the_flush_cache_endpoint_reports_a_missing_file_gracefully` |
+| Settings — directory picker (enforce-config-dependencies Batch F) — the folder-icon button beside the project_dir inputs (the guidance dialog + the Project section row — BOTH inputs, universal scope) opens the platform's NATIVE OS directory dialog server-side (browser-first is NOT POSSIBLE — design.md §Batch F records the verdict; LINUX: zenity→kdialog→yad ladder, MACOS: osascript choose-folder, WINDOWS: PowerShell FolderBrowserDialog) and returns the chosen ABSOLUTE path (POPULATE, NOT auto-save — the owner still presses Save); a UI affordance, NOT agent-facing (the dialog appears on the SERVER HOST's display — the local-browsing premise, decision 22; AGENT_API.md gains nothing — recorded reasoning) | `POST /api/settings/pick-folder` (settings:write — the settings-adjacent affordance, the flush-cache precedent) | any (403 insufficient scope — no state change); the outcome ladder is graceful, never a 5xx: cancel → `cancelled` (no error — deliberate), tool missing / dialog fails → `unavailable` (the manual input stays fully available — the picker is a convenience, never the only door), the server-side bound expires → `timed_out` | none (the picker returns a STRING; the save that follows rides `PUT /api/settings/{key}` + the existing validation) | none (a picker result is not a config change — no audit; the save that follows rides `config_changed`) | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) — a UI affordance; an agent caller gets nothing usable (the dialog appears on the server host's display) | the hermetic fake-binary unit tests in `src/infra/picker.rs` (success / cancel / missing tool / dialog failure / timeout + the per-OS ladder dispatch shape), `api_picker::the_picker_endpoint_degrades_gracefully_without_a_display` (headless-guarded), `api_picker::the_picker_endpoint_refuses_an_insufficient_scope_before_any_dialog` |
 | Settings — Prompts section (add-stage-prompt-files; the per-stage model selector landed with refine-settings-prompts-and-stage-models) — dedicated pane (NOT a registry group — prompts are files, not kanbyte.env keys, so they carry no `SettingKey`); nav item BEFORE Developer (the Developer-last invariant); six stages in flow order, each with its source badge (`project`/`default`), a markdown editor, a per-stage MODEL selector (the discovered models + a "Use default" fall-through option — reusing the page-level `GET /api/models` discovery), Save, and Restore default; helper text names `<project_dir>/kanbyte/prompts/` + the version-control story | `GET /api/prompts` + `GET /api/prompts/{stage}` (prompts:read) + `PUT /api/prompts/{stage}` + `POST /api/prompts/{stage}/restore-default` (prompts:write) — the parity endpoints, no human-only path; the wire shape carries the model (`content` + `model`, null when unset; the pick writes `providerID/modelID`, empty = unset) | `project_dir` set (writes 422 otherwise — the prompts live in the project's files); 422 unknown stage / malformed stage model (the registry's ONE pin rule); 403 insufficient scope | the project's `<project_dir>/kanbyte/prompts/<stage>.md` written (directory + file created as needed; the model persists in the file's F1-A frontmatter `model:` key); restore is CONTENT-ONLY (the stock content lands IN the file — the file remains, source badge reads `project` — the model selection is PRESERVED); resolution is uncached (the next trigger uses the edit) | none (file writes — the project's git history is the version log; the retired `stage_prompt_version_appended` kind is gone) | request channel (UI ⇒ `human-UI`; scoped token ⇒ its channel) | `api_prompts::the_index_lists_every_stage_resolved_with_its_source`, `api_prompts::a_project_file_customizes_its_stage_and_the_source_reads_project`, `api_prompts::a_put_writes_the_project_file_and_the_next_read_reflects_it`, `api_prompts::restore_default_writes_the_stock_content_into_the_project_file`, `api_prompts::the_read_paths_serve_the_model_alongside_content`, `api_prompts::a_put_with_a_model_writes_the_frontmatter`, `api_prompts::a_put_without_a_model_clears_the_frontmatter`, `api_prompts::restore_default_preserves_the_stage_model`, `api_prompts::the_prompt_write_pilot_ui_and_agent_paths_differ_only_in_actor` |
 
-27 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
+28 rows: every control mapped to ≥1 endpoint — the Update control's dedicated
 endpoint (`POST /api/tickets/{reference}/update-prompt`) landed in the
 adjudicated E2-FLAG-1 follow-up (see "Flagged gaps" for the resolved record);
 the settings + theme rows landed with add-settings-page (the theme toggle was
@@ -81,7 +82,10 @@ model-picker + flush-cache rows landed with add-file-driven-config (the
 Developer group's config-cache flush); the Stage prompts section row landed
 with add-stage-prompt-files (the settings pane's Save / Restore default + the
 resolved reads — the prompts resource's first UI consumer, so its rows gained
-a UI mapping and left the agent-API-only list).
+a UI mapping and left the agent-API-only list); the directory-picker row
+landed with enforce-config-dependencies Batch F (the project_dir inputs'
+folder-icon button — a UI affordance, not agent-facing: the dialog appears on
+the server host's display).
 
 ## Reverse coverage
 
@@ -126,6 +130,7 @@ documented agent-API-only capability. Scope = the route's `require_scope`.
 | `DELETE /api/settings/{key}` | settings:write | settings page clear/reset (removes the kanbyte.env entry — falls back to the built-in default) + agent clears (dual) |
 | `GET /api/models` | settings:read | the settings model picker + the first-start wizard's discovery (dual; add-file-driven-config D8) — proxies the OpenCode model listing + default through kanbyte (the password stays env-only server-side) |
 | `POST /api/settings/flush-cache` | settings:write | the settings Developer group's flush-config-cache button (add-file-driven-config D3/D8) — re-reads a hand-edited kanbyte.env into the config cache (no file watcher) |
+| `POST /api/settings/pick-folder` | settings:write | the folder-icon button beside the project_dir inputs (the guidance dialog + the Project section — enforce-config-dependencies Batch F): the platform's native OS directory dialog, server-side (browser-first is NOT POSSIBLE — design.md §Batch F); a UI affordance — NOT agent-facing (the dialog appears on the SERVER HOST's display — the local-browsing premise, decision 22) |
 | `GET /api/agents` | agents:read | the settings Agents group listing + the board Assign dropdown's source (dual; add-agent-registry D1 — disabled entries included, the client filters the pool) |
 | `POST /api/agents` | agents:write | the settings Agents group's inline add (dual) |
 | `PATCH /api/agents/{name}` | agents:write | the settings Agents group's inline edit / disable (dual) |
@@ -260,17 +265,18 @@ is additive).
 
 ## Manual verification (E gate)
 
-- Route surface parsed from `src/routes/api.rs`: 48 scoped routes +
+- Route surface parsed from `src/routes/api.rs`: 49 scoped routes +
   `GET /api/version` (auth-group-exempt).
-- Verified route count: 49
-- Forward matrix: 27 rows — every control mapped to ≥1 endpoint (the Update
+- Verified route count: 50
+- Forward matrix: 28 rows — every control mapped to ≥1 endpoint (the Update
   control's dedicated endpoint landed in the adjudicated E2-FLAG-1
   follow-up; the settings + theme rows landed with add-settings-page; the
   Assign control, the G4-closure card avatar, and the settings Agents group
   landed with add-agent-registry; the launch-menu rows landed with
   add-session-recovery; the model picker + flush-cache landed with
   add-file-driven-config; the Stage prompts section landed with
-  add-stage-prompt-files).
+  add-stage-prompt-files; the directory picker landed with
+  enforce-config-dependencies Batch F).
   Control families mapped: board-ui R1 (board view), R2 (card anatomy +
   History dropdown), R3 (Create Spec, Create Tasks, Go, Update, Brief action,
   Red X delete), R4 (Review button), R5 (Green Light), R6 (todo
@@ -279,8 +285,9 @@ is additive).
   toggle (add-settings-page / add-theme-toggle D3), the Assign control +
   card avatar + settings Agents group (add-agent-registry), the model picker +
   flush-cache (add-file-driven-config D8/D3), the Stage prompts section
-  (add-stage-prompt-files).
-- Reverse coverage: all 49 endpoints mapped to a trigger (11 agent-API-only,
+  (add-stage-prompt-files), the directory picker (enforce-config-dependencies
+  Batch F — a UI affordance on the project_dir inputs, not agent-facing).
+- Reverse coverage: all 50 endpoints mapped to a trigger (11 agent-API-only,
   listed above; 1 framework route). The five add-agent-registry endpoints are
   all DUAL (the settings Agents group + the board Assign control write through
   the same doors agents do — decision 9); the two add-session-recovery

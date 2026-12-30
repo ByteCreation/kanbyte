@@ -12,6 +12,7 @@ pub mod serializers;
 pub mod settings;
 pub mod settings_flush;
 pub mod settings_page;
+pub mod settings_picker;
 pub mod setup_page;
 pub mod tickets;
 pub mod todos;

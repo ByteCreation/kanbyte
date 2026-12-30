@@ -20,11 +20,11 @@ async fn the_settings_page_renders_every_registry_item_resolved(app: Application
         .has_count("settings", 12)
         // Registry order: theme first, the secret at 8, the Agents-group item
         // at 9, live_spawn (the Developer group — add-developer-section-
-        // deep-links D1) at 10, and project_dir (add-file-driven-config D7)
-        // appended LAST at 11 — the positional pins stay stable, and the
-        // Developer group STILL renders as the last nav section (nav = one
-        // item per GROUP in first-appearance order; Agent runtime first
-        // appears at 1, before project_dir joins it).
+        // deep-links D1) at 10, and project_dir (add-file-driven-config D7;
+        // Batch F lifted it into its OWN "Project" group) appended LAST at 11
+        // — the positional pins stay stable, and the Developer group STILL
+        // renders as the last nav section (the essential-first pinning puts
+        // the Project group on TOP; registry order is unchanged).
         .equals("settings.0.key", "theme")
         .equals("settings.0.group", "Appearance")
         .equals("settings.0.value", json!(null))
@@ -39,7 +39,7 @@ async fn the_settings_page_renders_every_registry_item_resolved(app: Application
         .equals("settings.10.key", "live_spawn")
         .equals("settings.10.group", "Developer")
         .equals("settings.11.key", "project_dir")
-        .equals("settings.11.group", "Agent runtime")
+        .equals("settings.11.group", "Project")
         .equals("settings.11.type", "text")
         .equals("settings.11.value", json!(null))
         .equals("settings.11.source", "default");

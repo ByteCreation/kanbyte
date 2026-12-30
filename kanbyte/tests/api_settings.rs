@@ -126,13 +126,14 @@ async fn the_settings_endpoint_lists_every_registry_item_resolved(app: Applicati
         "unset ⇒ the pin chain falls through"
     );
 
-    // The project directory (add-file-driven-config D7): listed, text-typed,
-    // unset by default (the connection header ships without the docroot line).
+    // The project directory (add-file-driven-config D7; Batch F lifted it
+    // into its OWN "Project" group): listed, text-typed, unset by default
+    // (the connection header ships without the docroot line).
     let project_dir = settings
         .iter()
         .find(|item| item["key"] == "project_dir")
         .expect("project_dir is listed");
-    assert_eq!(project_dir["group"], "Agent runtime");
+    assert_eq!(project_dir["group"], "Project");
     assert_eq!(project_dir["type"], "text");
     assert_eq!(project_dir["source"], "default");
     assert!(project_dir["value"].is_null(), "unset ⇒ no docroot line");

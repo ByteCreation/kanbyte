@@ -50,24 +50,28 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(page.getByRole('heading', { name: 'Kanbyte', level: 1 })).toBeVisible();
     await expect(page.locator('header').getByText('Settings', { exact: true })).toBeVisible();
 
-    // The nav lists the registry's groups in registry order; the first
-    // section is active on arrival (marked for assistive technology).
+    // The nav lists the registry's groups — the essential-carrying "Project"
+    // group pins to the TOP (Batch E's data-driven pinning; Batch F lifted
+    // project_dir into it); the first section is active on arrival (marked for
+    // assistive technology).
+    await expect(page.getByTestId('settings-nav-project')).toBeVisible();
     await expect(page.getByTestId('settings-nav-appearance')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agent-runtime')).toBeVisible();
     await expect(page.getByTestId('settings-nav-agents')).toBeVisible();
     await expect(page.getByTestId('settings-nav-prompts')).toBeVisible();
     await expect(page.getByTestId('settings-nav-developer')).toBeVisible();
     await expect(page.getByTestId('settings-nav-appearance')).toHaveAttribute('aria-current', 'true');
-    // Developer is the LAST nav section (add-developer-section-deep-links D1:
-    // live_spawn sits at the END of the registry, so the group renders last);
-    // the dedicated Prompts section (add-stage-prompt-files; the display
-    // rename keeps the testids) renders
+    // Developer is the LAST nav section (add-developer-section-deep-links D1;
+    // the Batch E essential-first pinning keeps it last — the Project group
+    // leads ABOVE everything); the dedicated Prompts section
+    // (add-stage-prompt-files; the display rename keeps the testids) renders
     // immediately BEFORE it — the Developer-last invariant holds. Appearance
     // stays the default-on-arrival section.
     const navButtons = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button');
-    await expect(navButtons).toHaveCount(5);
-    await expect(navButtons.nth(3)).toHaveAttribute('data-testid', 'settings-nav-prompts');
-    await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-developer');
+    await expect(navButtons).toHaveCount(6);
+    await expect(navButtons.nth(0)).toHaveAttribute('data-testid', 'settings-nav-project');
+    await expect(navButtons.nth(4)).toHaveAttribute('data-testid', 'settings-nav-prompts');
+    await expect(navButtons.nth(5)).toHaveAttribute('data-testid', 'settings-nav-developer');
 
     // The active pane: heading = the group label, helper line = the group's
     // description, and the Appearance items render.
@@ -83,9 +87,9 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     await expect(page.getByTestId('settings-nav-agent-runtime')).toHaveAttribute('aria-current', 'true');
     await expect(page.getByTestId('settings-nav-appearance')).not.toHaveAttribute('aria-current', 'true');
 
-    // All eleven registry items render across the panes (D8 +
-    // add-agent-registry + add-developer-section-deep-links) — the runtime
-    // pane carries eight, the secret last there.
+    // All twelve registry items render across the panes (D8 +
+    // add-agent-registry + add-developer-section-deep-links + Batch F's
+    // Project group) — the runtime pane carries eight, the secret last there.
     for (const key of [
         'opencode_model',
         'opencode_api_url',
@@ -98,6 +102,13 @@ test('the gear affordance opens the settings shell with section nav and panes (r
     ]) {
         await expect(runtimePane.getByTestId(`settings-row-${key}`)).toBeVisible();
     }
+    // Batch F: project_dir homes its OWN "Project" pane (the registry move —
+    // the essential-first pinning puts it on TOP of the nav).
+    await page.getByTestId('settings-nav-project').click();
+    const projectPane = page.getByTestId('settings-pane-project');
+    await expect(projectPane.getByRole('heading', { name: 'Project', level: 2 })).toBeVisible();
+    await expect(projectPane.getByTestId('settings-pane-description')).not.toBeEmpty();
+    await expect(projectPane.getByTestId('settings-row-project_dir')).toBeVisible();
     await page.getByTestId('settings-nav-agents').click();
     await expect(page.getByTestId('settings-row-agent.default_assigned')).toBeVisible();
 
@@ -454,9 +465,10 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     // add-e2e-flow-suite task 7.3 — the UI door's COVERAGE counterpart to the
     // harness's Leg B API door: all eleven enterable registry keys (twelve
     // minus the env-only secret), each driven draft-then-save through its
-    // pane (Appearance: theme; Agent runtime: the eight; Developer:
+    // pane (Appearance: theme; Project: project_dir — Batch F's own group;
+    // Agent runtime: the seven; Agents: default_assigned; Developer:
     // live_spawn — add-developer-section-deep-links moved it out of the
-    // runtime pane; Agents: default_assigned), asserting ONE PUT per changed
+    // runtime pane), asserting ONE PUT per changed
     // field, the source badge flipping to file, and the value resolving. The
     // secret (opencode_password) stays listed-valueless-and-locked (D5).
     //
@@ -523,7 +535,17 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await expect(badge('theme')).toHaveText('file');
     expect(putCount).toBe(1);
 
-    // -- Agent runtime pane: the eight enterable keys (the secret excluded). --
+    // -- Project pane: project_dir (Batch F lifted it out of Agent runtime
+    // into its OWN group — the row renders in the Project pane; the nav pin
+    // puts that pane on TOP). --
+    await page.getByTestId('settings-nav-project').click();
+    await expect(page.getByTestId('settings-row-project_dir')).toBeVisible();
+    putCount = 0;
+    await page.getByLabel('Project directory value').fill(TARGETS.project_dir);
+    await expect(badge('project_dir')).toHaveText('file');
+    expect(putCount).toBe(1);
+
+    // -- Agent runtime pane: the seven enterable keys (the secret excluded). --
     await page.getByTestId('settings-nav-agent-runtime').click();
 
     // The boolean edits through the Switch (D4 — the resolved baseline is the
@@ -538,9 +560,8 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
     await page.getByLabel('Heartbeat timeout (seconds) value').fill(TARGETS.heartbeat_timeout_seconds);
     await page.getByLabel('Stall timeout (seconds) value').fill(TARGETS.stall_timeout_seconds);
     await page.getByLabel('Kanbyte API base value').fill(TARGETS.kanbyte_api_base);
-    await page.getByLabel('Project directory value').fill(TARGETS.project_dir);
 
-    // All eight badges flip to file IN PLACE (the client-side flip lands with
+    // All seven badges flip to file IN PLACE (the client-side flip lands with
     // each PUT — the debounced ones auto-wait through their ~1s idle window).
     for (const key of [
         'opencode_model',
@@ -550,12 +571,11 @@ test('every enterable key saves through its pane and resolves (row: settings)', 
         'stall_timeout_seconds',
         'high_thinking',
         'kanbyte_api_base',
-        'project_dir',
     ]) {
         await expect(badge(key)).toHaveText('file');
     }
-    // ONE PUT per changed field — eight fields, eight PUTs.
-    expect(putCount).toBe(8);
+    // ONE PUT per changed field — seven fields, seven PUTs.
+    expect(putCount).toBe(7);
 
     // The secret (D5): listed, valueless, and NOT editable here (no draft
     // control at all) — the coverage counterpart's locked-row assertion.

@@ -116,4 +116,15 @@ export HERDR_BIN="/nonexistent/herdr-kanbyte-e2e"
 export KANBYTE_PROJECT_DIR="${E2E_PROJECT_DIR:-$(pwd)/storage/app/e2e-project}"
 mkdir -p "$KANBYTE_PROJECT_DIR"
 
-exec "$BIN" serve --port "$PORT"
+# The directory picker (enforce-config-dependencies Batch F — the reviewer's
+# NOTE 2, test hygiene): the picker endpoint spawns the platform's NATIVE OS
+# dialog — on a dev host WITH a display, a suite click would pop a REAL dialog
+# on the owner's screen and block until the server-side bound. The serve
+# process runs with a SANITIZED PATH: every ladder rung (zenity/kdialog/yad)
+# is missing → the graceful degradation (the suite's picker legs assert the
+# graceful outcome + the unchanged input, never drive a real dialog). The
+# mechanism itself is pinned hermetically (the cargo fake-binary unit tests —
+# src/infra/picker.rs). Nothing else in the suite needs the server's PATH
+# (herdr is dead-pathed above, OpenCode rides the shim URL, live spawn is
+# off — the spawn guard in playwright.config.ts).
+exec env PATH=/nonexistent "$BIN" serve --port "$PORT"

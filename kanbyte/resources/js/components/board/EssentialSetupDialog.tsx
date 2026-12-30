@@ -5,6 +5,7 @@ import { performActionDetailed } from '../../lib/boardActions';
 import { Button } from '../ui/Button';
 import { CARD_FLOATING_CLASSES } from '../ui/Card';
 import { TextInput } from '../ui/TextInput';
+import { DirectoryPickerButton } from './DirectoryPickerButton';
 
 // The quick-essential-setup guidance dialog (enforce-config-dependencies —
 // the owner's "I've never seen this prompt"): while essential config
@@ -170,23 +171,40 @@ export function EssentialSetupDialog({ incomplete, reopenSignal }: Props) {
                         stays fully browsable until then. Set it now, or later in Settings.
                     </p>
                 </div>
-                <TextInput
-                    type="text"
-                    value={value}
-                    onChange={(event) => {
-                        setValue(event.target.value);
-                        setError(null);
-                    }}
-                    placeholder="/absolute/path/to/your/project"
-                    aria-label="Project directory"
-                    data-testid="essential-setup-project-dir"
-                    invalid={error !== null}
-                    error={error ?? undefined}
-                    errorTestId="essential-setup-error"
-                    autoFocus
-                    required
-                    className="w-full"
-                />
+                {/* The directory picker (enforce-config-dependencies Batch F):
+                    the folder-icon button inside the input's right edge (the
+                    relative wrapper + the pr-10 — decision 21; TextInput has
+                    no adornment slot). The pick POPULATES the input (the
+                    owner still presses Save below — populate, NOT auto-save);
+                    cancel/failure stay graceful (the manual input remains the
+                    universal door). */}
+                <div className="relative">
+                    <TextInput
+                        type="text"
+                        value={value}
+                        onChange={(event) => {
+                            setValue(event.target.value);
+                            setError(null);
+                        }}
+                        placeholder="/absolute/path/to/your/project"
+                        aria-label="Project directory"
+                        data-testid="essential-setup-project-dir"
+                        invalid={error !== null}
+                        error={error ?? undefined}
+                        errorTestId="essential-setup-error"
+                        autoFocus
+                        required
+                        className="w-full pr-10"
+                    />
+                    <DirectoryPickerButton
+                        onPicked={(path) => {
+                            setValue(path);
+                            setError(null);
+                        }}
+                        className="absolute right-1.5 top-0.5"
+                        messageTestId="essential-setup-picker-message"
+                    />
+                </div>
                 <div className="flex justify-end gap-2">
                     <Button variant="ghost" onClick={dismiss} data-testid="essential-setup-later">
                         Later

@@ -163,11 +163,12 @@ impl SettingKey {
     /// Every key in registry order (the page lists them in this order, grouped).
     /// `ProjectDir` APPENDS LAST (add-file-driven-config D7): the positional
     /// pins (tests/settings_page.rs) stay stable. The nav invariant is the
-    /// GROUP's first-appearance position, not the last item: `LiveSpawn`
-    /// (add-developer-section-deep-links D1) is the Developer group's only
-    /// item and first appears at index 10 — before `ProjectDir` joins the
-    /// Agent runtime group — so the Developer group STILL renders as the LAST
-    /// nav section.
+    /// GROUP's first-appearance position: `ProjectDir` now homes its OWN
+    /// "Project" group (enforce-config-dependencies Batch F), first appearing
+    /// at index 11 — the pure first-appearance order would trail Developer,
+    /// but the essential-first pinning (Batch E: the essential-carrying group
+    /// leads the nav; the Project group carries the essential set) places it
+    /// on TOP, so the Developer group STILL renders as the LAST nav section.
     pub const ALL: [SettingKey; 12] = [
         SettingKey::Theme,
         SettingKey::OpencodeModel,
@@ -229,6 +230,11 @@ impl SettingKey {
             Self::Theme => "Appearance",
             Self::LiveSpawn => "Developer",
             Self::AgentDefaultAssigned => "Agents",
+            // enforce-config-dependencies Batch F: project_dir homes its own
+            // "Project" group (the owner's "Project as top nav item"); the
+            // essential-first pinning (Batch E) places it on TOP automatically
+            // (the Project group carries the essential set).
+            Self::ProjectDir => "Project",
             _ => "Agent runtime",
         }
     }
@@ -248,6 +254,9 @@ impl SettingKey {
             ),
             "Agents" => Some(
                 "The agent registry kanbyte may assign work to, and the default assigned agent new tickets fall back to.",
+            ),
+            "Project" => Some(
+                "The project kanbyte works on — project_dir is the docroot its prompts, workspaces, and production files resolve under (read at spawn, connection header + discovery).",
             ),
             "Developer" => Some(
                 "Developer-facing settings — kanbyte's own development and supervision switches, starting with the Go-trigger live-spawn cost gate. Every value takes effect live.",
@@ -737,9 +746,11 @@ mod tests {
     #[test]
     fn the_developer_group_homes_live_spawn_and_renders_last() {
         // add-developer-section-deep-links D1: the Developer group homes the
-        // developer-facing settings — today `live_spawn` and only it; every
-        // other key's group is unchanged (add-file-driven-config D7 appends
-        // `project_dir` to the EXISTING Agent runtime group — no new group).
+        // developer-facing settings — today `live_spawn` and only it. Batch F
+        // (enforce-config-dependencies) lifted `project_dir` into its OWN
+        // "Project" group (the owner's "Project as top nav item"); every other
+        // key's group is unchanged (add-file-driven-config D7 appended it to
+        // the Agent runtime group first — the move is additive to the registry).
         let expected: [(SettingKey, &str); 12] = [
             (SettingKey::Theme, "Appearance"),
             (SettingKey::OpencodeModel, "Agent runtime"),
@@ -752,16 +763,17 @@ mod tests {
             (SettingKey::OpencodePassword, "Agent runtime"),
             (SettingKey::AgentDefaultAssigned, "Agents"),
             (SettingKey::LiveSpawn, "Developer"),
-            (SettingKey::ProjectDir, "Agent runtime"),
+            (SettingKey::ProjectDir, "Project"),
         ];
         for (key, group) in expected {
             assert_eq!(key.group(), group, "{} groups as pinned", key.as_str());
         }
-        // The nav invariant (add-file-driven-config D7): the nav renders one
-        // item per GROUP in FIRST-APPEARANCE order — `project_dir` APPENDS
-        // LAST (positional-pin stability), but the Agent runtime group first
-        // appears at index 1, so the group order (and the Developer-last
-        // render) is UNCHANGED.
+        // The nav invariant (add-file-driven-config D7 + Batch E): the nav
+        // renders one item per GROUP in first-appearance order — `project_dir`
+        // APPENDS LAST in the registry (positional-pin stability), so the
+        // pure first-appearance order trails Developer; the essential-first
+        // pinning (Batch E — the Project group carries the essential set)
+        // places Project on TOP, and the Developer-last render holds.
         assert_eq!(SettingKey::ALL.last(), Some(&SettingKey::ProjectDir));
         assert_eq!(
             SettingKey::ALL.iter().position(|key| key.group() == "Developer"),

@@ -34,7 +34,7 @@ use serde_json::json;
 use crate::application::tokens::Scope;
 use crate::http::handlers::{
     agent_runs, agents, artifacts, board, events, history, models, pipeline, prompts, settings, settings_flush,
-    tickets, todos, tokens,
+    settings_picker, tickets, todos, tokens,
 };
 use crate::http::middleware::{authenticate_scoped_token, require_scope};
 
@@ -172,6 +172,15 @@ pub fn routes(route: &mut Router) {
         // differ (POST vs PUT/DELETE), so there is no ambiguity.
         route
             .post("/settings/flush-cache", settings_flush::flush_cache)
+            .middleware(require_scope(Scope::SettingsWrite));
+        // Directory picker (enforce-config-dependencies Batch F): a focused
+        // sub-resource (the flush-cache precedent) — the folder-icon button
+        // beside the project_dir inputs spawns the platform's native directory
+        // dialog server-side (browser-first is NOT POSSIBLE — design.md
+        // §Batch F). Registered before the `{key}` routes (the same
+        // literal-segment pattern; the methods differ, so no ambiguity).
+        route
+            .post("/settings/pick-folder", settings_picker::pick_folder)
             .middleware(require_scope(Scope::SettingsWrite));
         route
             .put("/settings/{key}", settings::store)
