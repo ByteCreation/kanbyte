@@ -33,6 +33,8 @@ docroot (clean D1 alignment). Seed token = WILDCARD scope (middleware:96-100)
   sessions / 1–2 h. Model/cost follows the dev server's configured model.
 - **The gate flips via the settings API, not a restart**: `PUT /api/settings/live_spawn`
   (file tier — kanbyte.env; the gate resolves per use) → `DELETE` clears it back after the run.
+  The value is a STRING: body `{"value": "true"}` (a JSON boolean 422s — settings values are
+  string-encoded by design, env-file storage).
 - **Cleanup is part of the run** (step A8): label-resolved herdr closes, soft-archive
   of every created session, gate off, stray probe 0/0. Runs are NEVER hard-deleted
   (they stay as soft history on the dev DB — the orphaned-runs decision owns those).
