@@ -14,9 +14,21 @@ one lifetime `{ref} Kanbyte` agent (fixed at acceptance) + `{ref} {Stage}
 Done-close archives every live agent + the owning session and closes the
 workspace.
 
+**Batch F touch-up 2026-12-30** (relevance review): precondition 6's settings
+path renamed (project_dir moved Agent runtime → **Project** group, `08bee09`/
+`6bc36e3`; the pane now carries the directory-picker button); owner-present
+rule carries the dated overnight-delegation override. Next-minted-ref check:
+reference = `KB-{max(db id)+1}` (infra/sqlite/tickets.rs:104) — dev DB holds
+KB-1/KB-2 → **KB-3** next = the owner's project_dir workspace = the smoke
+docroot (clean D1 alignment). Seed token = WILDCARD scope (middleware:96-100)
+→ precondition 4 satisfied.
+
 **Standing rules (binding):**
 
 - **Owner-triggered + owner-present.** The owner adjudicates; never run unsupervised.
+  (OVERNIGHT OVERRIDE 2026-12-30: the owner's delegation — HANDOFF "Overnight
+  delegation" — covers owner-present + scope choice for this window; Scope A first,
+  the abort criteria below still bind.)
 - **Cost-bearing.** Real LLM turns. Scope A ≈ 5–8 sessions / 10–20 min; Scope B ≈ 20+
   sessions / 1–2 h. Model/cost follows the dev server's configured model.
 - **The gate flips via the settings API, not a restart**: `PUT /api/settings/live_spawn`
@@ -52,14 +64,16 @@ dev-board walk below is unaffected.
    `E2E_FLOW_TEST_PLAN.md`).
 4. An API token with `tickets:write` + `settings:write` + `agents:write` scopes is
    provisioned (bootstrap per `AGENT_API.md` auth).
-5. The owner is present and has chosen the scope (A recommended first).
+5. The owner is present and has chosen the scope (A recommended first). *(Superseded
+   overnight 2026-12-30 by the delegation — the coordinator runs Scope A.)*
 6. **`project_dir` is set — HARD gate (the run REFUSES if unset).** The
    config-dependency enforcement (enforce-config-dependencies) refuses
    `POST /api/tickets` with the structured 422 while the essential config is
    unset, so the smoke cannot mint its brief. Verify via `GET /api/settings`
    (the `project_dir` entry resolves non-null) or the `kanbyte.env` file tier;
-   if unset, STOP — the owner sets it first (Settings → Agent runtime, or the
-   board's essential-setup dialog).
+   if unset, STOP — the owner sets it first (Settings → Project — the Project
+   pane carries the native directory-picker button, Batch F — or the board's
+   essential-setup dialog).
 
 ## Scope A — minimal smoke (recommended)
 
