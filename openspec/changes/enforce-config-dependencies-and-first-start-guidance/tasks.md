@@ -274,13 +274,13 @@ design.md §Batch G decisions 27-30). FRONTEND-LED: npm build + Playwright apply
 cargo NOT required (the backend 422 gate + guard are landed; the pre-gating is
 client-side UX). CAUTION: live_spawn is seeded true — do NOT launch agents/runs.
 
-- [ ] 8.1 **Pass the prerequisite state to the dialog** — `Board.tsx` already
+- [x] 8.1 **Pass the prerequisite state to the dialog** — `Board.tsx` already
   carries `essentialConfigIncomplete` (:64-68, data-driven off the essential set);
   pass it (or a prerequisites-aware variant) down to `NewBriefDialog` (which today
   receives only `onCreated` :154). The plumbing (prop down vs a dedicated flag) is
   the builder's call; today the ticket-creation prerequisite set == the essential
   set (project_dir).
-- [ ] 8.2 **The pre-emptive gating UI** — `NewBriefDialog.tsx`: while a
+- [x] 8.2 **The pre-emptive gating UI** — `NewBriefDialog.tsx`: while a
   ticket-creation prerequisite is unset, the dialog renders (a) an explicit error
   message (naming the prerequisite + a real link to the Project section —
   `/settings?section=project`, reusing the landed `sectionSlug` + the inline
@@ -289,7 +289,7 @@ client-side UX). CAUTION: live_spawn is seeded true — do NOT launch agents/run
   dialog + reveals the error). Dark-mode correct; the error is readable/associated
   (aria — the builder's call). The error-on-attempt inline refusal (:134-140) +
   the backend 422 STAY as the backstop (unchanged).
-- [ ] 8.3 **Batch G e2e legs** (additive; spawn-off; strays 0/0): the blank-slate
+- [x] 8.3 **Batch G e2e legs** (additive; spawn-off; strays 0/0): the blank-slate
   state (project_dir unset) → open "+ New Brief" → the dialog shows the error +
   the inputs + Create Brief are disabled + the link navigates to the Project
   section; set project_dir → the dialog is fully usable (inputs enabled, Create

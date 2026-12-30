@@ -27,6 +27,10 @@
 // Sizing: the h1 carries the text-lg rhythm; the mark renders at 18px
 // (cap ≈ 14px — the old wordmark's cap height), width auto from the locked
 // aspect (viewBox 3.6902 x 0.9355 em).
+import { router } from '@inertiajs/react';
+
+import { FOCUS_RING } from './Button';
+
 export function BrandLogo() {
     return (
         <>
@@ -46,5 +50,42 @@ export function BrandLogo() {
             </svg>
             <span className="sr-only">Kanbyte</span>
         </>
+    );
+}
+
+// The brand-mark NAV (normalize-brand-name-and-add-logo §10 / design.md D10,
+// owner feedback 2026-12-30): the wordmark becomes the homepage's nav — click
+// → homepage `/`; ALREADY on the homepage → a DATA REFETCH (router.reload() —
+// the RECORDED choice: the Inertia idiom the codebase already uses for the
+// post-create refresh, NOT a full browser reload). The generic rule (if on `/`,
+// refresh; else navigate home) lives HERE so BOTH brand surfaces (Board +
+// Settings) share ONE behavior.
+//
+// MECHANISM (builder's call, D10): an `<a href="/">` INSIDE the existing h1 —
+// the heading level + the sr-only "Kanbyte" accessible name survive (the
+// link's accessible name is its text content, naturally "Kanbyte"; the h1's
+// text content is untouched — every text-content pin holds); the href stays
+// the no-JS / middle-click / open-in-new-tab fallback; onClick preventDefault
+// keeps the SPA behavior (the refresh is a data refetch, not a document
+// reload). The four e2e pins pass UNEDITED (§9.3 — the svg-only aria-label
+// variant's history-sse.spec.ts:39 breakage is the cautionary precedent).
+// Dark-mode correct (the wordmark's ink follows the app theme); the focus
+// ring is the system token (the mark gains a tab stop — keyboard-operable).
+export function BrandMarkNav() {
+    return (
+        <a
+            href="/"
+            onClick={(event) => {
+                event.preventDefault();
+                if (window.location.pathname === '/') {
+                    router.reload();
+                } else {
+                    router.visit('/');
+                }
+            }}
+            className={`inline-block rounded ${FOCUS_RING}`}
+        >
+            <BrandLogo />
+        </a>
     );
 }

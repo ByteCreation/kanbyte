@@ -6,7 +6,10 @@
 // title + "!"-reopen there, essential-first nav pin, amber essential note)
 // PLUS the three Batch F legs (the picker's graceful failure on both inputs +
 // the Project-pane info section; the picker's SUCCESS path rides the cargo
-// hermetic tests — Playwright cannot drive a real OS dialog).
+// hermetic tests — Playwright cannot drive a real OS dialog) PLUS the two
+// Batch G legs (the New Brief dialog's PRE-EMPTIVE gate while a
+// ticket-creation prerequisite is unset + the lift once it's set — the
+// error-on-attempt backstop above SURVIVES unchanged, decision 28).
 // Spawn-off throughout (KANBYTE_LIVE_SPAWN=false
 // at boot; no agents, no herdr — the dialog + indicator are UI-only and the
 // fail-soft spawn is never exercised).
@@ -219,9 +222,11 @@ test('the ticket-creation gate blocks then proceeds with sign-posting (config-de
     await page.getByPlaceholder('Description').fill(description);
     await page.getByRole('button', { name: 'Create Brief', exact: true }).click();
 
-    // Error-on-attempt (the settled shape — a disabled button cannot carry a
-    // clickable link): the dialog stays open with the typed text; the INLINE
-    // structured refusal carries the actionable message + the real link.
+    // Error-on-attempt — the BACKSTOP (Batch G: the pre-emptive gate above is
+    // the owner's primary shape, decision 27; this path stays unchanged per
+    // decision 28 — the backend 422 + the inline refusal cover the stale-state
+    // wrinkle, decision 30). The dialog stays open with the typed text; the
+    // INLINE structured refusal carries the actionable message + the real link.
     const refusal = page.getByTestId('new-brief-config-refusal');
     await expect(refusal).toContainText('you must set the project directory before tickets can be created', {
         timeout: 10_000,
@@ -250,6 +255,76 @@ test('the ticket-creation gate blocks then proceeds with sign-posting (config-de
     await expect(page.getByPlaceholder('Title')).toHaveCount(0, { timeout: 10_000 });
     const ticketsAfter = await apiGet<{ tickets: { title: string }[] }>(request, '/api/tickets');
     expect(ticketsAfter.tickets.some((ticket) => ticket.title === title)).toBe(true);
+});
+
+// --- Batch G (New Brief pre-gating, tasks 8.2/8.3) — additive legs. The
+// owner's 2026-12-30 ruling (design.md decisions 27-30): the dialog gates
+// PRE-EMPTIVELY while a ticket-creation prerequisite is unset (the trigger
+// stays clickable — the click reveals the error); the error-on-attempt backstop
+// above SURVIVES unchanged (decision 28 — the backend 422 + the inline refusal
+// are the enforcement; the pre-gating is UX, not security). LIVE_SPAWN caution:
+// no agent launches — the "lifts" leg fills the form but NEVER submits. ----
+
+test('the New Brief dialog gates pre-emptively while the prerequisite is unset (Batch G 8.2/8.3)', async ({
+    page,
+    request,
+}) => {
+    // The blank-slate state — the leg manages its OWN state (the
+    // beforeEach/afterEach baseline ride restores it; the dev instance is
+    // NOT assumed blank).
+    await apiDelete(request, '/api/settings/project_dir');
+    await page.goto('/');
+
+    // The guidance overlay pops on the blank-slate load — dismiss it (the
+    // established pattern) so the board's own affordances are reachable.
+    await page.getByTestId('essential-setup-later').click();
+
+    // The TRIGGER stays clickable (the click is how the error is revealed —
+    // decision 27): the dialog OPENS with the explicit error.
+    await page.getByRole('button', { name: 'New Brief', exact: true }).click();
+
+    // The error names the prerequisite + the real link to the Project section.
+    const error = page.getByTestId('new-brief-prereq-error');
+    await expect(error).toBeVisible();
+    await expect(error).toContainText('you must set the project directory before tickets can be created');
+    const link = page.getByTestId('new-brief-prereq-error-link');
+    await expect(link).toHaveAttribute('href', '/settings?section=project');
+
+    // The form is greyed out (disabled inputs) + Create Brief disabled.
+    await expect(page.getByPlaceholder('Title')).toBeDisabled();
+    await expect(page.getByPlaceholder('Description')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Create Brief', exact: true })).toBeDisabled();
+
+    // The link NAVIGATES to the Project section (the sign-post is real).
+    await link.click();
+    await expect(page).toHaveURL(/section=project/);
+    await expect(page.getByTestId('settings-pane-project')).toBeVisible();
+});
+
+test('setting the prerequisite lifts the New Brief gate — the dialog is fully usable (Batch G 8.2/8.3)', async ({
+    page,
+}) => {
+    // The prerequisite is SET (the boot baseline — the file's state discipline
+    // guarantees it): no pre-emptive error; the form is live.
+    await page.goto('/');
+    await page.getByRole('button', { name: 'New Brief', exact: true }).click();
+
+    await expect(page.getByTestId('new-brief-prereq-error')).toHaveCount(0);
+    await expect(page.getByPlaceholder('Title')).toBeEnabled();
+    await expect(page.getByPlaceholder('Description')).toBeEnabled();
+
+    // Create Brief per the form rules: disabled while empty…
+    const create = page.getByRole('button', { name: 'Create Brief', exact: true });
+    await expect(create).toBeDisabled();
+    // …enabled once BOTH fields are filled (the form's own rule) — NO submit
+    // (live_spawn seeded true; the leg never launches agents/runs; the fills
+    // are client-side only — no PUT, no event).
+    await page.getByPlaceholder('Title').fill('gate-probe');
+    await page.getByPlaceholder('Description').fill('gate-probe description');
+    await expect(create).toBeEnabled();
+    await page.getByPlaceholder('Title').fill('');
+    await page.getByPlaceholder('Description').fill('');
+    await expect(create).toBeDisabled();
 });
 
 test('the amber indicator sign-posts the config and clears with the prerequisite (config-dependencies 4.6 + Batch E 6.2)', async ({

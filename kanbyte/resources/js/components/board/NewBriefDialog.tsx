@@ -34,13 +34,35 @@ import { PlusIcon } from './icons';
 // refusal (422 + the structured `prerequisite` body) ALSO sign-posts INLINE in
 // the dialog — the actionable message + a real link to the prerequisite's
 // settings section (the OBSERVABLE: the block + the sign-post; browsing stays
-// free). Error-on-attempt is the settled shape: the trigger stays enabled (a
-// disabled button cannot carry a clickable link) and the backend enforces
-// regardless — the dialog never pre-judges the server's state.
+// free).
+//
+// BATCH G (the owner's 2026-12-30 ruling, design.md decisions 27-30): the
+// dialog now gates PRE-EMPTIVELY — while a ticket-creation prerequisite is
+// unset (today: project_dir; the Board's data-driven essentialConfigIncomplete
+// prop is the source), the dialog opens with an explicit error (naming the
+// prerequisite + the real link to the Project section), the form inputs are
+// greyed out (disabled), and Create Brief is disabled — the TRIGGER stays
+// clickable (the click is how the error is revealed; the owner's words). The
+// error-on-attempt path above STAYS as the backstop (decision 28 — the
+// backend 422 + the inline refusal are unchanged; client-side gating is UX,
+// not security — decision 30's stale-state wrinkle is exactly what the
+// backstop covers). The link lives in the ERROR MESSAGE, outside the disabled
+// controls (decision 27 — the old "a disabled button cannot carry a clickable
+// link" rationale is resolved).
 
 interface Props {
     /** Called after a successful creation (the page reloads the board). */
     onCreated: () => void;
+    /** The pre-gating state (Batch G decisions 27/29): true while a
+     *  TICKET-CREATION prerequisite is unset (today: project_dir — the
+     *  essential set IS the ticket-creation prerequisite set; the Board's
+     *  data-driven `essentialConfigIncomplete` prop is the natural source,
+     *  and a future non-essential prerequisite extends the source — the
+     *  OBSERVABLE is what's pinned). While unset, the dialog shows the
+     *  explicit error + greys the form (the owner's disabled-with-reason
+     *  ruling); the backend 422 stays the enforcement backstop (decision
+     *  28) — this is UX, not security. */
+    prerequisiteUnset: boolean;
 }
 
 /** The group name's deep-link slug ('Agent runtime' → 'agent-runtime') —
@@ -49,7 +71,7 @@ function sectionSlug(group: string): string {
     return group.toLowerCase().replace(/\s+/g, '-');
 }
 
-export function NewBriefDialog({ onCreated }: Props) {
+export function NewBriefDialog({ onCreated, prerequisiteUnset }: Props) {
     const [open, setOpen] = useState(false);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
@@ -108,6 +130,32 @@ export function NewBriefDialog({ onCreated }: Props) {
                     className={`${CARD_FLOATING_CLASSES} absolute left-0 z-20 mt-1 w-80 space-y-2 p-3`}
                 >
                     <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">Open a new Brief</p>
+                    {/* The pre-emptive gate (Batch G decision 27 — the owner's
+                        disabled-with-reason ruling): while a ticket-creation
+                        prerequisite is unset, the error rides the dialog's TOP
+                        (the click is how it's revealed; role=alert announces
+                        the render), naming the prerequisite + the real link to
+                        the Project section (decision 29 — today's prerequisite
+                        is project_dir; the message mirrors the backend's
+                        pinned wording; a future divergent prerequisite extends
+                        this source). The link lives OUTSIDE the disabled
+                        controls (decision 27 resolves the old rationale). */}
+                    {prerequisiteUnset && (
+                        <div
+                            data-testid="new-brief-prereq-error"
+                            role="alert"
+                            className="rounded border border-danger-border bg-danger-soft p-2 text-xs text-danger-text"
+                        >
+                            <p>you must set the project directory before tickets can be created.</p>
+                            <Link
+                                href="/settings?section=project"
+                                className="mt-1 inline-block font-medium underline underline-offset-2"
+                                data-testid="new-brief-prereq-error-link"
+                            >
+                                Set Project directory
+                            </Link>
+                        </div>
+                    )}
                     <TextInput
                         type="text"
                         value={title}
@@ -115,6 +163,7 @@ export function NewBriefDialog({ onCreated }: Props) {
                         placeholder="Title"
                         required
                         maxLength={255}
+                        disabled={prerequisiteUnset}
                         className="w-full"
                     />
                     <TextArea
@@ -123,6 +172,7 @@ export function NewBriefDialog({ onCreated }: Props) {
                         placeholder="Description"
                         required
                         rows={3}
+                        disabled={prerequisiteUnset}
                         className="w-full"
                     />
                     {refusal !== null && (
@@ -149,7 +199,7 @@ export function NewBriefDialog({ onCreated }: Props) {
                         <Button
                             variant="primary"
                             type="submit"
-                            disabled={title.trim() === '' || description.trim() === ''}
+                            disabled={prerequisiteUnset || title.trim() === '' || description.trim() === ''}
                             pending={submitting}
                             pendingLabel="Creating…"
                         >

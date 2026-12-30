@@ -7,7 +7,7 @@ import { EssentialSetupDialog } from '../components/board/EssentialSetupDialog';
 import { NewBriefDialog } from '../components/board/NewBriefDialog';
 import { TagFilter } from '../components/board/TagFilter';
 import { GearIcon, MoonIcon, SunIcon } from '../components/board/icons';
-import { BrandLogo } from '../components/ui/BrandLogo';
+import { BrandMarkNav } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { useEventStream } from '../hooks/useEventStream';
 import { useTheme } from '../lib/theme';
@@ -130,9 +130,11 @@ export default function Board({
                     {/* Brand-left = the approved FULL wordmark logo (§9/D9): the
                         h1 element stays (heading level + accessible name are
                         load-bearing for the pinned order test); the inline SVG
-                        carries the outlined Inter paths + app-theme ink. */}
+                        carries the outlined Inter paths + app-theme ink. The
+                        mark is ALSO the homepage nav (§10/D10 — on `/` the
+                        click is a data refetch; BrandMarkNav owns the rule). */}
                     <h1 className="text-lg font-semibold">
-                        <BrandLogo />
+                        <BrandMarkNav />
                     </h1>
 
                     {/* Live indicator (the SSE connection state) — the dot's
@@ -151,7 +153,13 @@ export default function Board({
                         {connected ? 'Live' : 'Reconnecting…'}
                     </span>
 
-                    <NewBriefDialog onCreated={() => router.reload()} />
+                    {/* The New Brief dialog carries the ticket-creation
+                        prerequisite state (Batch G 8.1): while a prerequisite
+                        is unset (today: project_dir — the essential set IS
+                        the ticket-creation prerequisite set; the prop is
+                        data-driven off it), the dialog gates pre-emptively
+                        (decision 27's disabled-with-reason shape). */}
+                    <NewBriefDialog onCreated={() => router.reload()} prerequisiteUnset={essentialConfigIncomplete} />
 
                     <TagFilter tags={tags} activeTag={activeTag} />
 

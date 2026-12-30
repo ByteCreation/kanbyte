@@ -5,7 +5,7 @@ import { ActionToasts } from '../components/board/ActionToasts';
 import { DirectoryPickerButton } from '../components/board/DirectoryPickerButton';
 import { MoonIcon, RefreshIcon, SunIcon, XIcon } from '../components/board/icons';
 import { Badge } from '../components/ui/Badge';
-import { BrandLogo } from '../components/ui/BrandLogo';
+import { BrandMarkNav } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
 import { FOCUS_RING } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -1909,10 +1909,14 @@ export default function Settings({ settings, agents, stage_prompts }: Props) {
                     {/* Left side (refine-settings-ux-and-prompt-variables item
                         3): the Kanbyte brand — the board header's treatment
                         verbatim — with the "Settings" page label muted beside
-                        it (the pane headings stay as they are). The "← Board"
-                        button is REMOVED: the close-x (right) is the SOLE exit. */}
+                        it (the pane headings stay as they are). The mark is
+                        ALSO the nav home (§10/D10 — off `/` the click
+                        navigates to `/`; BrandMarkNav owns the rule). The
+                        "← Board" button is REMOVED: the close-x (right) is
+                        the SOLE exit — the brand mark joins the exit paths
+                        additively (the h1 + accessible name survive). */}
                     <h1 className="text-lg font-semibold">
-                        <BrandLogo />
+                        <BrandMarkNav />
                     </h1>
                     {/* Live indicator (refine-settings-prompts-and-stage-models
                         item 5 — F5): the board's treatment VERBATIM (title

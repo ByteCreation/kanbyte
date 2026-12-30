@@ -32,6 +32,29 @@ test('the served head emits the Kb brand icon links (branding)', async ({ page }
     await expect(page.locator('link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]')).toHaveCount(1);
 });
 
+test('the brand mark navigates home and refreshes on the homepage (branding §10 / D10)', async ({ page }) => {
+    // Settings → click the brand mark → NAVIGATE to the homepage (the Board):
+    // the generic rule — off `/`, the click goes home. The h1 + the accessible
+    // name "Kanbyte" survive the nav (the pins at settings.spec:50 /
+    // board.spec's header order / design-system.spec + history-sse's outside
+    // clicks pass UNEDITED — §9.3).
+    await page.goto('/settings');
+    await page.getByRole('link', { name: 'Kanbyte', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('main > section')).toHaveCount(6);
+
+    // Board → click the brand mark → DATA REFETCH (router.reload() — the
+    // RECORDED choice, NOT a full browser reload): the observable is the
+    // Inertia client-side GET to `/` (the x-inertia header — a document
+    // navigation does not carry it); the page's server state re-fetches.
+    const refetch = page.waitForEvent('request', (req) => {
+        const url = new URL(req.url());
+        return req.method() === 'GET' && url.pathname === '/' && req.headers()['x-inertia'] !== undefined;
+    });
+    await page.getByRole('link', { name: 'Kanbyte', exact: true }).click();
+    await refetch;
+});
+
 test('the tag filter narrows the board and keeps the full vocabulary (row 2)', async ({ page, request }) => {
     const tag = uniqueSlug('e2e-filter');
     const firstTitle = uniqueTitle('filtered a');
