@@ -554,8 +554,10 @@ settles the design call Req 1 explicitly deferred).
   future non-essential setting declares a ticket prerequisite, the sets diverge
   and the builder extends the source (data-driven).
 - **The owner tested blank-slate** — project_dir was UNSET at test time (the
-  feedback is real). NOTE: the CURRENT dev instance is NOT blank (the overnight
-  smoke set project_dir) — the e2e leg must MANAGE ITS OWN STATE (the
+  feedback is real). NOTE: the CURRENT dev instance is NOT blank — the OWNER set
+  project_dir = /home/adam/work/kanbyte-workspaces/KAN-1 at 2026-12-30 10:00:33
+  during live testing (the overnight smoke's KB-3 workspace was wiped at 09:53)
+  — the e2e leg must MANAGE ITS OWN STATE (the
   baseline/restore pattern the landed config-dependencies legs use), NOT assume
   the instance is blank. CAUTION: `live_spawn = true` is seeded — do NOT launch
   agents/runs for this work (the dialog + logo are UI-only; spawn-off).
